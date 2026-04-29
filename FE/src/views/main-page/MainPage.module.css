@@ -113,7 +113,7 @@
 
 .bandImage {
   width: 100%;
-  max-width: 38rem;
+  max-width: 43rem;
   height: auto;
   object-fit: contain;
   transform: translateY(3rem);
