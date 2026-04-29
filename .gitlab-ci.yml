@@ -5,19 +5,21 @@ stages:
 variables:
   BACKEND_IMAGE: "bandi-spring:latest"
   JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64"
-  PATH: "$JAVA_HOME/bin:$PATH"
-
 
 build_backend:
   stage: build
   tags:
     - spring-deploy
-  script:
+  before_script:
+    - export PATH="$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     - java -version
-    - echo $JAVA_HOME
+    - echo "$JAVA_HOME"
+    - echo "$PATH"
+  script:
     - cd BandiBE
     - chmod +x ./gradlew
     - ./gradlew clean build -x test
+    - ls -al build/libs
     - cd ..
     - docker build -t "$BACKEND_IMAGE" ./BandiBE
   rules:
@@ -34,6 +36,10 @@ deploy_backend:
     - spring-deploy
   needs:
     - build_backend
+  before_script:
+    - export PATH="$JAVA_HOME/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    - docker --version
+    - docker compose version
   script:
     - cd "$CI_PROJECT_DIR"
     - docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
