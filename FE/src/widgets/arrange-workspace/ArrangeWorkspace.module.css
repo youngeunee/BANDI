@@ -1,0 +1,19 @@
+.root {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.35rem;
+}
+
+.fileName {
+  max-width: 28rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+  color: rgba(255, 255, 255, 0.5);
+}
