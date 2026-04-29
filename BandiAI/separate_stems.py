@@ -5,6 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+_ROOT = Path(__file__).resolve().parent
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
 
 def run_command(command: list[str]) -> None:
     print(f"\n[RUN] {' '.join(command)}")
@@ -32,10 +36,10 @@ def separate_with_demucs(
     ensure_exists(input_audio, "입력 오디오")
     ensure_dir(output_root)
 
+    runner = Path(__file__).resolve().parent / "run_demucs_with_patch.py"
     cmd = [
         sys.executable,
-        "-m",
-        "demucs.separate",
+        str(runner),
         "-n",
         model_name,
         "-o",
@@ -56,6 +60,11 @@ def run_pipeline(
     work_dir: Path,
     demucs_model: str,
     device: str,
+    *,
+    with_score: bool = False,
+    score_bpm: float | None = None,
+    score_beat_division: int = 4,
+    score_melody: str | None = "vocals",
 ) -> None:
     ensure_exists(input_audio, "입력 오디오")
     ensure_dir(work_dir)
@@ -88,6 +97,22 @@ def run_pipeline(
     print(f"- bass  : {bass_wav}")
     print(f"- other : {other_wav}")
 
+    if with_score:
+        from bandi_score.pipeline import run_score_pipeline
+
+        melody_src = None if (score_melody or "").lower() in {"none", "off", ""} else score_melody
+        print("\n=== 2) 스템 → 악보(MIDI / MusicXML) ===")
+        result = run_score_pipeline(
+            stem_dir,
+            work_dir,
+            tempo_bpm=score_bpm,
+            beat_division=score_beat_division,
+            melody_source=melody_src,
+        )
+        print("[OK] 악보 출력")
+        for k, v in result.items():
+            print(f"  - {k}: {v}")
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="BANDI PoC: audio -> stems")
@@ -111,6 +136,30 @@ def parse_args() -> argparse.Namespace:
         choices=["cpu", "cuda"],
         help="Demucs 실행 디바이스",
     )
+    parser.add_argument(
+        "--with-score",
+        action="store_true",
+        help="분리 후 드럼/멜로디 악보까지 생성",
+    )
+    parser.add_argument(
+        "--score-bpm",
+        type=float,
+        default=None,
+        help="악보 BPM 강제 (미지정 시 베타 테이블 → 없으면 drums.wav 추정)",
+    )
+    parser.add_argument(
+        "--score-beat-division",
+        type=int,
+        default=4,
+        help="악보 양자화 격자 (4=16분음표)",
+    )
+    parser.add_argument(
+        "--score-melody",
+        type=str,
+        default="vocals",
+        choices=["vocals", "other", "none"],
+        help="Basic Pitch 멜로디 소스 (--with-score 시)",
+    )
     return parser.parse_args()
 
 
@@ -121,4 +170,8 @@ if __name__ == "__main__":
         work_dir=args.work_dir,
         demucs_model=args.demucs_model,
         device=args.device,
+        with_score=args.with_score,
+        score_bpm=args.score_bpm,
+        score_beat_division=args.score_beat_division,
+        score_melody=args.score_melody,
     )
