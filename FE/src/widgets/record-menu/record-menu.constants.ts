@@ -1,15 +1,15 @@
 /** 레코드 메뉴 라벨 (회전 구간과 1:1 대응) */
 export const RECORD_MENU_ITEMS = [
   "Producing Music Sheet",
+  "Music Sheet Viewer",
   "Arranged for a band",
-  "Performance feedback",
 ] as const;
 
 /** `RECORD_MENU_ITEMS`와 동일 순서의 App Router 경로 */
 export const RECORD_MENU_PATHS = [
   "/producing-music-sheet",
-  "/arranged-for-a-band",
   "/performance-feedback",
+  "/arranged-for-a-band",
 ] as const;
 
 export type RecordMenuItemLabel = (typeof RECORD_MENU_ITEMS)[number];
