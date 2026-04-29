@@ -26,8 +26,6 @@ build_backend:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
         - BandiBE/**/*
-        - docker-compose.yml
-        - docker-compose-prod.yml
         - .gitlab-ci.yml
 
 deploy_backend:
@@ -41,7 +39,8 @@ deploy_backend:
     - docker --version
     - docker compose version
   script:
-    - cd "$CI_PROJECT_DIR"
+    - cd "$CI_PROJECT_DIR/BandiBE"
+    - ls -al
     - |
       cat > .env.prod <<EOF
       DB_HOST=${DB_HOST}
@@ -57,6 +56,4 @@ deploy_backend:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
         - BandiBE/**/*
-        - docker-compose.yml
-        - docker-compose-prod.yml
         - .gitlab-ci.yml
