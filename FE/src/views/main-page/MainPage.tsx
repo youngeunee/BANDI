@@ -80,6 +80,7 @@ export function MainPage() {
         width={400}
         height={120}
         className={styles.logo}
+        loading="eager"
       />
 
       <section className={styles.features} aria-label="기능 바로가기">
@@ -109,7 +110,7 @@ export function MainPage() {
           width={icon.size}
           height={icon.size}
           className={styles.scatteredIcon}
-          style={{ top: icon.top, left: icon.left }}
+          style={{ top: icon.top, left: icon.left, width: icon.size, height: icon.size }}
           aria-hidden="true"
         />
       ))}
@@ -121,6 +122,7 @@ export function MainPage() {
         height={900}
         className={styles.highlight}
         aria-hidden="true"
+        loading="eager"
       />
 
       <div className={styles.bandSection}>
