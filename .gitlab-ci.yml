@@ -3,17 +3,14 @@ stages:
   - deploy
 
 variables:
-  BACKEND_IMAGE: "$CI_REGISTRY_IMAGE/bandi-spring:latest"
+  BACKEND_IMAGE: "bandi-spring:latest"
 
 build_backend:
   stage: build
   tags:
     - spring-deploy
   script:
-    - 'echo "IMAGE: $BACKEND_IMAGE"'
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
     - docker build -t "$BACKEND_IMAGE" ./BandiBE
-    - docker push "$BACKEND_IMAGE"
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
@@ -30,8 +27,6 @@ deploy_backend:
     - build_backend
   script:
     - cd "$CI_PROJECT_DIR"
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-    - docker pull "$BACKEND_IMAGE"
     - docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
     - docker image prune -f
   rules:
