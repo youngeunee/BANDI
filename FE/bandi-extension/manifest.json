@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Bandi Extension",
+  "version": "1.0.0",
+  "description": "YouTube Music에서 재생 중인 곡을 채보합니다.",
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "48": "assets/icons/BANDI logo.png"
+    }
+  },
+  "background": {
+    "service_worker": "background/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*", "https://www.youtube.com/*"],
+      "js": ["content/content.js"]
+    }
+  ],
+  "permissions": ["activeTab", "scripting", "storage", "tabs"],
+  "host_permissions": ["https://music.youtube.com/*", "https://www.youtube.com/*"]
+}

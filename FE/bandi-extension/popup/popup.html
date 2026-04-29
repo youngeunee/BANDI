@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bandi Extension</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <img class="logo" src="../assets/icons/BANDI logo.png" alt="Bandi Extension" />
+
+      <div id="trackInfo" class="track-info hidden">
+        <p id="trackTitle" class="track-title">—</p>
+        <p id="trackArtist" class="track-artist">—</p>
+      </div>
+
+      <p id="statusMessage" class="status"></p>
+
+      <div class="actions">
+        <button id="transcribeBtn" class="btn btn-primary">이 곡 채보하기</button>
+        <button id="downloadBtn" class="btn btn-secondary hidden">PDF 다운로드</button>
+        <button id="viewerBtn" class="btn btn-secondary hidden">Viewer에서 열기</button>
+      </div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>
