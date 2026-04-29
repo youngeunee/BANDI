@@ -31,6 +31,16 @@
   to { transform: rotate(360deg) scale(1.4); }
 }
 
+.headerGroup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2rem;
+  transform: translateY(-2.5rem);
+  position: relative;
+  z-index: 1;
+}
+
 .subtitle {
   font-family: 'Pretendard', sans-serif;
   color: #ffffff;

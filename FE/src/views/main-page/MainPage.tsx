@@ -70,18 +70,20 @@ export function MainPage() {
 
   return (
     <div className={styles.root}>
-      <p className={styles.subtitle}>
-        취미를 위한 <strong>밴드 매니저</strong>
-      </p>
+      <div className={styles.headerGroup}>
+        <p className={styles.subtitle}>
+          취미를 위한 <strong>밴드 매니저</strong>
+        </p>
 
-      <Image
-        src="/logo.png"
-        alt="Bandi logo"
-        width={400}
-        height={120}
-        className={styles.logo}
-        loading="eager"
-      />
+        <Image
+          src="/logo.png"
+          alt="Bandi logo"
+          width={400}
+          height={120}
+          className={styles.logo}
+          loading="eager"
+        />
+      </div>
 
       <section className={styles.features} aria-label="기능 바로가기">
         {FEATURES.map(({ icon: Icon, label, href, resetSession }) => (
