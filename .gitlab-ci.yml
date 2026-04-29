@@ -42,7 +42,18 @@ deploy_backend:
     - docker compose version
   script:
     - cd "$CI_PROJECT_DIR"
+    - |
+      cat > .env.prod <<EOF
+      DB_HOST=${DB_HOST}
+      DB_PORT=${DB_PORT}
+      DB_NAME=${DB_NAME}
+      DB_USERNAME=${DB_USERNAME}
+      DB_PASSWORD=${DB_PASSWORD}
+      REDIS_HOST=${REDIS_HOST}
+      REDIS_PORT=${REDIS_PORT}
+      EOF
     - docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
+    - rm -f .env.prod
     - docker image prune -f
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
