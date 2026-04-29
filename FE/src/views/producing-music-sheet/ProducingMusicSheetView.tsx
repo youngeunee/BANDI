@@ -86,7 +86,7 @@ export function ProducingMusicSheetView({ url: urlProp, title: titleProp, artist
   if (!url) {
     return (
       <div className={styles.root}>
-        <p className={styles.urlPrompt}>YouTube 또는 YouTube Music URL을 입력해 주세요</p>
+        <p className={styles.urlPrompt}><strong>원하는 음악</strong>을 입력하고 <strong>악보</strong>를 만들어보세요</p>
         <div className={styles.urlInputContainer}>
           <input
             className={styles.urlInput}
