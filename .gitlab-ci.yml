@@ -10,6 +10,10 @@ build_backend:
   tags:
     - spring-deploy
   script:
+    - cd BandiBE
+    - chmod +x ./gradlew
+    - ./gradlew clean build -x test
+    - cd ..
     - docker build -t "$BACKEND_IMAGE" ./BandiBE
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
