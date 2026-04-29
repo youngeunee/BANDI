@@ -1,9 +1,14 @@
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
+  min-height: 100dvh;
   width: 100%;
   overflow: hidden;
+  gap: 2rem;
+  padding: 8rem 2rem 13rem;
 }
 
 .recordWrapper {
@@ -27,35 +32,109 @@
 }
 
 .subtitle {
-  position: relative;
-  z-index: 1;
-  margin-top: -7rem;
-  color: #92979D;
-  font-size: 1.1rem;
+  font-family: 'Pretendard', sans-serif;
+  color: #ffffff;
+  font-size: 1.8rem;
   letter-spacing: 0.01em;
   text-align: center;
+  font-weight: 400;
+  position: relative;
+  z-index: 1;
 }
 
 .logo {
+  object-fit: contain;
+  width: 22rem;
+  height: auto;
   position: relative;
   z-index: 1;
-  margin-top: -4.5rem;
-  object-fit: contain;
-  width: 24rem;
-  height: auto;
 }
 
-/* Feature Cards */
+.scatteredIcon {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+  object-fit: contain;
+  animation: neonGlow 2.4s ease-in-out infinite;
+}
+
+@keyframes neonGlow {
+  0%, 100% {
+    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.6))
+            drop-shadow(0 0 10px rgba(252, 100, 188, 0.5));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 1))
+            drop-shadow(0 0 24px rgba(252, 100, 188, 1))
+            drop-shadow(0 0 40px rgba(252, 100, 188, 0.7));
+  }
+}
+
+.highlight {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  height: 80%;
+  object-fit: contain;
+  object-position: top center;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bandSection {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  margin-top: auto;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+}
+
+.bandImage {
+  width: 100%;
+  max-width: 38rem;
+  height: auto;
+  object-fit: contain;
+  transform: translateY(3rem);
+}
+
 .features {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: row;
   justify-content: center;
   gap: 7rem;
-  margin-top: 1.5rem;
-  padding: 0 2rem;
   flex-wrap: wrap;
-  position: relative;
-  z-index: 1;
+}
+
+.featureCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.featureIconBox {
+  width: 6.5rem;
+  height: 6.5rem;
+  border-radius: 50%;
+  background-color: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.featureLabel {
+  font-family: 'Pretendard', sans-serif;
+  font-size: 1.2rem;
+  font-weight: 600;
+  color: #ffffff;
+  text-align: center;
 }
 
 .card {
@@ -93,29 +172,125 @@
   line-height: 1.5;
 }
 
-/* CTA */
-.ctaWrapper {
-  display: flex;
-  justify-content: center;
-  margin-top: 5rem;
-  margin-bottom: 2rem;
+.inputSection {
   position: relative;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding-bottom: 2rem;
+  width: 100%;
 }
 
-.ctaButton {
-  padding: 0.65rem 4rem;
-  border-radius: 9999px;
-  background-color: rgba(67, 65, 93, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+.urlInputContainer {
+  position: relative;
+  width: 100%;
+  max-width: 38rem;
+  display: flex;
+  align-items: center;
+}
+
+
+.urlInput {
+  width: 100%;
+  height: 60px;
+  padding: 1em 3.5em 1em 1em;
+  font-size: 16px;
+  border: none;
+  outline: none;
+  border-radius: 100px;
+  background-color: #e1e2e3;
+  box-shadow: inset 2px 5px 10px rgba(0, 0, 0, 0.3);
+  transition: 300ms ease-in-out;
+}
+
+.urlInput:focus {
+  background-color: #ffffff;
+  transform: scale(1.05);
+  box-shadow: 13px 13px 100px #969696, -13px -13px 100px #ffffff;
+}
+
+.arrowBtn {
+  position: absolute;
+  right: 8px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background-color: #000;
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.2s, transform 0.2s;
+  flex-shrink: 0;
+}
+
+.arrowBtn:hover:not(:disabled) {
+  background-color: #333;
+  transform: scale(1.1);
+}
+
+.arrowBtn:disabled {
+  background-color: #555;
+  color: #999;
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modalCard {
+  background: #ffffff;
+  border-radius: 20px;
+  padding: 48px 40px;
+  width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+}
+
+.modalTitle {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1a1a1a;
+}
+
+.modalDesc {
+  font-size: 17px;
+  color: #6b7280;
+  text-align: center;
+  line-height: 1.6;
+}
+
+.modalBtn {
+  margin-top: 8px;
+  padding: 12px 40px;
+  background-color: #1a1a1a;
   color: #ffffff;
-  font-size: 1rem;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: background-color 0.15s ease;
+  border: none;
+  border-radius: 100px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
 }
 
-.ctaButton:hover {
-  background-color: rgba(87, 85, 113, 0.8);
+.modalBtn:hover {
+  background-color: #333;
 }
+

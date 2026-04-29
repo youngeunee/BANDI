@@ -1,5 +1,5 @@
 export const MAIN_PAGE_COPY = {
-  subtitle: "합주를 위한 우리의 밴드 매니저",
+  subtitle: "취미를 위한 밴드 매니저",
   title: "BANDI",
   cta: "지금 만들어보기 →",
   ctaHref: "/producing-music-sheet",
