@@ -1,0 +1,214 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding: 40px 20px;
+}
+
+.card {
+  width: 640px;
+  height: 360px;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.videoFrame {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+}
+
+.videoTitle {
+  max-width: 350px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #ffffff;
+  text-align: center;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.generateBtn {
+  padding: 12px 40px;
+  background-color: #000000;
+  color: #ffffff;
+  border: none;
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.12);
+  transition: background-color 0.2s;
+}
+
+.generateBtn:hover {
+  background-color: #333333;
+}
+
+.error {
+  font-size: 14px;
+  color: rgba(252, 165, 165, 0.9);
+  text-align: center;
+}
+
+/* ── YouTube Music 카드 (From Uiverse.io by Tsiangana) ── */
+.musicCard {
+  position: relative;
+  width: 300px;
+  height: 400px;
+  background: lightgrey;
+  border-radius: 16px;
+}
+
+.circleOne {
+  width: 96px;
+  height: 96px;
+  background-color: rgb(131, 25, 163);
+  filter: drop-shadow(0 0 10px rgb(131, 25, 163));
+  border-radius: 50%;
+  position: absolute;
+  top: 48px;
+  left: 32px;
+  animation: circleOneMove 5s infinite;
+}
+
+.circleTwo {
+  width: 96px;
+  height: 96px;
+  background-color: rgb(29, 209, 149);
+  filter: drop-shadow(0 0 10px rgb(29, 209, 149));
+  border-radius: 50%;
+  position: absolute;
+  top: 144px;
+  left: 144px;
+  animation: circleTwoMove 5s infinite;
+}
+
+.musicOverlay {
+  width: 300px;
+  height: 400px;
+  z-index: 10;
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+  backdrop-filter: blur(8.5px);
+  -webkit-backdrop-filter: blur(8.5px);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.musicLabel {
+  width: 112px;
+  border: 1px solid rgba(180, 177, 177, 0.308);
+  display: block;
+  margin: 20px auto;
+  text-align: center;
+  font-size: 14px;
+  border-radius: 12px;
+  font-family: Roboto, sans-serif;
+  color: rgba(102, 100, 100, 0.911);
+}
+
+.albumArt {
+  width: 128px;
+  height: 128px;
+  background: rgba(216, 212, 212, 0.726);
+  margin: 48px auto;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.albumImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 20px;
+}
+
+.songName {
+  width: 240px;
+  height: 24px;
+  font-size: 15px;
+  font-weight: 500;
+  font-family: Roboto, sans-serif;
+  padding: 0 5px;
+  margin: -36px auto;
+  display: block;
+  overflow: hidden;
+  text-align: center;
+  color: rgba(50, 49, 51, 0.637);
+}
+
+.artistName {
+  width: 192px;
+  height: 24px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: Roboto, sans-serif;
+  padding: 0 5px;
+  margin: 30px auto;
+  display: block;
+  overflow: hidden;
+  text-align: center;
+  color: rgba(50, 49, 51, 0.637);
+}
+
+.controls {
+  width: 160px;
+  margin: -15px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5px;
+  cursor: pointer;
+}
+
+.progressBar {
+  margin: 56px auto;
+  width: 100%;
+  padding: 2px 37px;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 5px;
+  background: rgba(180, 177, 177, 0.4);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+
+.progressTrack::after {
+  content: '';
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: rgba(131, 25, 163, 0.7);
+  border-radius: 9999px;
+}
+
+@keyframes circleOneMove {
+  0%   { top: 48px;  left: 32px;  }
+  20%  { top: 80px;  left: 64px;  }
+  40%  { top: 128px; left: 112px; }
+  50%  { top: 96px;  left: 64px;  }
+  60%  { top: 56px;  left: 144px; }
+  80%  { top: 112px; left: 112px; }
+  100% { top: 48px;  left: 32px;  }
+}
+
+@keyframes circleTwoMove {
+  0%   { top: 144px; left: 144px; }
+  20%  { top: 80px;  left: 64px;  }
+  40%  { top: 96px;  left: 32px;  }
+  50%  { top: 128px; left: 48px;  }
+  60%  { top: 56px;  left: 144px; }
+  80%  { top: 112px; left: 96px;  }
+  100% { top: 144px; left: 144px; }
+}
