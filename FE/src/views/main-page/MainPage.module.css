@@ -55,18 +55,20 @@
   z-index: 0;
   pointer-events: none;
   object-fit: contain;
-  animation: neonGlow 2.4s ease-in-out infinite;
+  animation: neonGlow 2s ease-in-out infinite;
 }
 
 @keyframes neonGlow {
   0%, 100% {
-    filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.6))
-            drop-shadow(0 0 10px rgba(252, 100, 188, 0.5));
+    filter: drop-shadow(0 0 2px rgba(255, 255, 255, 0.3))
+            drop-shadow(0 0 5px rgba(252, 100, 188, 0.2));
+    opacity: 0.7;
   }
   50% {
-    filter: drop-shadow(0 0 10px rgba(255, 255, 255, 1))
-            drop-shadow(0 0 24px rgba(252, 100, 188, 1))
-            drop-shadow(0 0 40px rgba(252, 100, 188, 0.7));
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.8))
+            drop-shadow(0 0 14px rgba(252, 100, 188, 0.7))
+            drop-shadow(0 0 28px rgba(252, 100, 188, 0.4));
+    opacity: 1;
   }
 }
 
