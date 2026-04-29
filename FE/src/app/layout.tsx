@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Music Sheet",
-  description: "Upload audio and create sheet music",
+  title: "BANDI",
+  description: "취미를 위한 밴드 매니저",
 };
 
 export default function RootLayout({
@@ -29,6 +29,12 @@ export default function RootLayout({
       lang="ko"
       className={`${geistSans.variable} ${geistMono.variable} ${styles.html}`}
     >
+      <head>
+        <link
+          rel="stylesheet"
+          href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
+        />
+      </head>
       <body className={styles.body}>{children}</body>
     </html>
   );

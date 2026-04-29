@@ -5,7 +5,7 @@
   align-items: center;
   justify-content: center;
   gap: 1.5rem;
-  background-color: #09090b;
+  background: linear-gradient(180deg, rgba(252,100,188,1) 0%, rgba(141,40,79,0.97) 64%, rgba(0,0,0,0.94) 100%);
   padding-left: 1.5rem;
   padding-right: 1.5rem;
   color: #f4f4f5;
