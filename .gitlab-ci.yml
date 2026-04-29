@@ -4,12 +4,17 @@ stages:
 
 variables:
   BACKEND_IMAGE: "bandi-spring:latest"
+  JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64"
+  PATH: "$JAVA_HOME/bin:$PATH"
+
 
 build_backend:
   stage: build
   tags:
     - spring-deploy
   script:
+    - java -version
+    - echo $JAVA_HOME
     - cd BandiBE
     - chmod +x ./gradlew
     - ./gradlew clean build -x test
