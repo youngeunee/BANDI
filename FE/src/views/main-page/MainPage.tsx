@@ -1,6 +1,7 @@
 'use client';
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileText, Music2, MessageCircle } from "lucide-react";
@@ -8,9 +9,9 @@ import { FileText, Music2, MessageCircle } from "lucide-react";
 import styles from "./MainPage.module.css";
 
 const FEATURES = [
-  { icon: FileText,      label: '악보 제작' },
-  { icon: MessageCircle, label: '악보 뷰어' },
-  { icon: Music2,        label: '음악 편곡' },
+  { icon: FileText,      label: '악보 제작', href: '/producing-music-sheet' },
+  { icon: MessageCircle, label: '악보 뷰어', href: '/performance-feedback' },
+  { icon: Music2,        label: '음악 편곡', href: '/arranged-for-a-band' },
 ];
 
 const SCATTERED_ICONS = [
@@ -79,13 +80,13 @@ export function MainPage() {
       />
 
       <section className={styles.features} aria-label="기능 바로가기">
-        {FEATURES.map(({ icon: Icon, label }) => (
-          <div key={label} className={styles.featureCard}>
+        {FEATURES.map(({ icon: Icon, label, href }) => (
+          <Link key={label} href={href} className={styles.featureCard}>
             <div className={styles.featureIconBox}>
               <Icon size={44} color="white" strokeWidth={1.5} />
             </div>
             <span className={styles.featureLabel}>{label}</span>
-          </div>
+          </Link>
         ))}
       </section>
 
