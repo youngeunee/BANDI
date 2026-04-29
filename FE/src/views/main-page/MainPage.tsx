@@ -8,8 +8,11 @@ import { FileText, Music2, MessageCircle } from "lucide-react";
 
 import styles from "./MainPage.module.css";
 
+const SESSION_KEY = 'bandi_music_url';
+const SESSION_THUMBNAIL_KEY = 'bandi_music_thumbnail';
+
 const FEATURES = [
-  { icon: FileText,      label: '악보 제작', href: '/producing-music-sheet' },
+  { icon: FileText,      label: '악보 제작', href: '/producing-music-sheet', resetSession: true },
   { icon: MessageCircle, label: '악보 뷰어', href: '/performance-feedback' },
   { icon: Music2,        label: '음악 편곡', href: '/arranged-for-a-band' },
 ];
@@ -80,8 +83,16 @@ export function MainPage() {
       />
 
       <section className={styles.features} aria-label="기능 바로가기">
-        {FEATURES.map(({ icon: Icon, label, href }) => (
-          <Link key={label} href={href} className={styles.featureCard}>
+        {FEATURES.map(({ icon: Icon, label, href, resetSession }) => (
+          <Link
+            key={label}
+            href={href}
+            className={styles.featureCard}
+            onClick={resetSession ? () => {
+              sessionStorage.removeItem(SESSION_KEY);
+              sessionStorage.removeItem(SESSION_THUMBNAIL_KEY);
+            } : undefined}
+          >
             <div className={styles.featureIconBox}>
               <Icon size={44} color="white" strokeWidth={1.5} />
             </div>

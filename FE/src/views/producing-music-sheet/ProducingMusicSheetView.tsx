@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import styles from './ProducingMusicSheetView.module.css';
 
 const SESSION_KEY = 'bandi_music_url';
@@ -14,6 +15,15 @@ function extractVideoId(url: string): string | null {
   }
 }
 
+function isValidYouTubeUrl(value: string): boolean {
+  try {
+    const { hostname } = new URL(value);
+    return hostname === 'www.youtube.com' || hostname === 'youtube.com' || hostname === 'music.youtube.com';
+  } catch {
+    return false;
+  }
+}
+
 function isYouTubeMusicUrl(url: string): boolean {
   try {
     return new URL(url).hostname === 'music.youtube.com';
@@ -22,19 +32,6 @@ function isYouTubeMusicUrl(url: string): boolean {
   }
 }
 
-async function fetchTrackInfo(url: string): Promise<{ title: string; artist: string; thumbnail: string }> {
-  try {
-    const normalizedUrl = url.replace('music.youtube.com', 'www.youtube.com');
-    const res = await fetch(
-      `https://www.youtube.com/oembed?url=${encodeURIComponent(normalizedUrl)}&format=json`,
-    );
-    if (!res.ok) return { title: '', artist: '', thumbnail: '' };
-    const data = await res.json() as { title?: string; author_name?: string; thumbnail_url?: string };
-    return { title: data.title ?? '', artist: data.author_name ?? '', thumbnail: data.thumbnail_url ?? '' };
-  } catch {
-    return { title: '', artist: '', thumbnail: '' };
-  }
-}
 
 interface Props {
   url: string;
@@ -44,11 +41,27 @@ interface Props {
 }
 
 export function ProducingMusicSheetView({ url: urlProp, title: titleProp, artist: artistProp, thumbnail: thumbnailProp }: Props) {
+  const router = useRouter();
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [thumbnail, setThumbnail] = useState('');
   const [mounted, setMounted] = useState(false);
+  const [inputUrl, setInputUrl] = useState('');
+  const [showWarning, setShowWarning] = useState(false);
+
+  const handleSubmit = () => {
+    if (!inputUrl.trim()) return;
+    if (!isValidYouTubeUrl(inputUrl.trim())) {
+      setShowWarning(true);
+      return;
+    }
+    router.push(`/producing-music-sheet?url=${encodeURIComponent(inputUrl.trim())}`);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') handleSubmit();
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -65,17 +78,49 @@ export function ProducingMusicSheetView({ url: urlProp, title: titleProp, artist
       const savedThumbnail = sessionStorage.getItem(SESSION_THUMBNAIL_KEY) ?? '';
       setUrl(saved);
       setThumbnail(savedThumbnail);
-      if (saved) {
-        void fetchTrackInfo(saved).then(({ title: t, artist: a, thumbnail: th }) => {
-          setTitle(t);
-          setArtist(a);
-          if (th) setThumbnail(th);
-        });
-      }
     }
   }, [urlProp, titleProp, artistProp, thumbnailProp]);
 
   if (!mounted) return <div className={styles.root} />;
+
+  if (!url) {
+    return (
+      <div className={styles.root}>
+        <p className={styles.urlPrompt}>YouTube 또는 YouTube Music URL을 입력해 주세요</p>
+        <div className={styles.urlInputContainer}>
+          <input
+            className={styles.urlInput}
+            type="text"
+            placeholder="YouTube 또는 YouTube Music URL을 입력해 주세요"
+            value={inputUrl}
+            onChange={(e) => setInputUrl(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          <button
+            className={styles.arrowBtn}
+            onClick={handleSubmit}
+            disabled={!inputUrl.trim()}
+            aria-label="만들어보기"
+          >
+            →
+          </button>
+        </div>
+        {showWarning && (
+          <div className={styles.modalOverlay} onClick={() => setShowWarning(false)}>
+            <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+              <p className={styles.modalTitle}>올바른 URL이 아닙니다</p>
+              <p className={styles.modalDesc}>
+                YouTube 또는 YouTube Music 링크를<br />입력해 주세요.
+              </p>
+              <button className={styles.modalBtn} onClick={() => setShowWarning(false)}>
+                확인
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const isMusic = isYouTubeMusicUrl(url);
   const videoId = extractVideoId(url);
