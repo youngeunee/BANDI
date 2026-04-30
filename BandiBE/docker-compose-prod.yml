@@ -30,6 +30,19 @@ services:
     networks:
       - bandi-network
 
+  next:
+    image: bandi-next:latest
+    container_name: bandi-next
+    restart: always
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      API_BASE_URL: http://spring:8080
+      API_SHEET_MUSIC_GENERATE_PATH: /api/sheet-music/generate
+    networks:
+      - bandi-network
+
 
 networks:
   bandi-network:

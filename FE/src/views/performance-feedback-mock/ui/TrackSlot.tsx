@@ -13,6 +13,7 @@ import styles from "../PerformanceFeedbackMock.module.css";
 export type TrackSlotProps = {
   slotId: UploadSlotId;
   title: string;
+  hint?: string;
   badgeText: string;
   value: UploadedFile | null;
   onFile: (file: File | null) => void;
