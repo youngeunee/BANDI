@@ -75,12 +75,20 @@ def extract_drum_midi_and_xml(
     ride_high_mul = float(cfg.get("ride_high_mul", 0.58))
     side_mid_mul = float(cfg.get("side_mid_mul", 0.68))
     cym_tol = float(cfg.get("cym_tol", 0.14))
-    tom_from_snare_else = bool(int(cfg.get("tom_from_snare_else", 1)))
+    # 스네어 조건 미충족 시 탐으로 보내면 위치가 어색한 탐 오검출이 늘어 기본은 비활성화.
+    tom_from_snare_else = bool(int(cfg.get("tom_from_snare_else", 0)))
     force_basic_groove = bool(int(cfg.get("force_basic_groove", 0)))
     basic_rest_guard_pct = float(cfg.get("basic_rest_guard_pct", 20.0))
     ensure_core_groove = bool(int(cfg.get("ensure_core_groove", 1)))
     core_hh_min = int(cfg.get("core_hh_min", 4))
     simplify_to_eighth = bool(int(cfg.get("simplify_to_eighth", 1)))
+    side_to_snare_cap_ratio = float(cfg.get("side_to_snare_cap_ratio", -1.0))
+    ride_to_hh_cap_ratio = float(cfg.get("ride_to_hh_cap_ratio", -1.0))
+    tom_to_snare_cap_ratio = float(cfg.get("tom_to_snare_cap_ratio", -1.0))
+    phase_conf_min = float(cfg.get("phase_conf_min", 0.55))
+    repair_empty_bar = bool(int(cfg.get("repair_empty_bar", 1)))
+    repair_min_raw_hits = int(cfg.get("repair_min_raw_hits", 8))
+    repair_bar_energy_pct = float(cfg.get("repair_bar_energy_pct", 30.0))
 
     # 다운비트 위상 추정: beat_track의 박 위치를 4박 마디 위상으로 투영
     phase_q = 0.0
@@ -99,7 +107,8 @@ def extract_drum_midi_and_xml(
             # 1/4박 단위로 위상 안정화
             bins = np.round(phases * 4.0) / 4.0
             vals, cnts = np.unique(bins, return_counts=True)
-            phase_q = float(vals[int(np.argmax(cnts))])
+            dom = float(np.max(cnts) / max(1, len(bins)))
+            phase_q = float(vals[int(np.argmax(cnts))]) if dom >= phase_conf_min else 0.0
     except Exception:
         phase_q = 0.0
 
@@ -425,14 +434,147 @@ def extract_drum_midi_and_xml(
         else:
             final_events.pop(q, None)
 
-    # 표기 안정화: 맨 상단으로 올라가는 탐만 낮은 대응 음으로 치환
+    # 범용 과검출 보정:
+    # 사이드스틱/라이드는 일반적으로 빈도가 낮으므로, 과다 검출 시 스네어/하이햇으로 환원한다.
+    total_side = sum(1 for ps in final_events.values() if G.SIDE_STICK in ps)
+    total_snare = sum(1 for ps in final_events.values() if G.SNARE in ps)
+    max_side = int(max(0, round(total_snare * side_to_snare_cap_ratio)))
+    if side_to_snare_cap_ratio >= 0.0 and total_side > max_side:
+        overflow = total_side - max_side
+        for q in sorted(final_events.keys()):
+            if overflow <= 0:
+                break
+            ps = final_events[q]
+            if G.SIDE_STICK in ps and G.SNARE not in ps:
+                final_events[q] = [G.SNARE if p == G.SIDE_STICK else p for p in ps]
+                overflow -= 1
+
+    total_ride = sum(1 for ps in final_events.values() if G.RIDE_BELL in ps)
+    total_hh = sum(1 for ps in final_events.values() if (G.CLOSED_HH in ps or G.OPEN_HH in ps))
+    max_ride = int(max(0, round(total_hh * ride_to_hh_cap_ratio)))
+    if ride_to_hh_cap_ratio >= 0.0 and total_ride > max_ride:
+        overflow = total_ride - max_ride
+        for q in sorted(final_events.keys()):
+            if overflow <= 0:
+                break
+            ps = final_events[q]
+            if G.RIDE_BELL in ps:
+                repl: list[int] = []
+                for p in ps:
+                    if p == G.RIDE_BELL:
+                        if G.CLOSED_HH not in repl and G.OPEN_HH not in repl:
+                            repl.append(G.CLOSED_HH)
+                    elif p not in repl:
+                        repl.append(p)
+                final_events[q] = repl
+                overflow -= 1
+
+    tom_group = {G.HIGH_TOM, G.MID_TOM, G.LOW_TOM}
+    total_tom = sum(1 for ps in final_events.values() if any(p in tom_group for p in ps))
+    total_snare2 = sum(1 for ps in final_events.values() if G.SNARE in ps)
+    max_tom = int(max(0, round(total_snare2 * tom_to_snare_cap_ratio)))
+    if tom_to_snare_cap_ratio >= 0.0 and total_tom > max_tom:
+        overflow = total_tom - max_tom
+        for q in sorted(final_events.keys()):
+            if overflow <= 0:
+                break
+            ps = final_events[q]
+            if int(q // 4.0) in fill_bars:
+                continue
+            if any(p in tom_group for p in ps):
+                repl = [p for p in ps if p not in tom_group]
+                if G.SNARE not in repl:
+                    repl.append(G.SNARE)
+                final_events[q] = list(dict.fromkeys(repl))
+                overflow -= 1
+
+    # 출력 MIDI 악기 제한:
+    # crash, closed/open hihat, kick, snare, low/high/floor tom, ride 만 허용
     for q in list(final_events.keys()):
         remapped: list[int] = []
         for p in final_events[q]:
-            if p == G.HIGH_TOM:
-                p = G.MID_TOM
+            if p == G.SIDE_STICK:
+                p = G.SNARE
+            elif p == G.RIDE_BELL:
+                p = G.RIDE
+            elif p == G.MID_TOM:
+                p = G.FLOOR_TOM
             remapped.append(p)
-        final_events[q] = list(dict.fromkeys(remapped))
+        allowed = {
+            G.CRASH,
+            G.CLOSED_HH,
+            G.OPEN_HH,
+            G.KICK,
+            G.SNARE,
+            G.LOW_TOM,
+            G.HIGH_TOM,
+            G.FLOOR_TOM,
+            G.RIDE,
+        }
+        final_events[q] = [p for p in dict.fromkeys(remapped) if p in allowed]
+        if not final_events[q]:
+            final_events.pop(q, None)
+
+    if repair_empty_bar and final_events:
+        # 원신호(onset) 근거가 충분한데 마디가 통째 비는 현상을 복구한다.
+        all_onsets = (kick_f, snare_f, hh_f, crash_f, tom_f)
+        raw_hits_by_bar: dict[int, int] = {}
+        for arr in all_onsets:
+            for f in arr:
+                sec = float(librosa.frames_to_time(int(f), sr=sr, hop_length=512))
+                b = int((sec / quarter_sec) // 4.0)
+                raw_hits_by_bar[b] = raw_hits_by_bar.get(b, 0) + 1
+
+        total_env = low_env + mid_env + high_env
+        bar_energy: dict[int, float] = {}
+        max_bar_idx = int(np.ceil((len(y) / sr) / quarter_sec / 4.0))
+        for b in range(max_bar_idx):
+            q0 = b * 4.0
+            q1 = q0 + 4.0
+            i0 = int(np.clip(round((q0 * quarter_sec) * sr / 512), 0, len(total_env) - 1))
+            i1 = int(np.clip(round((q1 * quarter_sec) * sr / 512), 0, len(total_env) - 1))
+            if i1 <= i0:
+                bar_energy[b] = 0.0
+            else:
+                bar_energy[b] = float(np.mean(total_env[i0:i1]))
+        energy_guard = (
+            float(np.percentile(list(bar_energy.values()), repair_bar_energy_pct))
+            if bar_energy
+            else 0.0
+        )
+
+        bar_has_events: dict[int, bool] = {}
+        for q in final_events.keys():
+            b = int(q // 4.0)
+            bar_has_events[b] = True
+
+        def _slot(q: float) -> float:
+            return round(q / grid_step) * grid_step
+
+        for b in range(max_bar_idx):
+            if bar_has_events.get(b, False):
+                continue
+            if raw_hits_by_bar.get(b, 0) < repair_min_raw_hits:
+                continue
+            if bar_energy.get(b, 0.0) < energy_guard:
+                continue
+            # 인접 마디가 살아 있는 경우에만 복구(무음 tail 과검출 방지)
+            if not (bar_has_events.get(b - 1, False) or bar_has_events.get(b + 1, False)):
+                continue
+
+            base = b * 4.0
+            q_k = _slot(base + 0.0)
+            q_s = _slot(base + 1.0)
+            q_h = _slot(base + 0.5)
+            final_events.setdefault(q_k, [])
+            if G.KICK not in final_events[q_k]:
+                final_events[q_k].insert(0, G.KICK)
+            final_events.setdefault(q_s, [])
+            if G.SNARE not in final_events[q_s]:
+                final_events[q_s].append(G.SNARE)
+            final_events.setdefault(q_h, [])
+            if G.CLOSED_HH not in final_events[q_h]:
+                final_events[q_h].append(G.CLOSED_HH)
 
     if simplify_to_eighth:
         # 전 구간 8분 격자 고정: 16분 엇박 표기 제거
