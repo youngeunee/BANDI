@@ -4,13 +4,18 @@ from pathlib import Path
 
 import librosa
 import numpy as np
-from music21 import chord, instrument, meter, note, stream, tempo as m21tempo
+from music21 import clef, instrument, meter, stream, tempo as m21tempo
 
 from bandi_score.drums import gm_map as G
+from bandi_score.drums.export_utils import write_drum_midi, write_drum_musicxml
+from bandi_score.drums.percussion_notes import gm_pitches_to_percussion_chord
 
 
 def _ensure_dir(p: Path) -> None:
     p.mkdir(parents=True, exist_ok=True)
+
+
+_HOP = 512
 
 
 def _quantize_frame_to_quarter(
@@ -21,21 +26,79 @@ def _quantize_frame_to_quarter(
     grid_step: float,
     phase_q: float = 0.0,
 ) -> float:
-    sec = float(librosa.frames_to_time(int(frame), sr=sr, hop_length=512))
+    sec = float(librosa.frames_to_time(int(frame), sr=sr, hop_length=_HOP))
     q = sec / quarter_sec
     return (round((q - phase_q) / grid_step) * grid_step) + phase_q
 
 
+def _kick_bar_phase_vote(
+    kick_frames: np.ndarray,
+    low_env: np.ndarray,
+    *,
+    sr: int,
+    quarter_sec: float,
+) -> tuple[float, float]:
+    """킥 온셋이 4박 격자의 어디에 가장 잘 맞는지 1/4박 단위로 고르고, 1·2위 점수 차 비율을 반환."""
+    if kick_frames.size == 0:
+        return 0.0, 0.0
+    sigma = 0.24
+    phases = np.arange(0.0, 4.0, 0.25)
+    scores: list[float] = []
+    for p in phases:
+        s = 0.0
+        for f in kick_frames:
+            fi = int(np.clip(int(f), 0, len(low_env) - 1))
+            q = float(librosa.frames_to_time(fi, sr=sr, hop_length=_HOP)) / float(quarter_sec)
+            t = (q - float(p)) % 4.0
+            d0 = min(t, 4.0 - t)
+            d2 = min(abs(t - 2.0), 4.0 - abs(t - 2.0))
+            dmin = min(d0, d2)
+            w = float(np.exp(-(dmin * dmin) / (2.0 * sigma * sigma)))
+            s += float(low_env[fi]) * w
+        scores.append(s)
+    arr = np.asarray(scores, dtype=float)
+    i = int(np.argmax(arr))
+    s_sorted = np.sort(arr)
+    sep = float((s_sorted[-1] - s_sorted[-2]) / (max(s_sorted[-1], 1e-9)))
+    return float(phases[i]), sep
+
+
+def _apply_reference_kit_constraints(
+    events: dict[float, list[int]],
+    *,
+    allowed: frozenset[int] | None,
+    remap: dict[int, int] | None,
+) -> None:
+    """정답 악보에 정의된 GM만 남기고, 필요 시 GM 번호 리맵(슬롯 맞춤)."""
+    if allowed is None and not remap:
+        return
+    r = dict(remap or {})
+    for q in list(events.keys()):
+        new_ps: list[int] = []
+        for p in events[q]:
+            p2 = r.get(p, p)
+            if allowed is not None and p2 not in allowed:
+                continue
+            if p2 not in new_ps:
+                new_ps.append(p2)
+        if new_ps:
+            events[q] = new_ps
+        else:
+            events.pop(q, None)
+
+
 def extract_drum_midi_and_xml(
     drums_wav: Path,
-    out_midi: Path,
+    out_midi: Path | None,
     out_xml: Path,
     *,
     tempo_bpm: float,
     beat_division: int = 4,
     max_voices_per_slot: int = 3,
     tuning: dict[str, float | int] | None = None,
-) -> tuple[Path, Path]:
+    reference_allowed_gm: frozenset[int] | None = None,
+    reference_gm_remap: dict[int, int] | None = None,
+) -> tuple[Path | None, Path]:
     y, sr = librosa.load(str(drums_wav), sr=22050, mono=True)
     _, y_p = librosa.effects.hpss(y)
     perc = y_p if y_p is not None else y
@@ -89,33 +152,45 @@ def extract_drum_midi_and_xml(
     repair_empty_bar = bool(int(cfg.get("repair_empty_bar", 1)))
     repair_min_raw_hits = int(cfg.get("repair_min_raw_hits", 8))
     repair_bar_energy_pct = float(cfg.get("repair_bar_energy_pct", 30.0))
+    kick_phase_min_onsets = int(cfg.get("kick_phase_min_onsets", 8))
+    kick_phase_sep_min = float(cfg.get("kick_phase_sep_min", 0.06))
 
-    # 다운비트 위상 추정: beat_track의 박 위치를 4박 마디 위상으로 투영
-    phase_q = 0.0
+    quarter_sec = 60.0 / float(tempo_bpm)
+
+    kick_f = librosa.onset.onset_detect(
+        onset_envelope=low_env, sr=sr, units="frames", backtrack=True, delta=kick_delta
+    )
+
+    # 다운비트 위상: beat_track 투표 + 저역 킥 온셋 투표(1·3박 등 킥도 가중) 결합
+    phase_beat = 0.0
+    dom = 0.0
     try:
         total_env = low_env + mid_env + high_env
         _t, beat_frames = librosa.beat.beat_track(
             onset_envelope=total_env,
             sr=sr,
-            hop_length=512,
+            hop_length=_HOP,
             start_bpm=float(tempo_bpm),
             tightness=120,
         )
         if beat_frames is not None and len(beat_frames) >= 4:
-            beat_q = librosa.frames_to_time(beat_frames, sr=sr, hop_length=512) / quarter_sec
+            beat_q = librosa.frames_to_time(beat_frames, sr=sr, hop_length=_HOP) / quarter_sec
             phases = np.mod(beat_q, 4.0)
-            # 1/4박 단위로 위상 안정화
             bins = np.round(phases * 4.0) / 4.0
             vals, cnts = np.unique(bins, return_counts=True)
             dom = float(np.max(cnts) / max(1, len(bins)))
-            phase_q = float(vals[int(np.argmax(cnts))]) if dom >= phase_conf_min else 0.0
+            phase_beat = float(vals[int(np.argmax(cnts))]) if dom >= phase_conf_min else 0.0
     except Exception:
-        phase_q = 0.0
+        phase_beat = 0.0
+        dom = 0.0
 
-    # delta가 작을수록 온셋 후보가 많아짐(완화)
-    kick_f = librosa.onset.onset_detect(
-        onset_envelope=low_env, sr=sr, units="frames", backtrack=True, delta=kick_delta
-    )
+    phase_kick, kick_sep = _kick_bar_phase_vote(kick_f, low_env, sr=sr, quarter_sec=quarter_sec)
+    prefer_kick = len(kick_f) >= kick_phase_min_onsets and kick_sep >= kick_phase_sep_min
+    if prefer_kick and (kick_sep >= 0.1 or dom < phase_conf_min):
+        phase_q = phase_kick
+    else:
+        phase_q = phase_beat if dom >= phase_conf_min else phase_kick
+
     snare_f = librosa.onset.onset_detect(
         onset_envelope=mid_env, sr=sr, units="frames", backtrack=True, delta=snare_delta
     )
@@ -133,7 +208,6 @@ def extract_drum_midi_and_xml(
     if len(kick_f) + len(snare_f) + len(hh_f) + len(crash_f) == 0:
         raise RuntimeError("드럼 스템에서 온셋을 찾지 못했습니다.")
 
-    quarter_sec = 60.0 / tempo_bpm
     step_q = 1.0 / beat_division
     grid_step = step_q
 
@@ -232,19 +306,17 @@ def extract_drum_midi_and_xml(
         if not pitches:
             return pitches
         out = list(dict.fromkeys(pitches))
-        cym_group = {G.CLOSED_HH, G.OPEN_HH, G.CRASH, G.RIDE_BELL}
-        drum_group = {G.SNARE, G.SIDE_STICK, G.KICK, G.HIGH_TOM, G.MID_TOM, G.LOW_TOM}
-        tom_group = {G.HIGH_TOM, G.MID_TOM, G.LOW_TOM}
+        # RIDE(51)은 RIDE_BELL 환원 후에만 들어오므로 심벌 그룹에 포함해야 CRASH+라이드 동시 등이 걸러진다.
+        cym_group = {G.CLOSED_HH, G.OPEN_HH, G.CRASH, G.RIDE_BELL, G.RIDE}
+        drum_group = {G.SNARE, G.SIDE_STICK, G.KICK, G.HIGH_TOM, G.MID_TOM, G.LOW_TOM, G.FLOOR_TOM}
+        tom_group = {G.HIGH_TOM, G.MID_TOM, G.LOW_TOM, G.FLOOR_TOM}
         sn_group = {G.SNARE, G.SIDE_STICK}
+        cym_priority = (G.CRASH, G.RIDE, G.RIDE_BELL, G.OPEN_HH, G.CLOSED_HH)
 
-        # 심벌/하이햇은 한 번에 하나만 유지 (우선순위: CRASH > OPEN > CLOSED)
+        # 심벌/하이햇/라이드는 한 손·한 발 조합으로 한 슬롯에 하나만
         cym_present = [p for p in out if p in cym_group]
         if len(cym_present) > 1:
-            keep = (
-                G.CRASH
-                if G.CRASH in cym_present
-                else (G.RIDE_BELL if G.RIDE_BELL in cym_present else (G.OPEN_HH if G.OPEN_HH in cym_present else G.CLOSED_HH))
-            )
+            keep = next(c for c in cym_priority if c in cym_present)
             out = [p for p in out if p not in cym_group or p == keep]
 
         # 스네어+탐 동시는 일반 구간만 완화하고, 필인 구간은 보존
@@ -270,7 +342,7 @@ def extract_drum_midi_and_xml(
         if not preserve_fill:
             # 일반 구간에서는 문맥 없는 탐 단독 타격(고아 탐) 제거
             tom_only = any(p in tom_group for p in out) and not any(
-                p in {G.KICK, G.SNARE, G.SIDE_STICK, G.CLOSED_HH, G.OPEN_HH, G.CRASH, G.RIDE_BELL}
+                p in {G.KICK, G.SNARE, G.SIDE_STICK, *cym_group}
                 for p in out
             )
             if tom_only:
@@ -280,12 +352,31 @@ def extract_drum_midi_and_xml(
             if any(p in tom_group for p in out) and not any(p in {G.KICK, G.SNARE, G.SIDE_STICK} for p in out):
                 out = [p for p in out if p not in tom_group]
 
+            # 동시에 탐 2개 이상은 비필인에서 거의 불가: 높은 탐 우선 1개만
+            toms_here = [p for p in out if p in tom_group]
+            if len(toms_here) > 1:
+                tom_pref = (G.HIGH_TOM, G.MID_TOM, G.FLOOR_TOM, G.LOW_TOM)
+                keep_t = next((t for t in tom_pref if t in toms_here), toms_here[0])
+                out = [p for p in out if p not in tom_group or p == keep_t]
+
         # 최종적으로 동시 발음은 일반 3개, 필인 4개까지 허용
         max_voices = 4 if preserve_fill else 3
         if len(out) > max_voices:
             if G.KICK in out:
                 upper = [p for p in out if p != G.KICK]
-                pref = [G.SNARE, G.SIDE_STICK, G.CRASH, G.RIDE_BELL, G.OPEN_HH, G.CLOSED_HH, G.HIGH_TOM, G.MID_TOM, G.LOW_TOM]
+                pref = [
+                    G.SNARE,
+                    G.SIDE_STICK,
+                    G.CRASH,
+                    G.RIDE,
+                    G.RIDE_BELL,
+                    G.OPEN_HH,
+                    G.CLOSED_HH,
+                    G.HIGH_TOM,
+                    G.MID_TOM,
+                    G.FLOOR_TOM,
+                    G.LOW_TOM,
+                ]
                 keep_upper: list[int] = []
                 for p in pref:
                     if p in upper and p not in keep_upper:
@@ -294,7 +385,19 @@ def extract_drum_midi_and_xml(
                         break
                 out = [G.KICK] + keep_upper
             else:
-                pref = [G.SNARE, G.SIDE_STICK, G.CRASH, G.RIDE_BELL, G.OPEN_HH, G.CLOSED_HH, G.HIGH_TOM, G.MID_TOM, G.LOW_TOM]
+                pref = [
+                    G.SNARE,
+                    G.SIDE_STICK,
+                    G.CRASH,
+                    G.RIDE,
+                    G.RIDE_BELL,
+                    G.OPEN_HH,
+                    G.CLOSED_HH,
+                    G.HIGH_TOM,
+                    G.MID_TOM,
+                    G.FLOOR_TOM,
+                    G.LOW_TOM,
+                ]
                 keep = []
                 for p in pref:
                     if p in out:
@@ -358,17 +461,20 @@ def extract_drum_midi_and_xml(
                     if not _has_pitch_group(ps, kick_group):
                         ps.insert(0, G.KICK)
 
-    # 필인 후보 마디: 탐/크래시가 있거나, 비킥 타격 밀도가 높은 마디
+    # 필인 후보 마디: 랙탐·크래시 등 명확한 필 신호만 사용한다.
+    # (과거) 비킥 타격 합산은 16분 하이햇 그루브에서도 마디당 수십으로 불어나
+    # 거의 모든 마디가 fill_bars가 되어 preserve_fill 로 스네어+탐 제거가 꺼지는 문제가 있었다.
+    # LOW_TOM 은 그루브 구간 오검출이 많아 필인 트리거에서 제외한다.
     fill_bars: set[int] = set()
     bar_slots: dict[int, list[tuple[float, list[int]]]] = {}
     for q, ps in final_events.items():
         bar = int(q // 4.0)
         bar_slots.setdefault(bar, []).append((q, ps))
     for bar, slots in bar_slots.items():
-        has_fill_voice = any(any(p in {G.HIGH_TOM, G.MID_TOM, G.LOW_TOM, G.CRASH} for p in ps) for _q, ps in slots)
-        non_kick_hits = sum(sum(1 for p in ps if p != G.KICK) for _q, ps in slots)
-        # 너무 넓게 잡히던 완화를 줄이기 위해 필인 판정을 엄격화
-        if has_fill_voice or non_kick_hits >= 10:
+        has_fill_voice = any(
+            any(p in {G.HIGH_TOM, G.MID_TOM, G.CRASH} for p in ps) for _q, ps in slots
+        )
+        if has_fill_voice:
             fill_bars.add(bar)
 
     if ensure_core_groove:
@@ -515,6 +621,15 @@ def extract_drum_midi_and_xml(
         if not final_events[q]:
             final_events.pop(q, None)
 
+    # RIDE_BELL→RIDE 리맵 이후에도 심벌 중복·탐 중복이 남을 수 있어 한 번 더 정리한다.
+    for q in list(final_events.keys()):
+        preserve_fill = int(q // 4.0) in fill_bars
+        fixed = _make_playable_slot(final_events[q], preserve_fill=preserve_fill)
+        if fixed:
+            final_events[q] = fixed
+        else:
+            final_events.pop(q, None)
+
     if repair_empty_bar and final_events:
         # 원신호(onset) 근거가 충분한데 마디가 통째 비는 현상을 복구한다.
         all_onsets = (kick_f, snare_f, hh_f, crash_f, tom_f)
@@ -593,19 +708,37 @@ def extract_drum_midi_and_xml(
                 merged.pop(q, None)
         final_events = merged
 
+    _apply_reference_kit_constraints(
+        final_events,
+        allowed=reference_allowed_gm,
+        remap=reference_gm_remap,
+    )
+
     part = stream.Part()
     drum_inst = instrument.UnpitchedPercussion()
     drum_inst.instrumentName = "Drumset"
-    drum_inst.midiChannel = 10
+    drum_inst.midiChannel = 9
     part.insert(0, drum_inst)
+    part.insert(0, clef.PercussionClef())
     part.insert(0, meter.TimeSignature("4/4"))
     shown_bpm = float(round(tempo_bpm)) if abs(tempo_bpm - round(tempo_bpm)) < 0.6 else float(tempo_bpm)
     part.insert(0, m21tempo.MetronomeMark(number=shown_bpm))
 
     for q, ps in sorted(final_events.items(), key=lambda kv: kv[0]):
         # 동시 타격은 단일 코드로 표기해 과도한 보이스 분기를 줄인다.
-        c = chord.Chord(ps)
-        has_drum = any(p in {G.KICK, G.SNARE, G.SIDE_STICK, G.LOW_TOM, G.MID_TOM, G.HIGH_TOM} for p in ps)
+        c = gm_pitches_to_percussion_chord(ps)
+        _short_hit = {
+            G.KICK,
+            G.SNARE,
+            G.SIDE_STICK,
+            G.LOW_TOM,
+            G.MID_TOM,
+            G.HIGH_TOM,
+            G.FLOOR_TOM,
+            37,
+            39,
+        }
+        has_drum = any(p in _short_hit for p in ps)
         c.quarterLength = max(step_q, 0.25) if has_drum else 0.5
         part.insert(q, c)
 
@@ -613,12 +746,9 @@ def extract_drum_midi_and_xml(
     score.insert(0, m21tempo.MetronomeMark(number=shown_bpm))
     score.append(part)
 
-    _ensure_dir(out_midi.parent)
     _ensure_dir(out_xml.parent)
-    if out_midi.exists():
-        out_midi.unlink()
-    if out_xml.exists():
-        out_xml.unlink()
-    score.write("midi", fp=str(out_midi))
-    score.write("musicxml", fp=str(out_xml))
+    if out_midi is not None:
+        _ensure_dir(out_midi.parent)
+        write_drum_midi(score, out_midi)
+    write_drum_musicxml(score, out_xml)
     return out_midi, out_xml

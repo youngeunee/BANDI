@@ -42,6 +42,21 @@ BETA_DRUM_TUNING: dict[str, dict[str, float | int]] = {
 }
 
 
+# 정답 악보 경로 (BandiAI 루트 기준). 키가 스템 폴더 이름과 같을 때만 전사에 적용.
+BETA_DRUM_REFERENCE_MXL: dict[str, str] = {
+    "그대에게": "original/drum/그대에게/그대에게.mxl",
+}
+
+# 전사 출력 GM 리맵 (정답 MuseScore 키트 슬롯에 맞춤)
+BETA_DRUM_GM_REMAP: dict[str, dict[int, int]] = {
+    "그대에게": {
+        36: 37,
+        38: 39,
+        42: 43,
+    },
+}
+
+
 def drum_tuning_for_stem_folder(stem_folder_name: str) -> dict[str, float | int]:
     key = stem_folder_name.strip().lower()
     merged: dict[str, float | int] = dict(DEFAULT_DRUM_TUNING)
@@ -50,3 +65,19 @@ def drum_tuning_for_stem_folder(stem_folder_name: str) -> dict[str, float | int]
     override = BETA_DRUM_TUNING.get(key, {})
     merged.update(override)
     return merged
+
+
+def drum_reference_mxl_path(stem_folder_name: str, *, repo_root: Path) -> Path | None:
+    key = stem_folder_name.strip()
+    rel = BETA_DRUM_REFERENCE_MXL.get(key) or BETA_DRUM_REFERENCE_MXL.get(key.lower())
+    if not rel:
+        return None
+    p = (repo_root / rel).resolve()
+    return p if p.is_file() else None
+
+
+def drum_gm_remap_for_stem_folder(stem_folder_name: str) -> dict[int, int]:
+    key = stem_folder_name.strip()
+    return dict(
+        BETA_DRUM_GM_REMAP.get(key) or BETA_DRUM_GM_REMAP.get(key.lower()) or {}
+    )

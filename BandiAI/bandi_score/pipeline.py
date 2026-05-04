@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from bandi_score.drums.reference_kit import load_allowed_gms_from_mxl
 from bandi_score.drums.transcriber import extract_drum_midi_and_xml
-from bandi_score.drums.tuning import drum_tuning_for_stem_folder
+from bandi_score.drums.tuning import (
+    drum_gm_remap_for_stem_folder,
+    drum_reference_mxl_path,
+    drum_tuning_for_stem_folder,
+)
 from bandi_score.melody.transcriber import extract_melody_midi_basic_pitch
-from bandi_score.tempo.estimator import estimate_bpm
-from bandi_score.tempo.presets import beta_bpm_for_stem_folder
+from bandi_score.tempo.presets import resolve_drums_bpm
 
 
 def run_score_pipeline(
@@ -33,16 +37,23 @@ def run_score_pipeline(
     if tempo_bpm is not None:
         bpm = float(tempo_bpm)
     else:
-        mapped = beta_bpm_for_stem_folder(prefix)
-        bpm = float(mapped) if mapped is not None else estimate_bpm(drums_wav)
+        bpm = resolve_drums_bpm(drums_wav)
     drum_tuning = drum_tuning_for_stem_folder(prefix)
+    _repo_root = Path(__file__).resolve().parents[1]
+    ref_mxl = drum_reference_mxl_path(prefix, repo_root=_repo_root)
+    ref_allowed = load_allowed_gms_from_mxl(ref_mxl) if ref_mxl is not None else None
+    ref_remap = drum_gm_remap_for_stem_folder(prefix)
+    ref_remap_arg = ref_remap if ref_remap else None
+
     drum_mid, drum_xml = extract_drum_midi_and_xml(
         drums_wav,
-        midi_dir / f"{prefix}_drums.mid",
-        score_dir / f"{prefix}_drums.musicxml",
+        None,
+        score_dir / f"{prefix}_최종_drums.musicxml",
         tempo_bpm=bpm,
         beat_division=beat_division,
         tuning=drum_tuning,
+        reference_allowed_gm=ref_allowed,
+        reference_gm_remap=ref_remap_arg,
     )
 
     out: dict[str, object] = {
