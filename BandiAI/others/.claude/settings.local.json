@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python -c ' *)",
+      "Bash(where python *)",
+      "Bash(pip list *)",
+      "Bash(conda activate *)",
+      "Bash(conda info *)",
+      "Bash(C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe *)",
+      "PowerShell(& \"C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe\" -c \"import pretty_midi; import torchcrepe; import librosa; print\\('OK'\\)\" 2>&1)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \"C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe\" vocal_stage.py separated/htdemucs/그대에게 --work-dir vocal_stage_output --detector crepe)",
+      "Bash('C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe' -c ' *)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \"C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe\" vocal_stage.py separated/htdemucs/그대에게 --work-dir vocal_stage_output)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \"C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe\" vocal_stage.py separated/htdemucs/happy --work-dir vocal_stage_output --bpm 160)",
+      "Bash(PYTHONUTF8=1 PYTHONIOENCODING=utf-8 \"C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi-ai\\\\python.exe\" compare_midi.py)"
+    ]
+  }
+}

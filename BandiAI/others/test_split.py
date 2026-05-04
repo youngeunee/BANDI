@@ -47,12 +47,12 @@ def run_pipeline(
     print(f"- other : {other_wav}")
 
     print("\n=== 2) Vocal processing ===")
-    vocal_raw_mid, vocal_clean_mid = process_vocal(
+    vocal_crepe_mid = process_vocal(
         vocals_wav=vocals_wav,
         work_dir=work_dir,
+        device=device,
     )
-    print(f"[OK] vocal raw MIDI  : {vocal_raw_mid}")
-    print(f"[OK] vocal clean MIDI: {vocal_clean_mid}")
+    print(f"[OK] vocal CREPE MIDI: {vocal_crepe_mid}")
 
     print("\n=== 3) Guitar processing ===")
     other_mid, chord_mid, lead_mid = process_guitar(
