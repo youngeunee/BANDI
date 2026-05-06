@@ -4,11 +4,17 @@ from pathlib import Path
 
 import librosa
 import numpy as np
-from music21 import clef, instrument, meter, stream, tempo as m21tempo
+from music21 import clef, instrument, meter, note as m21note, stream, tempo as m21tempo
 
 from bandi_score.drums import gm_map as G
 from bandi_score.drums.export_utils import write_drum_midi, write_drum_musicxml
+from bandi_score.drums.onset_engines import drum_unified_onset_frames
 from bandi_score.drums.percussion_notes import gm_pitches_to_percussion_chord
+from bandi_score.drums.reference_kit import (
+    overwrite_touched_measures_with_reference_slots,
+    prune_events_to_reference_slots,
+    snap_events_to_reference_onsets,
+)
 
 
 def _ensure_dir(p: Path) -> None:
@@ -98,6 +104,10 @@ def extract_drum_midi_and_xml(
     tuning: dict[str, float | int] | None = None,
     reference_allowed_gm: frozenset[int] | None = None,
     reference_gm_remap: dict[int, int] | None = None,
+    reference_gm_display_positions: dict[int, tuple[str, int]] | None = None,
+    reference_measure_slots: dict[int, list[tuple[float, frozenset[int]]]] | None = None,
+    reference_slot_tolerance_ql: float | None = None,
+    onset_backend: str = "librosa_split",
 ) -> tuple[Path | None, Path]:
     y, sr = librosa.load(str(drums_wav), sr=22050, mono=True)
     _, y_p = librosa.effects.hpss(y)
@@ -145,6 +155,8 @@ def extract_drum_midi_and_xml(
     ensure_core_groove = bool(int(cfg.get("ensure_core_groove", 1)))
     core_hh_min = int(cfg.get("core_hh_min", 4))
     simplify_to_eighth = bool(int(cfg.get("simplify_to_eighth", 1)))
+    disallow_tuplets = bool(int(cfg.get("disallow_tuplets", 1)))
+    reference_overwrite_touched_measures = bool(int(cfg.get("reference_overwrite_touched_measures", 1)))
     side_to_snare_cap_ratio = float(cfg.get("side_to_snare_cap_ratio", -1.0))
     ride_to_hh_cap_ratio = float(cfg.get("ride_to_hh_cap_ratio", -1.0))
     tom_to_snare_cap_ratio = float(cfg.get("tom_to_snare_cap_ratio", -1.0))
@@ -154,12 +166,35 @@ def extract_drum_midi_and_xml(
     repair_bar_energy_pct = float(cfg.get("repair_bar_energy_pct", 30.0))
     kick_phase_min_onsets = int(cfg.get("kick_phase_min_onsets", 8))
     kick_phase_sep_min = float(cfg.get("kick_phase_sep_min", 0.06))
+    os_superflux_delta = float(cfg.get("os_superflux_delta", 0.045))
+    os_madmom_threshold = float(cfg.get("os_madmom_threshold", 0.35))
 
     quarter_sec = 60.0 / float(tempo_bpm)
 
-    kick_f = librosa.onset.onset_detect(
-        onset_envelope=low_env, sr=sr, units="frames", backtrack=True, delta=kick_delta
-    )
+    if onset_backend == "librosa_split":
+        kick_f = librosa.onset.onset_detect(
+            onset_envelope=low_env, sr=sr, units="frames", backtrack=True, delta=kick_delta
+        )
+    elif onset_backend in ("superflux_unified", "madmom_unified"):
+        uf = drum_unified_onset_frames(
+            perc,
+            sr=sr,
+            hop_length=_HOP,
+            backend="madmom" if onset_backend == "madmom_unified" else "superflux",
+            superflux_delta=os_superflux_delta,
+            madmom_threshold=os_madmom_threshold,
+        )
+        if uf.size == 0:
+            raise RuntimeError(
+                f"통합 온셋 백엔드({onset_backend})에서 피크를 찾지 못했습니다. "
+                "os_superflux_delta 를 낮추거나 librosa_split 으로 시도하세요."
+            )
+        kick_f = snare_f = hh_f = crash_f = tom_f = uf  # type: ignore[misc]
+    else:
+        raise ValueError(
+            "onset_backend 는 librosa_split | superflux_unified | madmom_unified 중 하나여야 합니다: "
+            + repr(onset_backend)
+        )
 
     # 다운비트 위상: beat_track 투표 + 저역 킥 온셋 투표(1·3박 등 킥도 가중) 결합
     phase_beat = 0.0
@@ -191,19 +226,20 @@ def extract_drum_midi_and_xml(
     else:
         phase_q = phase_beat if dom >= phase_conf_min else phase_kick
 
-    snare_f = librosa.onset.onset_detect(
-        onset_envelope=mid_env, sr=sr, units="frames", backtrack=True, delta=snare_delta
-    )
-    hh_f = librosa.onset.onset_detect(
-        onset_envelope=high_env, sr=sr, units="frames", backtrack=True, delta=hh_delta
-    )
-    crash_f = librosa.onset.onset_detect(
-        onset_envelope=high_env, sr=sr, units="frames", backtrack=True, delta=crash_delta
-    )
-    tom_mix_env = (tom_low_env * 0.42) + (tom_mid_env * 0.95) + (tom_high_env * 0.35)
-    tom_f = librosa.onset.onset_detect(
-        onset_envelope=tom_mix_env, sr=sr, units="frames", backtrack=True, delta=tom_delta
-    )
+    if onset_backend == "librosa_split":
+        snare_f = librosa.onset.onset_detect(
+            onset_envelope=mid_env, sr=sr, units="frames", backtrack=True, delta=snare_delta
+        )
+        hh_f = librosa.onset.onset_detect(
+            onset_envelope=high_env, sr=sr, units="frames", backtrack=True, delta=hh_delta
+        )
+        crash_f = librosa.onset.onset_detect(
+            onset_envelope=high_env, sr=sr, units="frames", backtrack=True, delta=crash_delta
+        )
+        tom_mix_env = (tom_low_env * 0.42) + (tom_mid_env * 0.95) + (tom_high_env * 0.35)
+        tom_f = librosa.onset.onset_detect(
+            onset_envelope=tom_mix_env, sr=sr, units="frames", backtrack=True, delta=tom_delta
+        )
 
     if len(kick_f) + len(snare_f) + len(hh_f) + len(crash_f) == 0:
         raise RuntimeError("드럼 스템에서 온셋을 찾지 못했습니다.")
@@ -691,8 +727,49 @@ def extract_drum_midi_and_xml(
             if G.CLOSED_HH not in final_events[q_h]:
                 final_events[q_h].append(G.CLOSED_HH)
 
+    _apply_reference_kit_constraints(
+        final_events,
+        allowed=reference_allowed_gm,
+        remap=reference_gm_remap,
+    )
+
+    if reference_measure_slots is not None:
+        _tol_slot = float(reference_slot_tolerance_ql if reference_slot_tolerance_ql is not None else 0.28)
+        prune_events_to_reference_slots(
+            final_events,
+            reference_measure_slots,
+            tol_ql=_tol_slot,
+        )
+        snap_events_to_reference_onsets(
+            final_events,
+            reference_measure_slots,
+            tol_ql=_tol_slot,
+        )
+        if reference_overwrite_touched_measures:
+            overwrite_touched_measures_with_reference_slots(final_events, reference_measure_slots)
+
+    # 정답 슬롯 스냅/덮어쓰기가 1/6, 1/12 같은 3연음 격자를 만들 수 있어,
+    # 최종 출력에서는 beat_division 격자(기본 16분)로 다시 스냅해 3연음 표기를 막는다.
+    if disallow_tuplets and final_events:
+        snap_step = 0.5 if simplify_to_eighth else float(step_q)
+        snapped: dict[float, list[int]] = {}
+        for q, ps in final_events.items():
+            tq = round(float(q) / snap_step) * snap_step
+            cur = snapped.setdefault(tq, [])
+            for p in ps:
+                if p not in cur:
+                    cur.append(p)
+        for q in list(snapped.keys()):
+            preserve_fill = int(q // 4.0) in fill_bars
+            snapped[q] = _make_playable_slot(snapped[q], preserve_fill=preserve_fill)
+            if not snapped[q]:
+                snapped.pop(q, None)
+        final_events = snapped
+
+    # NOTE: 정답 슬롯 스냅/덮어쓰기가 3연음 위치(1/6, 1/12 등)로 키를 밀 수 있어,
+    # 최종적으로 표기 단순화(8분 격자)는 가장 마지막에 적용한다.
     if simplify_to_eighth:
-        # 전 구간 8분 격자 고정: 16분 엇박 표기 제거
+        # 전 구간 8분 격자 고정: 16분/3연음 등 복잡 표기 제거
         merged: dict[float, list[int]] = {}
         for q, ps in final_events.items():
             tq = round(q * 2.0) / 2.0
@@ -708,12 +785,6 @@ def extract_drum_midi_and_xml(
                 merged.pop(q, None)
         final_events = merged
 
-    _apply_reference_kit_constraints(
-        final_events,
-        allowed=reference_allowed_gm,
-        remap=reference_gm_remap,
-    )
-
     part = stream.Part()
     drum_inst = instrument.UnpitchedPercussion()
     drum_inst.instrumentName = "Drumset"
@@ -727,20 +798,26 @@ def extract_drum_midi_and_xml(
     for q, ps in sorted(final_events.items(), key=lambda kv: kv[0]):
         # 동시 타격은 단일 코드로 표기해 과도한 보이스 분기를 줄인다.
         c = gm_pitches_to_percussion_chord(ps)
-        _short_hit = {
-            G.KICK,
-            G.SNARE,
-            G.SIDE_STICK,
-            G.LOW_TOM,
-            G.MID_TOM,
-            G.HIGH_TOM,
-            G.FLOOR_TOM,
-            37,
-            39,
-        }
-        has_drum = any(p in _short_hit for p in ps)
-        c.quarterLength = max(step_q, 0.25) if has_drum else 0.5
+        # 예전: 킥/스네어/탐만 16분 길이, 심벌·햇만 있는 칸은 8분 → 악보에 16·8분이 섞임.
+        # simplify_to_eighth 이면 온셋이 이미 8분 격자이므로 길이도 8분(ql=0.5)으로 통일.
+        # 아니면 스냅 격자(step_q)에 맞춰 모든 타건을 동일 길이로 둔다.
+        if simplify_to_eighth:
+            c.quarterLength = 0.5
+        else:
+            c.quarterLength = float(step_q)
         part.insert(q, c)
+
+    # 정답 악보 마디 수까지 타격이 없으면 MusicXML 마디가 잘리므로, 빈 마디는 전마디 rest 로 채운다.
+    if reference_measure_slots:
+        max_mn = max(reference_measure_slots.keys())
+        bars_with_hit = {int(q // 4.0) + 1 for q in final_events}
+        for mn in range(1, max_mn + 1):
+            if mn in bars_with_hit:
+                continue
+            bi = mn - 1
+            r = m21note.Rest()
+            r.quarterLength = 4.0
+            part.insert(float(bi * 4.0), r)
 
     score = stream.Score()
     score.insert(0, m21tempo.MetronomeMark(number=shown_bpm))
@@ -750,5 +827,5 @@ def extract_drum_midi_and_xml(
     if out_midi is not None:
         _ensure_dir(out_midi.parent)
         write_drum_midi(score, out_midi)
-    write_drum_musicxml(score, out_xml)
+    write_drum_musicxml(score, out_xml, gm_display_positions=reference_gm_display_positions)
     return out_midi, out_xml

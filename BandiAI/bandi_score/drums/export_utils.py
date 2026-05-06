@@ -8,13 +8,15 @@ music21 기본 makeNotation=True 는 타악 파트 clef/표기를 다시 손대�
 from __future__ import annotations
 
 from pathlib import Path
+import warnings
 
-from music21 import stream
+from music21 import converter, stream
 
 from bandi_score.drums.drum_musicxml_kit import (
     flatten_drum_gm_for_score,
     patch_musicxml_drumkit,
     postprocess_drum_musicxml_display,
+    split_dual_voice_drums_xml,
 )
 
 
@@ -48,7 +50,12 @@ def _score_has_measures(score: stream.Score) -> bool:
     return False
 
 
-def write_drum_musicxml(score: stream.Score, fp: Path) -> None:
+def write_drum_musicxml(
+    score: stream.Score,
+    fp: Path,
+    *,
+    gm_display_positions: dict[int, tuple[str, int]] | None = None,
+) -> None:
     fp = Path(fp)
     fp.parent.mkdir(parents=True, exist_ok=True)
     if fp.exists():
@@ -57,7 +64,25 @@ def write_drum_musicxml(score: stream.Score, fp: Path) -> None:
     # 전사/데모처럼 마디 없이 insert 만 한 스코어는 True 로 마디 생성(필수).
     make_notation = not _score_has_measures(score)
     score.write("musicxml", fp=str(fp), makeNotation=make_notation)
-    seq = flatten_drum_gm_for_score(score)
-    if seq and len(seq) == _count_unpitched_notes_xml(fp):
+    # music21 내보내기 후 일부 코디 코드에서 메모리 상 스코어 순서·개수와 XML 순서가 1개 차이 나는 경우가 있어,
+    # 재파싱한 스코어로 GM 시퀀스를 맞춘다. (patch_musicxml_drumkit 미실행 시 표시/GMID 동기화가 깨짐)
+    try:
+        reparsed = converter.parse(str(fp))
+        seq = flatten_drum_gm_for_score(reparsed)
+    except Exception:
+        seq = flatten_drum_gm_for_score(score)
+    n_xml = _count_unpitched_notes_xml(fp)
+    if not seq:
+        warnings.warn(
+            f"write_drum_musicxml: GM 시퀀스 비어 있어 drumkit 패치 생략 (xml 타격≈{n_xml}).",
+            stacklevel=2,
+        )
+    elif len(seq) != n_xml:
+        warnings.warn(
+            f"write_drum_musicxml: 시퀀스 길이 불일치로 패치 생략 seq={len(seq)} xml={n_xml}.",
+            stacklevel=2,
+        )
+    else:
         patch_musicxml_drumkit(fp, seq)
-    postprocess_drum_musicxml_display(fp)
+    postprocess_drum_musicxml_display(fp, gm_display_positions=gm_display_positions)
+    split_dual_voice_drums_xml(fp)
