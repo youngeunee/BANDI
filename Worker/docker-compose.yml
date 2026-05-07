@@ -1,0 +1,17 @@
+services:
+  worker:
+    build: .
+    container_name: bandi-worker
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    env_file:
+      - .env
+    environment:
+      TMP_DIR: /work/tmp/uploads
+      YTDLP_COOKIES_FILE: /work/cookies-runtime.txt
+      YTDLP_FORMAT: bestaudio/best
+      YTDLP_EXTRACTOR_ARGS: youtube:player_client=android,ios,mweb
+    ports:
+      - "8000:8000"
+    volumes:
+      - /home/sunyeop/bandi:/work
+    restart: unless-stopped

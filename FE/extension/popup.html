@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bandi</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div>
+          <p class="eyebrow">YouTube to sheet PDF</p>
+          <h1>Bandi</h1>
+        </div>
+        <button id="openOptions" class="iconButton" type="button" title="Settings">
+          S
+        </button>
+      </header>
+
+      <section class="panel">
+        <label class="field">
+          <span>Music URL</span>
+          <textarea
+            id="sourceUrl"
+            rows="3"
+            spellcheck="false"
+            placeholder="https://www.youtube.com/watch?v=..."
+          ></textarea>
+        </label>
+
+        <div class="actions">
+          <button id="useCurrentTab" class="secondary" type="button">
+            Current tab
+          </button>
+          <button id="submitJob" class="primary" type="button">Send</button>
+        </div>
+      </section>
+
+      <section id="jobPanel" class="jobPanel" hidden>
+        <div class="jobHeader">
+          <span id="jobLabel">Waiting</span>
+          <span id="jobMeta">Job -</span>
+        </div>
+
+        <div class="progressTrack" aria-hidden="true">
+          <div id="progressBar" class="progressBar"></div>
+        </div>
+
+        <p id="statusText" class="statusText">Ready.</p>
+
+        <div class="jobActions">
+          <button id="refreshStatus" class="linkButton" type="button">
+            Refresh
+          </button>
+          <button id="downloadPdf" class="linkButton" type="button" hidden>
+            Download PDF
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
