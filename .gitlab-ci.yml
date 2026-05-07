@@ -1,0 +1,91 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  BACKEND_IMAGE: "bandi-spring:latest"
+  FRONTEND_IMAGE: "bandi-next:latest"
+  JAVA_HOME: "/usr/lib/jvm/java-17-openjdk-amd64"
+
+build_backend:
+  stage: build
+  tags:
+    - spring-deploy
+  before_script:
+    - export PATH="$JAVA_HOME/bin:$PATH"
+    - java -version
+    - echo "$JAVA_HOME"
+  script:
+    - cd BandiBE
+    - chmod +x ./gradlew
+    - ./gradlew clean build -x test
+    - ls -al build/libs
+    - cd ..
+    - docker build -t "$BACKEND_IMAGE" ./BandiBE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - BandiBE/**/*
+        - .gitlab-ci.yml
+
+build_frontend:
+  stage: build
+  tags:
+    - spring-deploy
+  script:
+    - docker build -t "$FRONTEND_IMAGE" ./FE
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - FE/**/*
+        - BandiBE/docker-compose.yml
+        - BandiBE/docker-compose-prod.yml
+        - .gitlab-ci.yml
+
+deploy_backend:
+  stage: deploy
+  tags:
+    - spring-deploy
+  needs:
+    - job: build_backend
+      optional: true
+  resource_group: production
+  before_script:
+    - export PATH="$JAVA_HOME/bin:$PATH"
+    - docker --version
+    - docker compose version
+  script:
+    - cd "$CI_PROJECT_DIR/BandiBE"
+    - docker compose -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
+    - docker image prune -f
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - BandiBE/**/*
+        - .gitlab-ci.yml
+
+deploy_frontend:
+  stage: deploy
+  tags:
+    - spring-deploy
+  needs:
+    - job: build_frontend
+      optional: true
+  resource_group: production
+  before_script:
+    - docker --version
+    - docker compose version
+  script:
+    - cd "$CI_PROJECT_DIR/BandiBE"
+    - docker compose -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
+    - docker image prune -f
+    - docker ps
+    - docker logs bandi-next --tail=50
+    - curl -f http://127.0.0.1:3000
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+      changes:
+        - FE/**/*
+        - BandiBE/docker-compose.yml
+        - BandiBE/docker-compose-prod.yml
+        - .gitlab-ci.yml

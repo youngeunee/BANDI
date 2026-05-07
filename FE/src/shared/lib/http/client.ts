@@ -3,7 +3,7 @@ import { HttpError } from "./error";
 function parseJsonSafe(text: string): unknown {
   if (!text.trim()) return null;
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(text);
   } catch {
     return text;
   }
@@ -47,10 +47,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
   return payload as T;
 }
 
-/**
- * 동일 출처 API용 클라이언트 (Next BFF `/api/*` → 백엔드 프록시).
- * BTSS-FE `shared/lib/http/client` 패턴을 Next 환경에 맞게 단순화.
- */
+/** 동일 출처 API용 클라이언트 — Next BFF `/api/*` → 백엔드 프록시 */
 export const http = {
   postFormData: <T>(path: string, formData: FormData): Promise<T> =>
     fetch(path, {

@@ -1,0 +1,49 @@
+.root {
+  display: flex;
+  width: 100%;
+  max-width: 28rem;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.tagRow {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.tag {
+  border-radius: 0.5rem;
+  padding: 0.45rem 1.25rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.tagInactive {
+  background-color: rgba(159, 146, 157, 0.3);
+  color: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.tagInactive:hover {
+  background-color: rgba(159, 146, 157, 0.5);
+}
+
+.tagActive {
+  background-color: #ffffff;
+  color: #000000;
+  border: 1px solid transparent;
+}

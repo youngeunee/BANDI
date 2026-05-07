@@ -1,0 +1,1 @@
+export { SpeakerIcon } from "./SpeakerIcon";

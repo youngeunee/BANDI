@@ -1,0 +1,121 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  overflow: hidden;
+}
+
+.recordWrapper {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin-top: -12rem;
+}
+
+.record {
+  width: 33rem;
+  height: 33rem;
+  flex-shrink: 0;
+  animation: spin 10s linear infinite;
+  transform-origin: center center;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg) scale(1.4); }
+  to { transform: rotate(360deg) scale(1.4); }
+}
+
+.subtitle {
+  position: relative;
+  z-index: 1;
+  margin-top: -7rem;
+  color: #92979D;
+  font-size: 1.1rem;
+  letter-spacing: 0.01em;
+  text-align: center;
+}
+
+.logo {
+  position: relative;
+  z-index: 1;
+  margin-top: -4.5rem;
+  object-fit: contain;
+  width: 24rem;
+  height: auto;
+}
+
+/* Feature Cards */
+.features {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  gap: 7rem;
+  margin-top: 1.5rem;
+  padding: 0 2rem;
+  flex-wrap: wrap;
+  position: relative;
+  z-index: 1;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.cardIcon {
+  width: 7.5rem;
+  height: 7.5rem;
+  background-color: rgba(67, 65, 93, 0.7);
+  border-radius: 1.25rem;
+  box-shadow: 0px 4px 122px rgba(0, 0, 0, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cardTitle {
+  margin: 0.75rem 0 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #ffffff;
+  text-align: center;
+}
+
+.cardDesc {
+  margin: 0.75rem 0 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.85);
+  text-align: center;
+  white-space: pre-line;
+  line-height: 1.5;
+}
+
+/* CTA */
+.ctaWrapper {
+  display: flex;
+  justify-content: center;
+  margin-top: 5rem;
+  margin-bottom: 2rem;
+  position: relative;
+  z-index: 1;
+}
+
+.ctaButton {
+  padding: 0.65rem 4rem;
+  border-radius: 9999px;
+  background-color: rgba(67, 65, 93, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+
+.ctaButton:hover {
+  background-color: rgba(87, 85, 113, 0.8);
+}

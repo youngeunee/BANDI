@@ -7,7 +7,7 @@ export const RECORD_MENU_ITEMS = [
 
 /** `RECORD_MENU_ITEMS`와 동일 순서의 App Router 경로 */
 export const RECORD_MENU_PATHS = [
-  "/",
+  "/producing-music-sheet",
   "/arranged-for-a-band",
   "/performance-feedback",
 ] as const;

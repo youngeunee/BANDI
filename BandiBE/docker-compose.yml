@@ -1,2 +1,8 @@
+services:
+  redis:
+    image: redis:7
+    networks:
+      - bandi-network
+
 networks:
   bandi-network:

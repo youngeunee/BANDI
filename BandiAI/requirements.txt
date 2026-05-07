@@ -1,0 +1,5 @@
+demucs==4.0.1
+librosa
+soundfile
+numpy
+scipy

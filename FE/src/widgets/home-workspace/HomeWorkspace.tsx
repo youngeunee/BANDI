@@ -38,9 +38,7 @@ export function HomeWorkspace({
         </p>
       ) : null}
       {status === "success" ? (
-        <p className={styles.success}>
-          요청이 접수되었습니다. (백엔드 연동 후 상태를 표시할 수 있습니다.)
-        </p>
+        <p className={styles.success}>요청이 접수되었습니다.</p>
       ) : null}
     </div>
   );
