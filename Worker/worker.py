@@ -28,7 +28,7 @@ YTDLP_COOKIES_FILE = os.getenv("YTDLP_COOKIES_FILE", "/work/cookies-runtime.txt"
 YTDLP_FORMAT = os.getenv("YTDLP_FORMAT", "bestaudio/best")
 YTDLP_EXTRACTOR_ARGS = os.getenv(
     "YTDLP_EXTRACTOR_ARGS",
-    "youtube:player_client=android,ios,mweb",
+    "",
 )
 
 MAX_DURATION = 600
@@ -38,6 +38,10 @@ MIN_INTERVAL = 3
 YTDLP_BASE_COMMAND = [
     YTDLP_BIN,
     "--no-update",
+    "--js-runtimes",
+    "node",
+    "--remote-components",
+    "ejs:github",
     "--no-playlist",
 ]
 
