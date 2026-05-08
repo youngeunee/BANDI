@@ -17,6 +17,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION}
       S3_BUCKET: ${S3_BUCKET}
+      WORKER_BASE_URL: ${WORKER_BASE_URL}
 
     depends_on:
       redis:
