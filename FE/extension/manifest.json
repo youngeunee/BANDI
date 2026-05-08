@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Bandi URL Capture",
-  "description": "Send the current music page URL to the Bandi Spring API.",
+  "name": "Bandi URL 캡처",
+  "description": "현재 음악 페이지 URL을 Bandi 서버로 전송합니다.",
   "version": "0.1.0",
   "action": {
     "default_popup": "popup.html",
