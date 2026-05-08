@@ -147,7 +147,8 @@ button:disabled {
 }
 
 .iconButton {
-  width: 36px;
+  min-width: 44px;
+  padding: 0 10px;
   background: var(--panel-2);
   color: var(--text);
 }

@@ -19,7 +19,7 @@ saveButton.addEventListener("click", async () => {
   const apiBaseUrl = normalizeBaseUrl(apiBaseUrlInput.value);
   await chrome.storage.sync.set({ apiBaseUrl });
   apiBaseUrlInput.value = apiBaseUrl;
-  message.textContent = "Saved.";
+  message.textContent = "저장되었습니다.";
 });
 
 void init();

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -10,17 +10,17 @@
     <main class="shell">
       <header class="header">
         <div>
-          <p class="eyebrow">YouTube to sheet PDF</p>
+          <p class="eyebrow">유튜브 악보 PDF 변환</p>
           <h1>Bandi</h1>
         </div>
-        <button id="openOptions" class="iconButton" type="button" title="Settings">
-          S
+        <button id="openOptions" class="iconButton" type="button" title="설정">
+          설정
         </button>
       </header>
 
       <section class="panel">
         <label class="field">
-          <span>Music URL</span>
+          <span>음악 URL</span>
           <textarea
             id="sourceUrl"
             rows="3"
@@ -31,30 +31,30 @@
 
         <div class="actions">
           <button id="useCurrentTab" class="secondary" type="button">
-            Current tab
+            현재 탭
           </button>
-          <button id="submitJob" class="primary" type="button">Send</button>
+          <button id="submitJob" class="primary" type="button">전송</button>
         </div>
       </section>
 
       <section id="jobPanel" class="jobPanel" hidden>
         <div class="jobHeader">
-          <span id="jobLabel">Waiting</span>
-          <span id="jobMeta">Job -</span>
+          <span id="jobLabel">대기 중</span>
+          <span id="jobMeta">작업 -</span>
         </div>
 
         <div class="progressTrack" aria-hidden="true">
           <div id="progressBar" class="progressBar"></div>
         </div>
 
-        <p id="statusText" class="statusText">Ready.</p>
+        <p id="statusText" class="statusText">준비됨</p>
 
         <div class="jobActions">
           <button id="refreshStatus" class="linkButton" type="button">
-            Refresh
+            새로고침
           </button>
           <button id="downloadPdf" class="linkButton" type="button" hidden>
-            Download PDF
+            PDF 다운로드
           </button>
         </div>
       </section>

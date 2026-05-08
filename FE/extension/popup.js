@@ -20,11 +20,11 @@ let pollingTimer = null;
 let isDownloading = false;
 
 const statusView = {
-  PENDING: { label: "Queued", progress: 18, text: "Job was created." },
-  DOWNLOADING: { label: "Downloading", progress: 42, text: "Extracting audio from the source URL." },
-  PROCESSING: { label: "Processing", progress: 72, text: "Preparing the result PDF." },
-  DONE: { label: "Done", progress: 100, text: "PDF is ready. Download starts automatically." },
-  FAILED: { label: "Failed", progress: 100, text: "The job failed." },
+  PENDING: { label: "대기 중", progress: 18, text: "작업이 생성되었습니다." },
+  DOWNLOADING: { label: "다운로드 중", progress: 42, text: "URL에서 오디오를 추출하고 있습니다." },
+  PROCESSING: { label: "처리 중", progress: 72, text: "결과 PDF를 준비하고 있습니다." },
+  DONE: { label: "완료", progress: 100, text: "PDF가 준비되었습니다. 다운로드를 시작합니다." },
+  FAILED: { label: "실패", progress: 100, text: "작업에 실패했습니다." },
 };
 
 function normalizeBaseUrl(value) {
@@ -50,15 +50,15 @@ function setControlsDisabled(disabled) {
 
 function renderJob(status, details = {}) {
   const view = statusView[status] || {
-    label: status || "Waiting",
+    label: status || "대기 중",
     progress: 8,
-    text: "Waiting for status.",
+    text: "상태를 기다리는 중입니다.",
   };
 
   jobPanel.hidden = false;
   jobPanel.classList.toggle("isError", status === "FAILED");
   jobLabel.textContent = view.label;
-  jobMeta.textContent = currentJobId == null ? "Job -" : `Job ${currentJobId}`;
+  jobMeta.textContent = currentJobId == null ? "작업 -" : `작업 ${currentJobId}`;
   progressBar.style.width = `${view.progress}%`;
   statusText.textContent = details.message || view.text;
   downloadPdfButton.hidden = !currentResultPdfUrl;
@@ -69,7 +69,7 @@ async function parseResponse(response) {
   const payload = text ? JSON.parse(text) : null;
 
   if (!response.ok) {
-    throw new Error(payload?.message || payload?.error || response.statusText);
+    throw new Error(payload?.message || payload?.error || "요청에 실패했습니다.");
   }
 
   return payload;
@@ -118,7 +118,7 @@ async function downloadResultPdf() {
   try {
     await chrome.downloads.download({
       url: currentResultPdfUrl,
-      filename: `bandi-analysis-result-${currentJobId}.pdf`,
+      filename: `bandi-분석-결과-${currentJobId}.pdf`,
       saveAs: false,
     });
   } finally {
@@ -172,20 +172,20 @@ function startPolling() {
 async function submitJob() {
   const sourceUrl = sourceUrlInput.value.trim();
   if (!sourceUrl) {
-    renderJob("FAILED", { message: "Music URL is required." });
+    renderJob("FAILED", { message: "음악 URL을 입력해 주세요." });
     return;
   }
 
   setControlsDisabled(true);
   currentJobId = null;
   currentResultPdfUrl = null;
-  renderJob("PENDING", { message: "Creating job." });
+  renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
 
   try {
     const payload = await createJob(sourceUrl);
     currentJobId = payload?.jobId ?? null;
     if (currentJobId == null) {
-      throw new Error("Job creation response did not contain jobId.");
+      throw new Error("작업 생성 응답에 jobId가 없습니다.");
     }
     renderJob("PENDING");
     startPolling();
@@ -202,7 +202,7 @@ async function submitJob() {
 async function init() {
   await loadSettings();
   sourceUrlInput.value = await getActiveTabUrl();
-  renderJob("PENDING", { message: "Ready to send the current URL." });
+  renderJob("PENDING", { message: "현재 URL을 전송할 준비가 되었습니다." });
   jobPanel.hidden = true;
 }
 
