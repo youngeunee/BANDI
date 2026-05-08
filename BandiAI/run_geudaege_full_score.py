@@ -1,7 +1,8 @@
 """그대에게 스템 → 드럼 + 멜로디 MIDI + 기타 MusicXML 일괄 생성.
 
 전제:
-  - ``drums.wav`` 필수. 기타 악보는 기본으로 ``other.wav``(기타+신스 등)에서 Basic Pitch 한다.
+  - ``drums.wav`` 필수.
+  - Demucs 6스템(``htdemucs_6s``)이면 ``guitar.wav``에서 기타 악보(기본). 4스템만 있으면 ``--guitar-source other``.
   - 선택으로 ``--melody-source vocals`` 등을 주면 보컬 등 별도 ``*_basic_pitch.mid`` 를 추가로 낸다.
   - BPM 은 미지정 시 ``drums.wav`` 자동 추정; 고정하려면 ``--bpm`` 사용.
 
@@ -55,8 +56,8 @@ def main() -> None:
     )
     p.add_argument(
         "--guitar-source",
-        default="other",
-        help="기타 MusicXML 소스: vocals|other|none (기본 other)",
+        default="guitar",
+        help="기타 MusicXML 소스: guitar|vocals|other|none (6스템 기본 guitar)",
     )
     p.add_argument("--beat-division", type=int, default=4)
     p.add_argument("--bpm", type=float, default=None, help="미지정 시 drums.wav 자동 추정")

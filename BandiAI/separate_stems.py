@@ -30,7 +30,7 @@ def ensure_dir(path: Path) -> None:
 def separate_with_demucs(
     input_audio: Path,
     output_root: Path,
-    model_name: str = "htdemucs",
+    model_name: str = "htdemucs_6s",
     device: str = "cpu",
 ) -> Path:
     ensure_exists(input_audio, "입력 오디오")
@@ -65,7 +65,7 @@ def run_pipeline(
     score_bpm: float | None = None,
     score_beat_division: int = 4,
     score_melody: str | None = None,
-    score_guitar: str | None = "other",
+    score_guitar: str | None = "guitar",
     score_bpm_preprocess: str = "percussive_norm",
 ) -> None:
     ensure_exists(input_audio, "입력 오디오")
@@ -86,6 +86,8 @@ def run_pipeline(
     drums_wav = stem_dir / "drums.wav"
     bass_wav = stem_dir / "bass.wav"
     other_wav = stem_dir / "other.wav"
+    guitar_wav = stem_dir / "guitar.wav"
+    piano_wav = stem_dir / "piano.wav"
 
     ensure_exists(vocals_wav, "vocals.wav")
     ensure_exists(drums_wav, "drums.wav")
@@ -98,6 +100,10 @@ def run_pipeline(
     print(f"- drums : {drums_wav}")
     print(f"- bass  : {bass_wav}")
     print(f"- other : {other_wav}")
+    if guitar_wav.is_file():
+        print(f"- guitar: {guitar_wav}")
+    if piano_wav.is_file():
+        print(f"- piano : {piano_wav}")
 
     if with_score:
         from bandi_score.pipeline import run_score_pipeline
@@ -131,8 +137,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--demucs-model",
         type=str,
-        default="htdemucs",
-        help="Demucs 모델명 (기본값: htdemucs)",
+        default="htdemucs_6s",
+        help="Demucs 모델명 (기본값: htdemucs_6s, 6스템: guitar·piano 등 추가)",
     )
     parser.add_argument(
         "--device",
@@ -162,15 +168,15 @@ def parse_args() -> argparse.Namespace:
         "--score-melody",
         type=str,
         default="none",
-        choices=["vocals", "other", "none"],
-        help="선택: 보컬/기타 외 멜로디 MIDI만 추가 (--with-score 시, 기본 none)",
+        choices=["vocals", "other", "guitar", "none"],
+        help="선택: 멜로디 MIDI (--with-score 시, 기본 none)",
     )
     parser.add_argument(
         "--score-guitar",
         type=str,
-        default="other",
-        choices=["vocals", "other", "none"],
-        help="기타 MusicXML용 Basic Pitch 소스 (기본 other: 기타+신스 등)",
+        default="guitar",
+        choices=["vocals", "other", "guitar", "none"],
+        help="기타 MusicXML용 Basic Pitch 소스 (6스템 기본 guitar, 4스템만 있으면 other)",
     )
     parser.add_argument(
         "--score-bpm-preprocess",
