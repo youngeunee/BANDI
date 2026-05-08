@@ -285,6 +285,43 @@ def _midi_from_instrument_id(note_el: ET.Element) -> int | None:
     return None
 
 
+def _build_instrument_id_to_unpitched_gm(root: ET.Element) -> dict[str, int]:
+    """score-part의 midi-instrument id -> midi-unpitched(GM) 매핑을 만든다."""
+    out: dict[str, int] = {}
+    part_list = root.find("part-list")
+    if part_list is None:
+        return out
+    for sp in part_list.findall("score-part"):
+        for mi in sp.findall("midi-instrument"):
+            iid = mi.get("id") or ""
+            mu = mi.find("midi-unpitched")
+            if not iid or mu is None or mu.text is None:
+                continue
+            t = mu.text.strip()
+            if not t.isdigit():
+                continue
+            out[iid] = int(t)
+    return out
+
+
+def _midi_unpitched_gm(note_el: ET.Element, *, inst_id_to_gm: dict[str, int] | None = None) -> int | None:
+    """노트에서 GM(unpitched)을 최대한 복원한다.
+
+    1) patch_musicxml_drumkit의 `*-GMxx` suffix
+    2) score-part의 midi-instrument id -> midi-unpitched 매핑
+    """
+    gm = _midi_from_instrument_id(note_el)
+    if gm is not None:
+        return int(gm)
+    if not inst_id_to_gm:
+        return None
+    for ins in note_el.findall("instrument"):
+        iid = ins.get("id") or ""
+        if iid in inst_id_to_gm:
+            return int(inst_id_to_gm[iid])
+    return None
+
+
 # MuseScore 등은 midi-unpitched+악기명으로 내부 드럼맵 Y를 쓰며 <unpitched>만으로는 안 맞는 경우가 있다.
 # 정답(그대에게.mxl, MuseScore보내기)의 default-y(tenths) 패턴을 GM에 맞춘다.
 _GM_DEFAULT_Y_TENTHS: dict[int, str] = {
@@ -597,6 +634,60 @@ def _strip_musescore_hidden_voice_layer(measure_el: ET.Element) -> None:
         measure_el.remove(el)
 
 
+def _suppress_toms_when_hat_or_ride_present(
+    measure_el: ET.Element,
+    *,
+    inst_id_to_gm: dict[str, int] | None = None,
+) -> None:
+    """같은 onset(시간)에 하이햇/라이드가 있으면 탐 계열은 제거한다.
+
+    MuseScore/music21 export에서는 동시타격이 `<chord/>`로 안 묶이고 `backup`/voice로 분리될 수 있어
+    **문서 순서가 아니라 onset 타임라인** 기준으로 판정한다.
+
+    하이햇/라이드가 있는 슬롯에서도 킥(베이스 드럼 1)·스네어(어쿠스틱 스네어)는 공존 가능하므로 유지한다.
+    """
+    # Hat / ride family (GM)
+    hat_or_ride = {42, 44, 46, 51, 53, 59}
+    # Toms (GM)
+    tom_gms = {41, 43, 45, 47, 48, 50}
+    # Allowed to coexist with hat/ride
+    keep_gms = {35, 36, 38}
+
+    hits = _collect_struck_note_hits(measure_el, inst_id_to_gm=inst_id_to_gm)  # (onset_div, dur_div, gm, element)
+    if not hits:
+        return
+
+    # onset별로 어떤 GM들이 찍혔는지 인덱싱
+    gms_by_onset: dict[int, set[int]] = {}
+    els_by_onset: dict[int, list[ET.Element]] = {}
+    for onset_div, _dur_div, gm, el in hits:
+        gms_by_onset.setdefault(int(onset_div), set()).add(int(gm))
+        els_by_onset.setdefault(int(onset_div), []).append(el)
+
+    for onset_div, gms in gms_by_onset.items():
+        if not (gms & hat_or_ride):
+            continue
+        if not (gms & tom_gms):
+            continue
+        for el in list(els_by_onset.get(onset_div, [])):
+            gm = _midi_unpitched_gm(el, inst_id_to_gm=inst_id_to_gm)
+            if gm is None:
+                continue
+            gm_i = int(gm)
+            if gm_i in keep_gms:
+                continue
+            if gm_i not in tom_gms:
+                continue
+            # chord 멤버는 노트 자체를 제거, 단일 노트면 rest로 전환
+            if el.find("chord") is not None:
+                try:
+                    measure_el.remove(el)
+                except ValueError:
+                    pass
+            else:
+                _convert_struck_note_to_rest_in_place(el, spacing_ghost=False)
+
+
 def postprocess_drum_musicxml_display(
     xml_path: Path,
     *,
@@ -609,10 +700,12 @@ def postprocess_drum_musicxml_display(
     xml_path = Path(xml_path)
     tree = ET.parse(str(xml_path))
     root = tree.getroot()
+    inst_id_to_gm = _build_instrument_id_to_unpitched_gm(root)
     for part_el in root.findall("part"):
         for meas in part_el.findall("measure"):
             _strip_musescore_hidden_voice_layer(meas)
             _reanchor_kick_chord_notes(meas)
+            _suppress_toms_when_hat_or_ride_present(meas, inst_id_to_gm=inst_id_to_gm)
         _normalize_voice_zero_to_one(part_el)
         for meas in part_el.findall("measure"):
             for note_el in meas.findall("note"):
@@ -664,8 +757,15 @@ def _meas_div_time_from_measure(
     return div, bn, bd
 
 
-def _collect_struck_note_hits(measure_el: ET.Element) -> list[tuple[int, int, int, ET.Element]]:
-    """문서 순서 타격 노트 → (onset_div, dur_div, gm, element)."""
+def _collect_struck_note_hits(
+    measure_el: ET.Element,
+    *,
+    inst_id_to_gm: dict[str, int] | None = None,
+) -> list[tuple[int, int, int, ET.Element]]:
+    """문서 순서 타격 노트 → (onset_div, dur_div, gm, element).
+
+    note의 `<instrument id>` 형식이 `*-GMxx`가 아닐 수 있어 score-part의 `midi-unpitched` 매핑을 fallback로 쓴다.
+    """
     cursor_div = 0
     anchor_start_div = 0
     hits: list[tuple[int, int, int, ET.Element]] = []
@@ -680,9 +780,6 @@ def _collect_struck_note_hits(measure_el: ET.Element) -> list[tuple[int, int, in
         if rest is not None:
             cursor_div += dd
             continue
-        gm = _midi_from_instrument_id(el)
-        if gm is None:
-            continue
         chord = el.find("chord") is not None
         if chord:
             onset_div = anchor_start_div
@@ -690,7 +787,10 @@ def _collect_struck_note_hits(measure_el: ET.Element) -> list[tuple[int, int, in
             anchor_start_div = cursor_div
             onset_div = cursor_div
             cursor_div += dd
-        hits.append((onset_div, dd, gm, el))
+        gm = _midi_unpitched_gm(el, inst_id_to_gm=inst_id_to_gm)
+        if gm is None:
+            continue
+        hits.append((onset_div, dd, int(gm), el))
     return hits
 
 

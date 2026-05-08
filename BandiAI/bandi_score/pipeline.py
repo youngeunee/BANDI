@@ -14,8 +14,17 @@ from bandi_score.drums.tuning import (
     drum_reference_mxl_path,
     drum_tuning_for_stem_folder,
 )
-from bandi_score.melody.transcriber import extract_melody_midi_basic_pitch
+from bandi_score.tempo.estimator import round_bpm_for_score
 from bandi_score.tempo.presets import resolve_drums_bpm
+
+
+def _normalize_stem_choice(label: str | None) -> str | None:
+    if label is None:
+        return None
+    t = label.strip().lower()
+    if t in {"", "none", "off"}:
+        return None
+    return t
 
 
 def run_score_pipeline(
@@ -24,9 +33,19 @@ def run_score_pipeline(
     *,
     tempo_bpm: float | None = None,
     beat_division: int = 4,
-    melody_source: str | None = "vocals",
+    melody_source: str | None = None,
+    melody_backend: str = "pyin",
+    guitar_source: str | None = None,
     drum_onset_backend: str | None = None,
+    bpm_preprocess: str = "percussive_norm",
 ) -> dict[str, object]:
+    """스템 폴더에서 드럼 악보를 만들고, 선택적으로 멜로디 MIDI·기타 MusicXML을 만든다.
+
+    템포·박자: ``tempo_bpm`` 은 기준 BPM(미지정 시 ``drums.wav`` 에서 ``estimate_bpm`` 만 사용).
+    자동 추정 시 ``bpm_preprocess`` 로 HPSS 타악 전처리 등을 선택한다(기본 ``percussive_norm``).
+    기타 MusicXML 은 MIDI 이벤트를 가공 없이 옮기며, 단일 메트로놈만 쓴다.
+    드럼 전사는 여전히 ``beat_division`` 격자를 쓴다.
+    """
     stem_dir = stem_dir.resolve()
     work_dir = work_dir.resolve()
     if not stem_dir.is_dir():
@@ -42,9 +61,9 @@ def run_score_pipeline(
     midi_dir.mkdir(parents=True, exist_ok=True)
 
     if tempo_bpm is not None:
-        bpm = float(tempo_bpm)
+        bpm = round_bpm_for_score(float(tempo_bpm))
     else:
-        bpm = resolve_drums_bpm(drums_wav)
+        bpm = resolve_drums_bpm(drums_wav, bpm_preprocess=bpm_preprocess)
     drum_tuning = drum_tuning_for_stem_folder(prefix)
     _repo_root = Path(__file__).resolve().parents[1]
     ref_mxl = drum_reference_mxl_path(prefix, repo_root=_repo_root)
@@ -95,22 +114,72 @@ def run_score_pipeline(
         "bpm": bpm,
     }
 
-    ms = (melody_source or "").strip().lower()
-    if ms in {"", "none", "off"}:
+    ms_melody = _normalize_stem_choice(melody_source)
+    ms_guitar = _normalize_stem_choice(guitar_source)
+    if ms_melody is None and ms_guitar is None:
         return out
 
-    if ms in {"vocals", "v"}:
-        src = stem_dir / "vocals.wav"
-        label = "vocals"
-    elif ms in {"other", "o"}:
-        src = stem_dir / "other.wav"
-        label = "other"
-    else:
-        raise ValueError(f"melody_source는 vocals|other|none 이어야 합니다: {melody_source!r}")
+    try:
+        from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
+        from bandi_score.melody.transcriber import extract_melody_midi_basic_pitch, extract_melody_midi_pyin
+        from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
+    except ModuleNotFoundError as exc:
+        raise ModuleNotFoundError(
+            "멜로디/기타 생성을 켰지만 bandi_score.melody 또는 guitar 모듈을 불러올 수 없습니다. "
+            "드럼만 생성하려면 melody_source·guitar_source 를 모두 끄세요."
+        ) from exc
 
-    if not src.is_file():
-        raise FileNotFoundError(f"{label}.wav 없음: {src}")
+    def _wav_for(which: str) -> tuple[Path, str]:
+        if which in {"vocals", "v"}:
+            return stem_dir / "vocals.wav", "vocals"
+        if which in {"other", "o"}:
+            return stem_dir / "other.wav", "other"
+        raise ValueError(f"멜로디/기타 소스는 vocals|other 만 지원합니다: {which!r}")
 
-    mel_mid = extract_melody_midi_basic_pitch(src, midi_dir / f"{prefix}_{label}_basic_pitch.mid")
-    out["melody_midi"] = mel_mid
+    mid_by_wav: dict[Path, Path] = {}
+
+    def basic_pitch_cached(wav: Path, mid_filename: str) -> Path:
+        if wav not in mid_by_wav:
+            if not wav.is_file():
+                raise FileNotFoundError(f"스템 없음: {wav}")
+            mid_by_wav[wav] = extract_melody_midi_basic_pitch(
+                wav,
+                midi_dir / mid_filename,
+                midi_tempo=bpm,
+            )
+        return mid_by_wav[wav]
+
+    def melody_cached(wav: Path, stem_label: str) -> Path:
+        backend = (melody_backend or "").strip().lower()
+        if backend in {"", "basic_pitch", "bp"}:
+            return basic_pitch_cached(wav, f"{prefix}_{stem_label}_basic_pitch.mid")
+        if backend in {"pyin", "f0"}:
+            out = midi_dir / f"{prefix}_{stem_label}_pyin.mid"
+            if out.exists():
+                return out
+            return extract_melody_midi_pyin(wav, out, midi_tempo=bpm)
+        raise ValueError(f"melody_backend는 pyin|basic_pitch 이어야 합니다: {melody_backend!r}")
+
+    if ms_melody is not None:
+        if ms_melody not in {"vocals", "v", "other", "o"}:
+            raise ValueError(f"melody_source는 vocals|other|none 이어야 합니다: {melody_source!r}")
+        wav, stem_label = _wav_for(ms_melody)
+        mel_mid = melody_cached(wav, stem_label)
+        out["melody_midi"] = mel_mid
+        out["melody_musicxml"] = melody_midi_to_musicxml(
+            mel_mid,
+            score_dir / f"{prefix}_melody.musicxml",
+            tempo_bpm=bpm,
+        )
+
+    if ms_guitar is not None:
+        if ms_guitar not in {"vocals", "v", "other", "o"}:
+            raise ValueError(f"guitar_source는 vocals|other|none 이어야 합니다: {guitar_source!r}")
+        wav, stem_label = _wav_for(ms_guitar)
+        g_mid = basic_pitch_cached(wav, f"{prefix}_{stem_label}_basic_pitch.mid")
+        out["guitar_musicxml"] = melody_midi_to_guitar_musicxml(
+            g_mid,
+            score_dir / f"{prefix}_guitar.musicxml",
+            tempo_bpm=bpm,
+        )
     return out

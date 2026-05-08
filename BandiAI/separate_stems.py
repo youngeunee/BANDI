@@ -64,7 +64,9 @@ def run_pipeline(
     with_score: bool = False,
     score_bpm: float | None = None,
     score_beat_division: int = 4,
-    score_melody: str | None = "vocals",
+    score_melody: str | None = None,
+    score_guitar: str | None = "other",
+    score_bpm_preprocess: str = "percussive_norm",
 ) -> None:
     ensure_exists(input_audio, "입력 오디오")
     ensure_dir(work_dir)
@@ -101,6 +103,7 @@ def run_pipeline(
         from bandi_score.pipeline import run_score_pipeline
 
         melody_src = None if (score_melody or "").lower() in {"none", "off", ""} else score_melody
+        guitar_src = None if (score_guitar or "").lower() in {"none", "off", ""} else score_guitar
         print("\n=== 2) 스템 → 악보(MIDI / MusicXML) ===")
         result = run_score_pipeline(
             stem_dir,
@@ -108,6 +111,8 @@ def run_pipeline(
             tempo_bpm=score_bpm,
             beat_division=score_beat_division,
             melody_source=melody_src,
+            guitar_source=guitar_src,
+            bpm_preprocess=score_bpm_preprocess,
         )
         print("[OK] 악보 출력")
         for k, v in result.items():
@@ -145,7 +150,7 @@ def parse_args() -> argparse.Namespace:
         "--score-bpm",
         type=float,
         default=None,
-        help="악보 BPM 강제 (미지정 시 베타 테이블 → 없으면 drums.wav 추정)",
+        help="악보 BPM 강제 (미지정 시 drums.wav 에서 자동 추정)",
     )
     parser.add_argument(
         "--score-beat-division",
@@ -156,9 +161,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--score-melody",
         type=str,
-        default="vocals",
+        default="none",
         choices=["vocals", "other", "none"],
-        help="Basic Pitch 멜로디 소스 (--with-score 시)",
+        help="선택: 보컬/기타 외 멜로디 MIDI만 추가 (--with-score 시, 기본 none)",
+    )
+    parser.add_argument(
+        "--score-guitar",
+        type=str,
+        default="other",
+        choices=["vocals", "other", "none"],
+        help="기타 MusicXML용 Basic Pitch 소스 (기본 other: 기타+신스 등)",
+    )
+    parser.add_argument(
+        "--score-bpm-preprocess",
+        type=str,
+        default="percussive_norm",
+        metavar="MODE",
+        help="자동 BPM 시 전처리: none|percussive|percussive_norm (기본 percussive_norm)",
     )
     return parser.parse_args()
 
@@ -174,4 +193,6 @@ if __name__ == "__main__":
         score_bpm=args.score_bpm,
         score_beat_division=args.score_beat_division,
         score_melody=args.score_melody,
+        score_guitar=args.score_guitar,
+        score_bpm_preprocess=args.score_bpm_preprocess,
     )
