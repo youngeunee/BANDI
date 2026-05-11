@@ -1,0 +1,23 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def _env(name: str, default: str) -> str:
+    value = os.getenv(name)
+    return default if value is None or value.strip() == "" else value.strip()
+
+
+REDIS_URL = _env("REDIS_URL", "redis://localhost:6379/0")
+REDIS_QUEUE_KEY = _env("REDIS_QUEUE_KEY", "bandi:ai:jobs")
+REDIS_JOB_KEY_PREFIX = _env("REDIS_JOB_KEY_PREFIX", "bandi:ai:job:")
+JOB_TTL_SECONDS = int(_env("JOB_TTL_SECONDS", "86400"))
+
+WORK_DIR = Path(_env("BANDI_AI_WORK_DIR", "./bandi_ai_output")).resolve()
+DEMUX_MODEL = _env("BANDI_DEMUCS_MODEL", "htdemucs_6s")
+DEMUCS_DEVICE = _env("BANDI_DEMUCS_DEVICE", "cpu")
+DEFAULT_BEATS = int(_env("BANDI_DEFAULT_BEATS", "4"))
+DEFAULT_BEAT_TYPE = int(_env("BANDI_DEFAULT_BEAT_TYPE", "4"))
+BEAT_DIVISION = int(_env("BANDI_BEAT_DIVISION", "4"))
+
