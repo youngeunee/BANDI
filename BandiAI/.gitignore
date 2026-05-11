@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+.vscode/
+.idea/
+.pytest_cache/
+.cursor/
+original/
+bandi_poc_output/

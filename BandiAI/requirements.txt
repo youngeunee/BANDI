@@ -5,5 +5,7 @@ numpy
 scipy
 setuptools<82
 basic-pitch
-pretty_midi
+pretty-midi
+mir_eval
+onnxruntime
 music21
