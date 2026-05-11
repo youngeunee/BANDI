@@ -10,3 +10,14 @@ __pycache__/
 .cursor/
 original/
 bandi_poc_output/
+others
+others/*
+/others/*
+.wav
+.mid
+/results
+/results/*
+/outputs
+/outputs/*
+/originals
+/originals/*
