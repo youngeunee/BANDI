@@ -11,9 +11,9 @@ import pretty_midi
 DEFAULT_INPUT = Path("bandi_poc_output\midi\그대에게2_bass_pyin_clean.mid")
 DEFAULT_OUTPUT = Path("bandi_poc_output/score/그대에게2_bass_tab_v2.musicxml")
 DEFAULT_TITLE = "그대에게2 Bass TAB"
+DEFAULT_OUTPUT_DIR = Path("bandi_poc_output/score")
 DEFAULT_BPM = 125.0
 DIVISIONS = 4
-MEASURE_DIVISIONS = DIVISIONS * 4
 DEFAULT_FILL_REST_DIVISIONS = 3
 
 # MusicXML TAB string numbers: 1 is the highest string, 4 is the lowest.
@@ -42,6 +42,21 @@ def ensure_exists(path: Path, desc: str) -> None:
 
 def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
+
+
+def score_output_path(output_dir: Path, title: str) -> Path:
+    return output_dir / f"{title}_bass_tab_v2.musicxml"
+
+
+def infer_score_title(midi_path: Path) -> str:
+    suffix = "_bass_pyin_clean"
+    if midi_path.stem.endswith(suffix):
+        return midi_path.stem[: -len(suffix)]
+    return midi_path.stem
+
+
+def measure_divisions(beats: int, beat_type: int) -> int:
+    return int(round(DIVISIONS * beats * 4 / beat_type))
 
 
 def quantize_to_division(time_seconds: float, bpm: float) -> int:
@@ -385,12 +400,12 @@ def rest_xml(duration: int) -> str:
       </note>"""
 
 
-def split_event(start: int, duration: int) -> list[tuple[int, int]]:
+def split_event(start: int, duration: int, measure_length: int) -> list[tuple[int, int]]:
     pieces: list[tuple[int, int]] = []
     cursor = start
     remaining = duration
     while remaining > 0:
-        measure_remaining = MEASURE_DIVISIONS - (cursor % MEASURE_DIVISIONS)
+        measure_remaining = measure_length - (cursor % measure_length)
         piece_duration = min(remaining, measure_remaining)
         pieces.append((cursor, piece_duration))
         cursor += piece_duration
@@ -398,21 +413,26 @@ def split_event(start: int, duration: int) -> list[tuple[int, int]]:
     return pieces
 
 
-def build_measure_events(tab_notes: list[TabNote]) -> dict[int, list[str]]:
+def build_measure_events(tab_notes: list[TabNote], measure_length: int) -> dict[int, list[str]]:
     measure_events: dict[int, list[str]] = {}
     cursor = 0
 
     for note in sorted(tab_notes, key=lambda item: item.start_division):
         if note.start_division > cursor:
-            for rest_start, rest_duration in split_event(cursor, note.start_division - cursor):
-                measure_number = rest_start // MEASURE_DIVISIONS + 1
+            for rest_start, rest_duration in split_event(
+                cursor,
+                note.start_division - cursor,
+                measure_length=measure_length,
+            ):
+                measure_number = rest_start // measure_length + 1
                 measure_events.setdefault(measure_number, []).append(rest_xml(rest_duration))
 
         for note_start, note_duration in split_event(
             note.start_division,
             note.duration_divisions,
+            measure_length=measure_length,
         ):
-            measure_number = note_start // MEASURE_DIVISIONS + 1
+            measure_number = note_start // measure_length + 1
             split_note = TabNote(
                 pitch=note.pitch,
                 velocity=note.velocity,
@@ -433,6 +453,8 @@ def write_tab_musicxml(
     output_xml: Path,
     title: str,
     bpm: float,
+    beats: int,
+    beat_type: int,
     fill_rest_divisions: int,
 ) -> None:
     ensure_dir(output_xml.parent)
@@ -442,7 +464,8 @@ def write_tab_musicxml(
         tab_notes,
         max_fill_rest_divisions=fill_rest_divisions,
     )
-    measure_events = build_measure_events(tab_notes)
+    measure_length = measure_divisions(beats=beats, beat_type=beat_type)
+    measure_events = build_measure_events(tab_notes, measure_length=measure_length)
     last_measure = max(measure_events.keys(), default=1)
     escaped_title = html.escape(title)
 
@@ -457,8 +480,8 @@ def write_tab_musicxml(
           <fifths>0</fifths>
         </key>
         <time>
-          <beats>4</beats>
-          <beat-type>4</beat-type>
+          <beats>{beats}</beats>
+          <beat-type>{beat_type}</beat-type>
         </time>
         <clef>
           <sign>TAB</sign>
@@ -534,29 +557,44 @@ def write_tab_musicxml(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="BANDI PoC: bass MIDI -> bass TAB MusicXML")
     parser.add_argument(
+        "input_midi",
+        type=Path,
+        nargs="?",
+        help="Input bass MIDI path, for example bandi_poc_output/midi/happy_bass_pyin_clean.mid.",
+    )
+    parser.add_argument(
         "--input",
+        dest="input_option",
         type=Path,
         default=DEFAULT_INPUT,
-        help=f"Input bass MIDI path. Default: {DEFAULT_INPUT}",
+        help=f"Input bass MIDI path. Used when positional input_midi is omitted. Default: {DEFAULT_INPUT}",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=DEFAULT_OUTPUT,
-        help=f"Output TAB MusicXML path. Default: {DEFAULT_OUTPUT}",
+        default=None,
+        help=f"Output TAB MusicXML path. Default: {DEFAULT_OUTPUT_DIR}/{{title}}_bass_tab_v2.musicxml",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=DEFAULT_OUTPUT_DIR,
+        help=f"Directory for generated MusicXML files. Default: {DEFAULT_OUTPUT_DIR}",
     )
     parser.add_argument(
         "--title",
         type=str,
-        default=DEFAULT_TITLE,
+        default=None,
         help=f"Score title. Default: {DEFAULT_TITLE}.",
     )
     parser.add_argument(
         "--bpm",
         type=float,
-        default=DEFAULT_BPM,
+        default=None,
         help=f"BPM used to quantize TAB. Default: {DEFAULT_BPM}.",
     )
+    parser.add_argument("--beats", type=int, choices=[3, 4], default=4)
+    parser.add_argument("--beat-type", type=int, default=4)
     parser.add_argument(
         "--max-fret",
         type=int,
@@ -574,16 +612,25 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
+    input_midi = args.input_midi or args.input_option
+    title = args.title or infer_score_title(input_midi)
+    bpm = args.bpm or DEFAULT_BPM
+    output_xml = args.output or (
+        DEFAULT_OUTPUT if title == DEFAULT_TITLE else score_output_path(args.output_dir, title)
+    )
+
     tab_notes = midi_to_tab_notes(
-        midi_path=args.input,
-        bpm=args.bpm,
+        midi_path=input_midi,
+        bpm=bpm,
         max_fret=args.max_fret,
     )
     write_tab_musicxml(
         tab_notes=tab_notes,
-        output_xml=args.output,
-        title=args.title,
-        bpm=args.bpm,
+        output_xml=output_xml,
+        title=title,
+        bpm=bpm,
+        beats=args.beats,
+        beat_type=args.beat_type,
         fill_rest_divisions=args.fill_rest_divisions,
     )
 

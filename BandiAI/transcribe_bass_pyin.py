@@ -25,6 +25,30 @@ def ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
 
 
+def shift_notes_to_score_start(
+    notes: list[pretty_midi.Note],
+    score_start_time: float,
+) -> list[pretty_midi.Note]:
+    if score_start_time <= 0.0:
+        return notes
+
+    shifted: list[pretty_midi.Note] = []
+    for note in notes:
+        start = note.start - score_start_time
+        end = note.end - score_start_time
+        if end <= 0.0:
+            continue
+        shifted.append(
+            pretty_midi.Note(
+                velocity=note.velocity,
+                pitch=note.pitch,
+                start=max(0.0, start),
+                end=end,
+            )
+        )
+    return shifted
+
+
 def hz_to_midi_pitch(freq: float) -> int:
     return int(round(69 + 12 * np.log2(freq / 440.0)))
 
@@ -335,6 +359,7 @@ def transcribe_bass_with_pyin(
     split_attacks: bool,
     attack_delta: float,
     fill_rest_grids: int,
+    score_start_time: float,
 ) -> None:
     ensure_exists(input_wav, "Input bass wav")
     ensure_dir(output_midi.parent)
@@ -413,6 +438,10 @@ def transcribe_bass_with_pyin(
         max_jump=max_jump,
         short_jump_duration=short_jump_duration,
     )
+    notes = shift_notes_to_score_start(
+        notes=notes,
+        score_start_time=score_start_time,
+    )
     grid_seconds = (60.0 / bpm) * 4.0 / grid
     notes = quantize_notes(notes, grid_seconds=grid_seconds)
     notes = fill_short_rests_between_notes(
@@ -430,15 +459,23 @@ def transcribe_bass_with_pyin(
 
     print(f"[OK] pyin MIDI: {output_midi}")
     print(f"[INFO] notes: {len(notes)}")
+    print(f"[INFO] score start shift: {score_start_time:.6f}s")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="BANDI PoC: bass wav -> bass MIDI with pyin")
     parser.add_argument(
+        "input_wav",
+        type=Path,
+        nargs="?",
+        help="Input bass wav path, for example bandi_poc_output/separated/htdemucs/happy/bass.wav.",
+    )
+    parser.add_argument(
         "--input",
+        dest="input_option",
         type=Path,
         default=DEFAULT_INPUT,
-        help=f"Input bass wav path. Default: {DEFAULT_INPUT}",
+        help=f"Input bass wav path. Used when positional input_wav is omitted. Default: {DEFAULT_INPUT}",
     )
     parser.add_argument(
         "--output-dir",
@@ -452,7 +489,13 @@ def parse_args() -> argparse.Namespace:
         default=None,
         help="Output file prefix. Default: inferred from the parent folder of input wav.",
     )
-    parser.add_argument("--bpm", type=float, default=DEFAULT_BPM)
+    parser.add_argument("--bpm", type=float, default=None)
+    parser.add_argument(
+        "--score-start-time",
+        type=float,
+        default=0.0,
+        help="Score start time in seconds to subtract from detected notes. Default: 0.",
+    )
     parser.add_argument("--grid", type=int, default=DEFAULT_GRID, choices=[4, 8, 16, 32])
     parser.add_argument("--min-pitch", type=int, default=DEFAULT_MIN_PITCH)
     parser.add_argument("--max-pitch", type=int, default=DEFAULT_MAX_PITCH)
@@ -532,13 +575,15 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    song_name = args.song_name or args.input.parent.name
+    input_wav = args.input_wav or args.input_option
+    song_name = args.song_name or input_wav.parent.name
     output_midi = args.output_dir / f"{song_name}_bass_pyin_clean.mid"
+    bpm = args.bpm or DEFAULT_BPM
 
     transcribe_bass_with_pyin(
-        input_wav=args.input,
+        input_wav=input_wav,
         output_midi=output_midi,
-        bpm=args.bpm,
+        bpm=bpm,
         grid=args.grid,
         min_pitch=args.min_pitch,
         max_pitch=args.max_pitch,
@@ -554,6 +599,7 @@ def main() -> None:
         split_attacks=not args.no_split_attacks,
         attack_delta=args.attack_delta,
         fill_rest_grids=args.fill_rest_grids,
+        score_start_time=args.score_start_time,
     )
 
 
