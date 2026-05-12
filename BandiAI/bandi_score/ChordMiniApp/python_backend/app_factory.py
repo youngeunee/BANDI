@@ -73,29 +73,28 @@ def register_blueprints(app: Flask, config) -> None:
         app: Flask application instance
         config: Configuration object
     """
-    # Import blueprints
+    # Keep only health/chords/lyrics/melody endpoints.
+    # Optional imports are used because some branches may not contain every blueprint yet.
     from blueprints.health import health_bp
-    from blueprints.docs import docs_bp
-    from blueprints.beats import beats_bp
-    from blueprints.chords import chords_bp
-    from blueprints.lyrics import lyrics_bp
-    from blueprints.songformer import songformer_bp
-    from blueprints.debug import debug_bp
-
-    # Register blueprints
     app.register_blueprint(health_bp)
-    app.register_blueprint(docs_bp)
-    app.register_blueprint(beats_bp)
-    app.register_blueprint(chords_bp)
-    app.register_blueprint(lyrics_bp)
-    app.register_blueprint(songformer_bp)
 
-    # Register debug blueprint only in non-production mode
-    if not config.PRODUCTION_MODE:
-        app.register_blueprint(debug_bp)
-        log_info("Debug blueprint registered (non-production mode)")
-    else:
-        log_info("Debug blueprint skipped (production mode)")
+    try:
+        from blueprints.chords import chords_bp
+        app.register_blueprint(chords_bp)
+    except Exception as e:
+        log_info(f"Chords blueprint skipped: {e}")
+
+    try:
+        from blueprints.lyrics import lyrics_bp
+        app.register_blueprint(lyrics_bp)
+    except Exception as e:
+        log_info(f"Lyrics blueprint skipped: {e}")
+
+    try:
+        from blueprints.melody import melody_bp
+        app.register_blueprint(melody_bp)
+    except Exception as e:
+        log_info(f"Melody blueprint skipped: {e}")
 
     log_info("Blueprints registered successfully")
 
@@ -115,17 +114,7 @@ def init_services(app: Flask, config) -> None:
     # Create a simple service container
     services = {}
 
-    # Initialize beat detection service
-    try:
-        from services.audio.beat_detection_service import BeatDetectionService
-        services['beat_detection'] = BeatDetectionService()
-        log_info("Beat detection service initialized")
-    except Exception as e:
-        log_info(f"Failed to initialize beat detection service: {e}")
-        # Create a dummy service that returns errors
-        services['beat_detection'] = None
-
-    # Initialize chord recognition service
+    # Initialize guitar/chord extraction service
     try:
         from services.audio.chord_recognition_service import ChordRecognitionService
         services['chord_recognition'] = ChordRecognitionService()
@@ -145,14 +134,8 @@ def init_services(app: Flask, config) -> None:
         # Create a dummy service that returns errors
         services['lyrics'] = None
 
-    # Initialize SongFormer service
-    try:
-        from services.audio.songformer_service import SongFormerService
-        services['songformer'] = SongFormerService()
-        log_info("SongFormer service initialized")
-    except Exception as e:
-        log_info(f"Failed to initialize SongFormer service: {e}")
-        services['songformer'] = None
+    # Melody service is optional and may be implemented via bandi_score.melody
+    services['melody'] = None
 
 
 

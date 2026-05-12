@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+try:
+    import pretty_midi
+except ModuleNotFoundError as exc:
+    raise RuntimeError("Missing dependency: pretty_midi. Install with: pip install pretty_midi") from exc
+
+if __package__:
+    from .chordmini_melody.service import SheetSageRuntime
+    from .vocal_stage import _extract_lyrics
+else:
+    import sys
+
+    THIS_DIR = Path(__file__).resolve().parent
+    if str(THIS_DIR) not in sys.path:
+        sys.path.insert(0, str(THIS_DIR))
+    from chordmini_melody.service import SheetSageRuntime  # type: ignore
+    from vocal_stage import _extract_lyrics  # type: ignore
+
+
+def ensure_dir(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+
+
+def _attach_lyrics(pm: pretty_midi.PrettyMIDI, words: List[Tuple[str, float]]) -> None:
+    if not words:
+        return
+    note_starts: List[float] = []
+    for inst in pm.instruments:
+        if inst.is_drum:
+            continue
+        note_starts.extend([float(n.start) for n in inst.notes])
+    note_starts.sort()
+
+    for word, t in words:
+        if note_starts:
+            lyric_time = min(note_starts, key=lambda s: abs(s - t))
+        else:
+            lyric_time = float(t)
+        pm.lyrics.append(pretty_midi.Lyric(word, lyric_time))
+    pm.lyrics.sort(key=lambda l: float(l.time))
+
+
+def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bpm: float = 120.0) -> Path:
+    ensure_dir(output_mid.parent)
+    pm = pretty_midi.PrettyMIDI(initial_tempo=float(tempo_bpm))
+    inst = pretty_midi.Instrument(program=0, name="Vocal Melody")
+    for event in note_events:
+        onset = float(event.get("onset", 0.0))
+        offset = float(event.get("offset", onset + 0.1))
+        pitch = int(event.get("pitch", 60))
+        velocity = int(event.get("velocity", 90))
+        if offset <= onset:
+            offset = onset + 0.1
+        inst.notes.append(
+            pretty_midi.Note(
+                velocity=max(1, min(127, velocity)),
+                pitch=max(0, min(127, pitch)),
+                start=onset,
+                end=offset,
+            )
+        )
+    pm.instruments.append(inst)
+    pm.write(str(output_mid))
+    return output_mid
+
+
+def process_melody(input_audio: Path, work_dir: Path, with_lyrics: bool = True) -> Path:
+    input_audio = input_audio.resolve()
+    song_name = input_audio.stem if input_audio.suffix else input_audio.name
+    out_mid = work_dir / song_name / "midi" / "melody.mid"
+
+    runtime = SheetSageRuntime()
+    try:
+        result = runtime.transcribe_file(str(input_audio), source_name=input_audio.name)
+        note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
+        tempo_bpm = float(result.get("tempoBpm", 120))
+        _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
+
+        if with_lyrics:
+            words = _extract_lyrics(input_audio)
+            if words:
+                pm = pretty_midi.PrettyMIDI(str(out_mid))
+                _attach_lyrics(pm, words)
+                pm.write(str(out_mid))
+                print(f"[INFO] lyrics attached: {len(pm.lyrics)}")
+        return out_mid
+    except Exception as exc:
+        raise RuntimeError(f"SheetSage failed: {exc}") from exc
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="ChordMini melody extraction with lyrics attached to melody.mid",
+    )
+    parser.add_argument("input_audio", type=Path, help="Input song audio path")
+    parser.add_argument("--work-dir", type=Path, default=Path("./result"))
+    parser.add_argument("--no-lyrics", action="store_true", help="Do not attach lyrics to MIDI")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        args = parse_args(argv)
+        ensure_dir(args.work_dir)
+        if not args.input_audio.exists():
+            raise FileNotFoundError(f"Input audio not found: {args.input_audio}")
+
+        out_mid = process_melody(
+            input_audio=args.input_audio,
+            work_dir=args.work_dir,
+            with_lyrics=not args.no_lyrics,
+        )
+    except Exception as exc:
+        import traceback
+
+        traceback.print_exc()
+        print(f"[ERROR] {exc}")
+        return 1
+
+    print(f"[OK] complete: {out_mid}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,4 +1,5 @@
 import math
+import os
 import tempfile
 
 from scipy.io.wavfile import write as wavwrite
@@ -11,8 +12,12 @@ def madmom(sr, audio, beats_per_bar=None, beats_per_minute_hint=None):
         raise ValueError()
 
     # Run madmom
-    with tempfile.NamedTemporaryFile(suffix=".wav") as f:
-        wavwrite(f.name, sr, audio)
+    # NOTE: On Windows, NamedTemporaryFile keeps an open handle that blocks
+    # scipy.wavfile.write from reopening the path. Use mkstemp + close instead.
+    fd, temp_wav_path = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        wavwrite(temp_wav_path, sr, audio)
         beats_per_bar_arg = ""
         if beats_per_bar is not None:
             if isinstance(beats_per_bar, list):
@@ -26,10 +31,15 @@ def madmom(sr, audio, beats_per_bar=None, beats_per_minute_hint=None):
             max_bpm = beats_per_minute_hint * math.pow(2, 0.5)
             beats_per_minute_arg = f"--min_bpm {min_bpm} --max_bpm {max_bpm}"
         result, stdout, stderr = run_cmd_sync(
-            f"DBNDownBeatTracker {beats_per_bar_arg} {beats_per_minute_arg} single {f.name}"
+            f"DBNDownBeatTracker {beats_per_bar_arg} {beats_per_minute_arg} single {temp_wav_path}"
         )
         if result != 0:
             raise Exception(stderr)
+    finally:
+        try:
+            os.unlink(temp_wav_path)
+        except OSError:
+            pass
 
     # Parse output
     dbts = []

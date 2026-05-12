@@ -21,3 +21,8 @@ others/*
 /outputs/*
 /originals
 /originals/*
+.venv/
+venv/
+BandiAI/.venv/
+__pycache__/
+*.pyc
