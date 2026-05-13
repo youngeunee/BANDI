@@ -38,18 +38,32 @@ export function MainPage({ sheets }: MainPageProps) {
   /** 디스크 목록은 그대로 두고, 이 세션에서만 목록에서 제외 */
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [favoritedIds, setFavoritedIds] = useState<Set<string>>(
+    () => new Set(sheets.filter((s) => s.favorited).map((s) => s.id)),
+  );
 
   const visibleSheets = useMemo(
     () => sheets.filter((s) => !removedIds.has(s.id)),
     [sheets, removedIds],
   );
 
+  const isFavorited = useCallback((id: string) => favoritedIds.has(id), [favoritedIds]);
+
+  const toggleFavorite = useCallback((id: string) => {
+    setFavoritedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
   const listForView = useMemo(() => {
     if (activeTab === "documents") {
       return visibleSheets;
     }
     if (activeTab === "favorites") {
-      return visibleSheets.filter((s) => s.favorited);
+      return visibleSheets.filter((s) => favoritedIds.has(s.id) || s.favorited);
     }
     const q = searchQuery.trim().toLowerCase();
     if (!q) {
@@ -62,7 +76,7 @@ export function MainPage({ sheets }: MainPageProps) {
         s.typeLabel.toLowerCase().includes(q) ||
         s.updatedAtLabel.toLowerCase().includes(q),
     );
-  }, [activeTab, visibleSheets, searchQuery]);
+  }, [activeTab, visibleSheets, searchQuery, favoritedIds]);
 
   const sortedListForView = useMemo(() => {
     const next = [...listForView];
@@ -304,16 +318,29 @@ export function MainPage({ sheets }: MainPageProps) {
           <ul className={styles.grid}>
             {sortedListForView.map((item) => {
               const selected = effectiveSelected.has(item.id);
+              const favorited = isFavorited(item.id) || item.favorited;
               const thumbBlock = (
                 <div className={styles.thumb}>
-                  {item.favorited ? (
-                    <Star
-                      size={16}
-                      className={styles.favStar}
-                      fill="currentColor"
-                      strokeWidth={0}
-                      aria-label="즐겨찾기"
-                    />
+                  {!selectMode ? (
+                    <button
+                      type="button"
+                      className={`${styles.bookmarkBtn} ${favorited ? styles.bookmarkBtnActive : ""}`}
+                      aria-pressed={favorited}
+                      aria-label={favorited ? "즐겨찾기 해제" : "즐겨찾기 추가"}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleFavorite(item.id);
+                      }}
+                    >
+                      <Star
+                        size={16}
+                        className={styles.bookmarkIcon}
+                        fill={favorited ? "currentColor" : "none"}
+                        strokeWidth={favorited ? 0 : 1.75}
+                        aria-hidden
+                      />
+                    </button>
                   ) : null}
                   <div className={styles.thumbInner}>
                     <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
