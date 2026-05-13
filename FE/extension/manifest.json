@@ -1,24 +1,51 @@
 {
   "manifest_version": 3,
-  "name": "Bandi URL 캡처",
+  "name": "Bandi 악보 자동 생성기",
   "description": "현재 음악 페이지 URL을 Bandi 서버로 전송합니다.",
-  "version": "0.1.0",
+  "version": "0.4.0",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Bandi"
+    "default_title": "Bandi",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "bandi-service-worker.js"
   },
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content.js"],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://youtu.be/*"
+      ],
+      "js": ["youtube-menu-inject.js"],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
-  "options_page": "options.html",
-  "permissions": ["activeTab", "downloads", "storage", "tabs"],
+  "permissions": ["activeTab", "contextMenus", "downloads", "identity", "storage", "tabs"],
+  "oauth2": {
+    "client_id": "REPLACE_WITH_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+    "scopes": ["openid", "email", "profile"]
+  },
   "host_permissions": [
     "http://localhost:8080/*",
     "http://127.0.0.1:8080/*",

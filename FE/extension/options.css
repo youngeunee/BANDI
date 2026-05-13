@@ -30,12 +30,51 @@ h1 {
   font-weight: 650;
 }
 
+small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: #52525b;
+}
+
 input {
   height: 40px;
   border: 1px solid #a1a1aa;
   border-radius: 8px;
   padding: 0 12px;
   font: inherit;
+}
+
+.toggles {
+  margin-top: 18px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid #d4d4d8;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.toggleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.toggleText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toggle {
+  width: 44px;
+  height: 26px;
+  accent-color: #18181b;
 }
 
 button {

@@ -9,13 +9,9 @@
   <body>
     <main class="shell">
       <header class="header">
-        <div>
-          <p class="eyebrow">유튜브 악보 PDF 변환</p>
-          <h1>Bandi</h1>
+        <div class="brand">
+          <img class="brandLogo" src="bandi-logo.png" alt="BANDI" />
         </div>
-        <button id="openOptions" class="iconButton" type="button" title="설정">
-          설정
-        </button>
       </header>
 
       <section class="panel">
@@ -34,6 +30,32 @@
             현재 탭
           </button>
           <button id="submitJob" class="primary" type="button">전송</button>
+        </div>
+      </section>
+
+      <section class="panel settingsPanel" aria-label="설정">
+        <label class="toggleRow">
+          <span class="toggleText">
+            <strong>PDF 자동 다운로드</strong>
+            <small>완료 시 현재 기기에 PDF를 자동으로 받습니다.</small>
+          </span>
+          <input id="autoDownloadPdf" class="toggle" type="checkbox" />
+        </label>
+
+        <label class="toggleRow">
+          <span class="toggleText">
+            <strong>내 계정에 악보 자동 업로드</strong>
+            <small>Google 로그인(확장) 후 사용 가능합니다.</small>
+          </span>
+          <input id="autoUploadSheet" class="toggle" type="checkbox" />
+        </label>
+
+        <div class="accountRow">
+          <span id="accountStatus" class="accountStatus">로그인 필요</span>
+          <div class="accountActions">
+            <button id="googleLogin" class="linkButton" type="button">Google 로그인</button>
+            <button id="googleLogout" class="linkButton" type="button" hidden>로그아웃</button>
+          </div>
         </div>
       </section>
 
