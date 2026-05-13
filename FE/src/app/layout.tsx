@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
+import { AuthProviders } from "./providers";
 import "./globals.css";
 import styles from "./layout.module.css";
 
@@ -29,7 +30,9 @@ export default function RootLayout({
       lang="ko"
       className={`${geistSans.variable} ${geistMono.variable} ${styles.html}`}
     >
-      <body className={styles.body}>{children}</body>
+      <body className={styles.body}>
+        <AuthProviders>{children}</AuthProviders>
+      </body>
     </html>
   );
 }
