@@ -1,10 +1,14 @@
-const DEFAULT_API_BASE_URL = "http://localhost:8080";
+const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
 const POLL_INTERVAL_MS = 3000;
 
 const sourceUrlInput = document.getElementById("sourceUrl");
 const useCurrentTabButton = document.getElementById("useCurrentTab");
 const submitJobButton = document.getElementById("submitJob");
-const openOptionsButton = document.getElementById("openOptions");
+const autoDownloadPdfToggle = document.getElementById("autoDownloadPdf");
+const autoUploadSheetToggle = document.getElementById("autoUploadSheet");
+const accountStatus = document.getElementById("accountStatus");
+const googleLoginButton = document.getElementById("googleLogin");
+const googleLogoutButton = document.getElementById("googleLogout");
 const jobPanel = document.getElementById("jobPanel");
 const jobLabel = document.getElementById("jobLabel");
 const jobMeta = document.getElementById("jobMeta");
@@ -13,11 +17,16 @@ const statusText = document.getElementById("statusText");
 const refreshStatusButton = document.getElementById("refreshStatus");
 const downloadPdfButton = document.getElementById("downloadPdf");
 
-let apiBaseUrl = DEFAULT_API_BASE_URL;
+const apiBaseUrl = DEFAULT_API_BASE_URL;
 let currentJobId = null;
 let currentResultPdfUrl = null;
 let pollingTimer = null;
 let isDownloading = false;
+let autoDownloadPdf = true;
+let autoUploadSheet = false;
+let googleAccessToken = null;
+
+const GOOGLE_TOKEN_STORAGE_KEY = "googleAccessToken";
 
 const statusView = {
   PENDING: { label: "대기 중", progress: 18, text: "작업이 생성되었습니다." },
@@ -26,10 +35,6 @@ const statusView = {
   DONE: { label: "완료", progress: 100, text: "PDF가 준비되었습니다. 다운로드를 시작합니다." },
   FAILED: { label: "실패", progress: 100, text: "작업에 실패했습니다." },
 };
-
-function normalizeBaseUrl(value) {
-  return (value || DEFAULT_API_BASE_URL).trim().replace(/\/+$/, "");
-}
 
 function buildApiUrl(path) {
   return `${apiBaseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
@@ -82,9 +87,114 @@ async function getActiveTabUrl() {
 
 async function loadSettings() {
   const stored = await chrome.storage.sync.get({
-    apiBaseUrl: DEFAULT_API_BASE_URL,
+    autoDownloadPdf: true,
+    autoUploadSheet: false,
   });
-  apiBaseUrl = normalizeBaseUrl(stored.apiBaseUrl);
+  autoDownloadPdf = Boolean(stored.autoDownloadPdf);
+  autoUploadSheet = Boolean(stored.autoUploadSheet);
+
+  autoDownloadPdfToggle.checked = autoDownloadPdf;
+  autoUploadSheetToggle.checked = autoUploadSheet;
+  await loadGoogleToken();
+  renderAccountStatus();
+}
+
+async function loadGoogleToken() {
+  const local = await chrome.storage.local.get({ [GOOGLE_TOKEN_STORAGE_KEY]: null });
+  googleAccessToken =
+    typeof local[GOOGLE_TOKEN_STORAGE_KEY] === "string" && local[GOOGLE_TOKEN_STORAGE_KEY].length > 0
+      ? local[GOOGLE_TOKEN_STORAGE_KEY]
+      : null;
+}
+
+async function saveGoogleToken(token) {
+  googleAccessToken = token;
+  await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
+}
+
+async function clearGoogleToken() {
+  const token = googleAccessToken;
+  googleAccessToken = null;
+  await chrome.storage.local.remove([GOOGLE_TOKEN_STORAGE_KEY]);
+  if (token) {
+    try {
+      await chrome.identity.removeCachedAuthToken({ token });
+    } catch (_) {
+      // ignore
+    }
+    try {
+      await fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(token)}`);
+    } catch (_) {
+      // ignore
+    }
+  }
+}
+
+async function fetchGoogleEmail(token) {
+  const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return typeof data?.email === "string" ? data.email : null;
+}
+
+function renderAccountStatus(email) {
+  if (googleAccessToken) {
+    accountStatus.textContent = email ? `로그인됨: ${email}` : "로그인됨";
+    googleLogoutButton.hidden = false;
+    googleLoginButton.hidden = true;
+  } else {
+    accountStatus.textContent = "로그인 필요";
+    googleLogoutButton.hidden = true;
+    googleLoginButton.hidden = false;
+  }
+}
+
+async function saveSettings(next) {
+  const nextAutoDownloadPdf = Boolean(next.autoDownloadPdf);
+  const nextAutoUploadSheet = Boolean(next.autoUploadSheet);
+
+  // 업로드 토글을 켜려면 먼저 Google 로그인이 필요합니다.
+  if (nextAutoUploadSheet && !googleAccessToken) {
+    try {
+      await ensureGoogleLogin(true);
+    } catch (e) {
+      autoUploadSheet = false;
+      autoUploadSheetToggle.checked = false;
+      await chrome.storage.sync.set({ autoUploadSheet: false });
+      renderJob("FAILED", {
+        message:
+          e instanceof Error
+            ? e.message
+            : "Google 로그인에 실패했습니다. 다시 시도해 주세요.",
+      });
+      return;
+    }
+  }
+
+  autoDownloadPdf = nextAutoDownloadPdf;
+  autoUploadSheet = nextAutoUploadSheet;
+  await chrome.storage.sync.set({
+    autoDownloadPdf,
+    autoUploadSheet,
+  });
+  autoDownloadPdfToggle.checked = autoDownloadPdf;
+  autoUploadSheetToggle.checked = autoUploadSheet;
+}
+
+async function ensureGoogleLogin(interactive) {
+  if (!chrome.identity?.getAuthToken) {
+    throw new Error("chrome.identity를 사용할 수 없습니다. manifest에 identity 권한과 oauth2 설정이 필요합니다.");
+  }
+  const token = await chrome.identity.getAuthToken({ interactive: Boolean(interactive) });
+  if (typeof token !== "string" || token.length === 0) {
+    throw new Error("Google 토큰을 가져오지 못했습니다.");
+  }
+  await saveGoogleToken(token);
+  const email = await fetchGoogleEmail(token);
+  renderAccountStatus(email);
+  return token;
 }
 
 async function createJob(sourceUrl) {
@@ -134,13 +244,20 @@ async function handleStatusPayload(payload) {
     stopPolling();
     currentResultPdfUrl = resolveResultPdfUrl(payload);
     renderJob(status);
-    await downloadResultPdf();
+    await chrome.storage.local.remove(["activeJobId", "activeJobUrl"]);
+    if (autoUploadSheet) {
+      renderJob(status, { message: "자동 업로드는 로그인 후 사용 가능하며, 서버 API 연동이 필요합니다." });
+    }
+    if (autoDownloadPdf) {
+      await downloadResultPdf();
+    }
     return;
   }
 
   if (status === "FAILED") {
     stopPolling();
     renderJob(status, { message });
+    await chrome.storage.local.remove(["activeJobId", "activeJobUrl"]);
     return;
   }
 
@@ -158,6 +275,7 @@ async function pollOnce() {
     renderJob("FAILED", {
       message: error instanceof Error ? error.message : String(error),
     });
+    await chrome.storage.local.remove(["activeJobId", "activeJobUrl"]);
   }
 }
 
@@ -187,6 +305,10 @@ async function submitJob() {
     if (currentJobId == null) {
       throw new Error("작업 생성 응답에 jobId가 없습니다.");
     }
+    await chrome.storage.local.set({
+      activeJobId: currentJobId,
+      activeJobUrl: sourceUrl,
+    });
     renderJob("PENDING");
     startPolling();
   } catch (error) {
@@ -200,10 +322,23 @@ async function submitJob() {
 }
 
 async function init() {
+  void chrome.action.setBadgeText({ text: "" });
+  void chrome.action.setTitle({ title: "Bandi" });
   await loadSettings();
   sourceUrlInput.value = await getActiveTabUrl();
   renderJob("PENDING", { message: "현재 URL을 전송할 준비가 되었습니다." });
   jobPanel.hidden = true;
+
+  const local = await chrome.storage.local.get({ activeJobId: null, activeJobUrl: null });
+  if (local.activeJobId) {
+    currentJobId = local.activeJobId;
+    if (typeof local.activeJobUrl === "string" && local.activeJobUrl.length > 0) {
+      sourceUrlInput.value = local.activeJobUrl;
+    }
+    jobPanel.hidden = false;
+    renderJob("PENDING", { message: "작업 진행 중입니다." });
+    startPolling();
+  }
 }
 
 useCurrentTabButton.addEventListener("click", async () => {
@@ -222,8 +357,27 @@ downloadPdfButton.addEventListener("click", () => {
   void downloadResultPdf();
 });
 
-openOptionsButton.addEventListener("click", () => {
-  chrome.runtime.openOptionsPage();
+autoDownloadPdfToggle.addEventListener("change", () => {
+  void saveSettings({ autoDownloadPdf: autoDownloadPdfToggle.checked, autoUploadSheet });
+});
+
+autoUploadSheetToggle.addEventListener("change", () => {
+  const next = autoUploadSheetToggle.checked;
+  void saveSettings({ autoDownloadPdf, autoUploadSheet: next });
+});
+
+googleLoginButton.addEventListener("click", () => {
+  void ensureGoogleLogin(true);
+});
+
+googleLogoutButton.addEventListener("click", async () => {
+  await clearGoogleToken();
+  renderAccountStatus();
+  if (autoUploadSheet) {
+    autoUploadSheet = false;
+    autoUploadSheetToggle.checked = false;
+    await chrome.storage.sync.set({ autoUploadSheet: false });
+  }
 });
 
 window.addEventListener("beforeunload", stopPolling);
