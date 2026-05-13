@@ -360,7 +360,7 @@ def _inject_tab_fret_technicals(
                     _set_note_string_fret(group[0], s_fr[0], s_fr[1])
                 else:
                     assigned = _assign_strings_frets(mids)
-                    for ne, (s_num, fr) in zip(group, assigned, strict=True):
+                    for ne, (s_num, fr) in zip(group, assigned):
                         _set_note_string_fret(ne, s_num, fr)
                     if use_smooth_fingering and mids:
                         imax = max(range(len(mids)), key=lambda i: mids[i])
@@ -487,7 +487,7 @@ def _guitar_xml_from_drum_template(
             qe = max(ends_for) if ends_for else pairs[0][0]
             pitches_list = [best_pitch]
         else:
-            ends, pitches = zip(*pairs, strict=True)
+            ends, pitches = zip(*pairs)
             qe = max(ends)
             pitches_list = sorted({int(p) for p in pitches})
         # pitch는 유지한다. 단, 기타에서 낼 수 없는 극단값만 최소한으로 옥타브 보정한다.

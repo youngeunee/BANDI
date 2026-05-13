@@ -2,6 +2,7 @@ import argparse
 import os
 from collections import defaultdict
 from statistics import median
+from typing import Optional
 
 import mido
 
@@ -173,17 +174,11 @@ def summarize(notes):
     return max_poly, prange
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--input", default="test_arranged.mid")
-    ap.add_argument("--output", default=None)
-    ap.add_argument("--track-index", type=int, default=None)
-    args = ap.parse_args()
-
-    mid = mido.MidiFile(args.input)
-    target_track_index = args.track_index if args.track_index is not None else detect_target_track_index(mid)
+def postprocess_piano_midi(input_midi: str, output_midi: Optional[str] = None, track_index: Optional[int] = None):
+    mid = mido.MidiFile(input_midi)
+    target_track_index = track_index if track_index is not None else detect_target_track_index(mid)
     if target_track_index is None or not (0 <= target_track_index < len(mid.tracks)):
-        raise ValueError("Target piano track not found. Use --track-index to specify a track.")
+        raise ValueError("Target piano track not found. Use track_index to specify a track.")
     target_track = mid.tracks[target_track_index]
     target_channel = detect_track_channel(target_track)
 
@@ -191,25 +186,50 @@ def main():
     if not notes:
         raise ValueError("No playable notes found in input MIDI")
 
-    output_path = args.output or args.input
-
+    output_path = output_midi or input_midi
     orig_poly, orig_range = summarize(notes)
     new_notes, threshold, q = process_for_playability(mid, notes)
     new_poly, new_range = summarize(new_notes)
-    if os.path.abspath(output_path) == os.path.abspath(args.input):
+
+    if os.path.abspath(output_path) == os.path.abspath(input_midi):
         tmp_output = output_path + ".tmp.mid"
         write_midi(mid, new_notes, tmp_output, target_track_index, target_channel)
         os.replace(tmp_output, output_path)
     else:
         write_midi(mid, new_notes, output_path, target_track_index, target_channel)
 
-    print(f"input={args.input}")
-    print(f"output={output_path}")
-    print(f"notes: {len(notes)} -> {len(new_notes)}")
-    print(f"polyphony(max onset): {orig_poly} -> {new_poly}")
-    print(f"pitch range: {orig_range} -> {new_range}")
-    print(f"split threshold={threshold}, quantize_ticks={q}")
-    print(f"replaced_track_index={target_track_index}, channel={target_channel}")
+    return {
+        "input": input_midi,
+        "output": output_path,
+        "notes_before": len(notes),
+        "notes_after": len(new_notes),
+        "polyphony_before": orig_poly,
+        "polyphony_after": new_poly,
+        "pitch_range_before": orig_range,
+        "pitch_range_after": new_range,
+        "split_threshold": threshold,
+        "quantize_ticks": q,
+        "track_index": target_track_index,
+        "channel": target_channel,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--input", default="test_arranged.mid")
+    ap.add_argument("--output", default=None)
+    ap.add_argument("--track-index", type=int, default=None)
+    args = ap.parse_args()
+
+    result = postprocess_piano_midi(args.input, args.output, args.track_index)
+
+    print(f"input={result['input']}")
+    print(f"output={result['output']}")
+    print(f"notes: {result['notes_before']} -> {result['notes_after']}")
+    print(f"polyphony(max onset): {result['polyphony_before']} -> {result['polyphony_after']}")
+    print(f"pitch range: {result['pitch_range_before']} -> {result['pitch_range_after']}")
+    print(f"split threshold={result['split_threshold']}, quantize_ticks={result['quantize_ticks']}")
+    print(f"replaced_track_index={result['track_index']}, channel={result['channel']}")
 
 
 if __name__ == "__main__":

@@ -4,17 +4,20 @@ import argparse
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-CODE_ROOT = str((PROJECT_ROOT / ".." / "arrangement" / "music2music_code").resolve())
-REMI_Z_ROOT = str((PROJECT_ROOT / ".." / "arrangement" / "music2music_code" / "REMI-z").resolve())
+THIS_DIR = Path(__file__).resolve().parent
+CODE_ROOT = str((THIS_DIR / "music2music_code").resolve())
+M2M_ROOT = str((THIS_DIR / "music2music_code" / "m2m").resolve())
+REMI_Z_ROOT = str((THIS_DIR / "REMI-z").resolve())
 if REMI_Z_ROOT not in sys.path:
     sys.path.insert(0, REMI_Z_ROOT)
+if M2M_ROOT not in sys.path:
+    sys.path.insert(0, M2M_ROOT)
 if CODE_ROOT not in sys.path:
     sys.path.insert(0, CODE_ROOT)
 sys.path.append(".")
 sys.path.append("..")
 
-from api.arranger import BandArranger, DrumArranger
+from api.arranger import BandArranger, DrumArranger, PianoArranger
 from remi_z import MultiTrack
 
 
@@ -103,6 +106,32 @@ def _keep_basic_drum_kit(mt: MultiTrack) -> MultiTrack:
     return mt
 
 
+def generate_piano_only(
+    input_midi: Path,
+    output_midi: Path,
+    *,
+    piano_model: str = "LongshenOu/m2m_pianist_dur",
+    device: str = "cuda",
+) -> Path:
+    """Generate only a new piano arrangement track.
+
+    The source MIDI is used as conditioning input only. No original tracks are
+    merged into the output, so existing vocal/guitar/drum/bass parts remain
+    owned by their own pipeline stages.
+    """
+    input_midi = Path(input_midi)
+    output_midi = Path(output_midi)
+    output_midi.parent.mkdir(parents=True, exist_ok=True)
+
+    piano_model_obj = PianoArranger(piano_model, hf_ckpt=True, device=device)
+    piano_mt = piano_model_obj.arrange(str(input_midi), use_preset="piano")
+
+    ref_mt = MultiTrack.from_midi(str(input_midi))
+    piano_mt = _apply_reference_timing(piano_mt, ref_mt)
+    piano_mt.to_midi(str(output_midi))
+    return output_midi
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Arrange a song with band+drum models.")
     parser.add_argument("input_midi_path", help="Input MIDI path")
@@ -123,6 +152,18 @@ def main() -> int:
     parser.add_argument("--pt-ckpt", type=str, default="LongshenOu/m2m_pt")
     parser.add_argument("--lit-model-class", type=str, default="LitM2mLM")
     parser.add_argument("--device", type=str, default="cuda", choices=["cuda", "cpu"])
+    parser.add_argument(
+        "--piano-only",
+        action="store_true",
+        help="Generate only a piano MIDI. Do not alter or merge source parts.",
+    )
+    parser.add_argument(
+        "--piano-model",
+        type=str,
+        default="LongshenOu/m2m_pianist_dur",
+        help="HuggingFace piano arranger checkpoint used with --piano-only.",
+    )
+    parser.add_argument("--piano-out", type=str, default=None, help="Output MIDI path for --piano-only")
     parser.add_argument("--no-input-melody", action="store_true", help="Do not merge input melody into final MIDI")
     parser.add_argument("--melody-prog", type=int, default=0, help="Program id used when merging input melody (default: 0 = piano)")
     parser.add_argument("--band-out", type=str, default=None, help="Output MIDI filename/path for band arrangement")
@@ -135,6 +176,24 @@ def main() -> int:
     if not input_midi.exists():
         print(f"[ERROR] Input MIDI file not found: {input_midi}")
         return 1
+
+    device = args.device
+    out_base = input_midi.with_suffix("")
+
+    if args.piano_only:
+        piano_out = (
+            _resolve_path(args.piano_out, Path.cwd())
+            if args.piano_out
+            else out_base.with_name(out_base.name + "_piano.mid")
+        )
+        generate_piano_only(
+            input_midi=input_midi,
+            output_midi=piano_out,
+            piano_model=args.piano_model,
+            device=device,
+        )
+        print(f"[OK] piano: {piano_out}")
+        return 0
 
     try:
         instrument_and_voice = [int(x.strip()) for x in args.instruments.split(",") if x.strip()]
@@ -159,7 +218,6 @@ def main() -> int:
         out_dir = _resolve_path(args.band_out_dir, script_dir)
         band_ckpt_fp = _get_latest_checkpoint(out_dir)
 
-    device = args.device
     band_model = BandArranger(
         str(band_ckpt_fp),
         hf_ckpt=False,
@@ -191,7 +249,6 @@ def main() -> int:
         final_mt = final_mt.merge_with(input_mt, args.melody_prog)
         final_mt = _apply_reference_timing(final_mt, input_mt)
 
-    out_base = input_midi.with_suffix("")
     band_out = _resolve_path(args.band_out, Path.cwd()) if args.band_out else out_base.with_name(out_base.name + "_band.mid")
     drum_out = _resolve_path(args.drum_out, Path.cwd()) if args.drum_out else out_base.with_name(out_base.name + "_drum.mid")
     final_out = _resolve_path(args.final_out, Path.cwd()) if args.final_out else out_base.with_name(out_base.name + "_arranged.mid")

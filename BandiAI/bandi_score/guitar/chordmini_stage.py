@@ -113,6 +113,9 @@ def write_chords_to_midi(chords: List[Dict[str, Any]], output_mid: Path, bpm: fl
         missing = getattr(exc, "name", "dependency")
         raise RuntimeError(f"Missing dependency: {missing}. Install with: pip install pretty_midi") from exc
 
+    if bpm <= 0:
+        raise ValueError("bpm must be a positive number")
+
     _ensure_dir(output_mid.parent)
 
     pm = pretty_midi.PrettyMIDI(initial_tempo=bpm)
@@ -155,6 +158,9 @@ def process_guitar_chordmini(
     use_spleeter: bool = False,
     bpm: float = 120.0,
 ) -> tuple[Dict[str, Any], Path]:
+    if bpm <= 0:
+        raise ValueError("bpm must be a positive number")
+
     input_audio = input_audio.resolve()
     _ensure_dir(work_dir)
     song_name = input_audio.stem if input_audio.suffix else input_audio.name
@@ -181,7 +187,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--chord-dict", type=str, default=None)
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--use-spleeter", action="store_true")
-    parser.add_argument("--bpm", type=float, default=120.0)
+    parser.add_argument("--bpm", type=float, default=120.0, help="Tempo BPM used for the output MIDI")
     return parser.parse_args(argv)
 
 

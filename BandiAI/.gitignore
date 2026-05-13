@@ -26,3 +26,6 @@ venv/
 BandiAI/.venv/
 __pycache__/
 *.pyc
+/bandi_poc_output/
+/bandi_poc_output/*
+.musicxml

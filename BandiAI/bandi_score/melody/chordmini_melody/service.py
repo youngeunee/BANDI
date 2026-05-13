@@ -195,7 +195,10 @@ class SheetSageRuntime:
         self,
         audio_path,
         source_name=None,
+        tempo_bpm: Optional[float] = None,
     ):
+        if tempo_bpm is not None and tempo_bpm <= 0:
+            raise ValueError("tempo_bpm must be a positive number")
         self.ensure_initialized()
 
         def status_change_callback(status: Any) -> None:
@@ -210,6 +213,7 @@ class SheetSageRuntime:
                         audio_path,
                         use_jukebox=self._use_jukebox,
                         measures_per_chunk=measures_per_chunk,
+                        beats_per_minute_hint=round(float(tempo_bpm)) if tempo_bpm is not None else None,
                         detect_melody=self._detect_melody,
                         detect_harmony=self._detect_harmony,
                         status_change_callback=status_change_callback,
@@ -272,7 +276,8 @@ class SheetSageRuntime:
 
         meter_changes, tempo_changes, *_rest = lead_sheet
         beats_per_measure = int(meter_changes[0][1][0]) if len(meter_changes) > 0 else 4
-        tempo_bpm = int(tempo_changes[0][1][0]) if len(tempo_changes) > 0 else 120
+        detected_tempo_bpm = int(tempo_changes[0][1][0]) if len(tempo_changes) > 0 else 120
+        output_tempo_bpm = float(tempo_bpm) if tempo_bpm is not None else float(detected_tempo_bpm)
 
         return {
             "source": "sheetsage",
@@ -281,6 +286,7 @@ class SheetSageRuntime:
             "noteEventCount": len(note_events),
             "beatTimes": [float(time) for time in segment_beats_times],
             "beatsPerMeasure": beats_per_measure,
-            "tempoBpm": tempo_bpm,
+            "tempoBpm": output_tempo_bpm,
+            "detectedTempoBpm": detected_tempo_bpm,
             "usedJukebox": self._use_jukebox,
         }

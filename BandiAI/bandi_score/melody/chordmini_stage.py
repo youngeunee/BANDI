@@ -69,16 +69,27 @@ def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bp
     return output_mid
 
 
-def process_melody(input_audio: Path, work_dir: Path, with_lyrics: bool = True) -> Path:
+def process_melody(
+    input_audio: Path,
+    work_dir: Path,
+    with_lyrics: bool = True,
+    bpm: float | None = None,
+) -> Path:
+    if bpm is not None and bpm <= 0:
+        raise ValueError("bpm must be a positive number")
     input_audio = input_audio.resolve()
     song_name = input_audio.stem if input_audio.suffix else input_audio.name
     out_mid = work_dir / song_name / "midi" / "melody.mid"
 
     runtime = SheetSageRuntime()
     try:
-        result = runtime.transcribe_file(str(input_audio), source_name=input_audio.name)
+        result = runtime.transcribe_file(
+            str(input_audio),
+            source_name=input_audio.name,
+            tempo_bpm=float(bpm) if bpm is not None else None,
+        )
         note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
-        tempo_bpm = float(result.get("tempoBpm", 120))
+        tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
         if with_lyrics:
@@ -100,6 +111,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("input_audio", type=Path, help="Input song audio path")
     parser.add_argument("--work-dir", type=Path, default=Path("./result"))
     parser.add_argument("--no-lyrics", action="store_true", help="Do not attach lyrics to MIDI")
+    parser.add_argument("--bpm", type=float, default=None, help="Tempo BPM to use instead of SheetSage's detected tempo")
     return parser.parse_args(argv)
 
 
@@ -114,6 +126,7 @@ def main(argv: list[str] | None = None) -> int:
             input_audio=args.input_audio,
             work_dir=args.work_dir,
             with_lyrics=not args.no_lyrics,
+            bpm=args.bpm,
         )
     except Exception as exc:
         import traceback
