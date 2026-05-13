@@ -1,0 +1,250 @@
+/**
+ * 유튜브 영상(플레이어) 위 우클릭 시 뜨는 페이지 내 메뉴에
+ * "Bandi로 악보만들기"를 붙입니다.
+ *
+ * 주의: 문서 전체에 상시 MutationObserver를 두면 유튜브처럼 DOM이 자주 바뀌는
+ * 페이지에서 탭이 멈출 수 있어, 우클릭 직후 짧은 시간만 관찰합니다.
+ */
+(() => {
+  const MENU_RETRY_MS = [0, 50, 120, 250, 450, 700];
+  const OBSERVER_MS = 2200;
+  let observer = null;
+  let observerOffTimer = null;
+  let injectScheduled = false;
+
+  function walkElements(root, callback) {
+    if (!root) return;
+    try {
+      callback(root);
+    } catch (_) {
+      /* ignore */
+    }
+    try {
+      const sr = root.shadowRoot;
+      if (sr) walkElements(sr, callback);
+    } catch (_) {
+      /* closed shadow */
+    }
+    const kids = root.children || [];
+    for (let i = 0; i < kids.length; i++) walkElements(kids[i], callback);
+  }
+
+  function queryDeep(selector, root = document.documentElement) {
+    const out = [];
+    walkElements(root, (el) => {
+      if (el.nodeType === Node.ELEMENT_NODE && el.matches?.(selector)) out.push(el);
+    });
+    return out;
+  }
+
+  function isVisible(el) {
+    const r = el.getBoundingClientRect?.();
+    if (!r || r.width < 2 || r.height < 2) return false;
+    const st = window.getComputedStyle?.(el);
+    if (st && (st.visibility === "hidden" || st.display === "none")) return false;
+    return true;
+  }
+
+  function looksLikePlayerContextMenuText(t) {
+    const s = (t || "").slice(0, 1200);
+    return (
+      s.includes("URL") ||
+      s.includes("url") ||
+      s.includes("연속") ||
+      s.includes("루프") ||
+      s.includes("소형") ||
+      s.includes("플레이어") ||
+      s.includes("동영상") ||
+      s.includes("소스 코드") ||
+      s.includes("Loop") ||
+      s.includes("Miniplayer") ||
+      s.includes("Copy video") ||
+      s.includes("재생 문제") ||
+      s.includes("통계")
+    );
+  }
+
+  function findPaperListboxMenu() {
+    const candidates = [
+      ...queryDeep("tp-yt-paper-listbox#items"),
+      ...queryDeep("tp-yt-paper-listbox.items"),
+      ...queryDeep('tp-yt-paper-listbox[id="items"]'),
+    ];
+
+    for (const el of candidates) {
+      if (!isVisible(el)) continue;
+      const hasNative =
+        el.querySelector("tp-yt-paper-item") || el.querySelector("ytd-menu-service-item-renderer");
+      if (hasNative && looksLikePlayerContextMenuText(el.innerText)) return { kind: "paper", el };
+    }
+    return null;
+  }
+
+  function findYtpContextMenu() {
+    const selectors = [
+      ".ytp-contextmenu",
+      ".ytp-popup.ytp-contextmenu",
+      "div.ytp-contextmenu",
+      ".ytp-panel-menu",
+    ];
+    const seen = new Set();
+    for (const sel of selectors) {
+      for (const el of queryDeep(sel)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        if (!isVisible(el)) continue;
+        const item = el.querySelector(".ytp-menuitem, .ytp-menuitem-label");
+        if (item && looksLikePlayerContextMenuText(el.innerText)) return { kind: "ytp", el };
+      }
+    }
+    return null;
+  }
+
+  function findPlayerMenuContainer() {
+    return findYtpContextMenu() || findPaperListboxMenu();
+  }
+
+  function getWatchUrl() {
+    try {
+      const top = window.top;
+      if (top && top !== window && top.location?.href) {
+        const h = top.location.href;
+        if (h && (h.includes("youtube.com") || h.includes("youtu.be"))) return h.split("#")[0];
+      }
+    } catch (_) {
+      /* cross-origin top */
+    }
+    const c = document.querySelector('link[rel="canonical"]')?.href?.trim();
+    if (c) return c;
+    return location.href.split("#")[0];
+  }
+
+  function injectPaperListbox(listbox) {
+    listbox.querySelectorAll("[data-bandi-menu-item]").forEach((n) => n.remove());
+
+    const template =
+      listbox.querySelector("ytd-menu-service-item-renderer") ||
+      listbox.querySelector("tp-yt-paper-item");
+    if (!template) return false;
+
+    const row = template.cloneNode(true);
+    row.setAttribute("data-bandi-menu-item", "1");
+    const formatted = row.querySelector(".yt-formatted-string");
+    if (formatted) formatted.textContent = "Bandi로 악보만들기";
+    else {
+      const byId = row.querySelector("#label, #text") || row.querySelector(".item-title");
+      if (byId) byId.textContent = "Bandi로 악보만들기";
+    }
+
+    row.addEventListener(
+      "click",
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, () => {
+          void chrome.runtime.lastError;
+        });
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      },
+      true,
+    );
+
+    listbox.appendChild(row);
+    return true;
+  }
+
+  function injectYtpMenu(menuRoot) {
+    menuRoot.querySelectorAll("[data-bandi-menu-item]").forEach((n) => n.remove());
+
+    const template = menuRoot.querySelector(".ytp-menuitem");
+    if (!template) return false;
+
+    const row = template.cloneNode(true);
+    row.setAttribute("data-bandi-menu-item", "1");
+    row.removeAttribute("href");
+
+    const label =
+      row.querySelector(".ytp-menuitem-label") ||
+      row.querySelector(".ytp-menuitem-label-contents") ||
+      row;
+    if (label && label !== row) {
+      label.textContent = "Bandi로 악보만들기";
+    } else {
+      row.textContent = "Bandi로 악보만들기";
+    }
+
+    row.addEventListener(
+      "click",
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, () => {
+          void chrome.runtime.lastError;
+        });
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      },
+      true,
+    );
+
+    menuRoot.appendChild(row);
+    return true;
+  }
+
+  function tryInjectMenu() {
+    const found = findPlayerMenuContainer();
+    if (!found) return;
+    if (found.kind === "ytp") injectYtpMenu(found.el);
+    else injectPaperListbox(found.el);
+  }
+
+  function scheduleTryInjectCoalesced() {
+    if (injectScheduled) return;
+    injectScheduled = true;
+    requestAnimationFrame(() => {
+      injectScheduled = false;
+      tryInjectMenu();
+    });
+  }
+
+  function stopObserver() {
+    if (observerOffTimer != null) {
+      clearTimeout(observerOffTimer);
+      observerOffTimer = null;
+    }
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+  }
+
+  /** 우클릭 직후 잠시만 DOM 변화를 감시 (상시 감시 금지) */
+  function startBriefObserver() {
+    stopObserver();
+    observer = new MutationObserver(() => {
+      scheduleTryInjectCoalesced();
+    });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observerOffTimer = window.setTimeout(() => {
+      stopObserver();
+    }, OBSERVER_MS);
+  }
+
+  function isVideoContextMenuTarget(target) {
+    const el = target && target.nodeType === Node.ELEMENT_NODE ? target : null;
+    if (!el) return false;
+    if (el.closest("#movie_player") || el.closest(".html5-video-player")) return true;
+    if (el.tagName === "VIDEO") return true;
+    if (el.closest(".ytp-chrome-bottom") || el.closest(".ytp-chrome-top")) return true;
+    return false;
+  }
+
+  window.addEventListener(
+    "contextmenu",
+    (ev) => {
+      if (!isVideoContextMenuTarget(ev.target)) return;
+      startBriefObserver();
+      MENU_RETRY_MS.forEach((ms) => setTimeout(scheduleTryInjectCoalesced, ms));
+    },
+    true,
+  );
+})();
