@@ -1,0 +1,341 @@
+"use client";
+
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import styles from "./PdfSpreadViewer.module.css";
+
+type LoadState = "idle" | "loading" | "ready" | "error";
+
+type Props = {
+  pdfUrl: string;
+  /** false이면 하단 툴바만 숨김(헤더는 부모에서 처리) */
+  uiVisible?: boolean;
+};
+
+function maxSpreadIndex(numPages: number): number {
+  if (numPages <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.ceil(numPages / 2) - 1);
+}
+
+/** 레티나 등에서 1배율만 쓰면 오선이 흐릿해져서, 물리 픽셀 배율을 올립니다. */
+function pixelRatio(): number {
+  if (typeof window === "undefined") {
+    return 1;
+  }
+  return Math.min(window.devicePixelRatio || 1, 2.5);
+}
+
+async function renderPdfPageToCanvas(
+  page: PDFPageProxy,
+  canvas: HTMLCanvasElement,
+  scale: number,
+  gen: number,
+  isPaintStale: () => boolean,
+): Promise<{ cssW: number; cssH: number }> {
+  const pr = pixelRatio();
+  const viewport = page.getViewport({ scale });
+  const cssW = Math.floor(viewport.width);
+  const cssH = Math.floor(viewport.height);
+  const pxW = Math.max(1, Math.floor(cssW * pr));
+  const pxH = Math.max(1, Math.floor(cssH * pr));
+
+  canvas.width = pxW;
+  canvas.height = pxH;
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) {
+    return { cssW, cssH };
+  }
+
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#fffef8";
+  ctx.fillRect(0, 0, pxW, pxH);
+
+  const transform = pr !== 1 ? [pr, 0, 0, pr, 0, 0] : undefined;
+  await page.render({ canvasContext: ctx, viewport, transform }).promise;
+
+  if (isPaintStale()) {
+    return { cssW, cssH };
+  }
+
+  return { cssW, cssH };
+}
+
+export function PdfSpreadViewer({ pdfUrl, uiVisible = true }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const leftCanvasRef = useRef<HTMLCanvasElement>(null);
+  const rightCanvasRef = useRef<HTMLCanvasElement>(null);
+  const pdfRef = useRef<PDFDocumentProxy | null>(null);
+  const loadGen = useRef(0);
+  const paintGen = useRef(0);
+
+  const [loadState, setLoadState] = useState<LoadState>("idle");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [numPages, setNumPages] = useState(0);
+  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [viewportTick, setViewportTick] = useState(0);
+
+  const paintSpread = useCallback(
+    async (pdf: PDFDocumentProxy, spreadIdx: number, gen: number) => {
+      const leftCv = leftCanvasRef.current;
+      const rightCv = rightCanvasRef.current;
+      const wrap = containerRef.current;
+      if (!leftCv || !rightCv || !wrap) {
+        return;
+      }
+
+      const rect = wrap.getBoundingClientRect();
+      const gap = 14;
+      const padY = 16;
+      const width = Math.max(200, rect.width - 8);
+      const height = Math.max(200, rect.height - padY * 2);
+      const slotW = (width - gap) / 2;
+
+      const leftNum = spreadIdx * 2 + 1;
+      const rightNum = spreadIdx * 2 + 2;
+
+      if (leftNum > pdf.numPages) {
+        return;
+      }
+
+      const pageLeft = await pdf.getPage(leftNum);
+      if (gen !== paintGen.current) {
+        return;
+      }
+
+      const vp1 = pageLeft.getViewport({ scale: 1 });
+      let scale = Math.min(slotW / vp1.width, height / vp1.height);
+
+      if (rightNum <= pdf.numPages) {
+        const pageRight = await pdf.getPage(rightNum);
+        if (gen !== paintGen.current) {
+          return;
+        }
+        const vp2 = pageRight.getViewport({ scale: 1 });
+        const s2 = Math.min(slotW / vp2.width, height / vp2.height);
+        scale = Math.min(scale, s2);
+      }
+
+      const isStale = () => gen !== paintGen.current;
+
+      await renderPdfPageToCanvas(pageLeft, leftCv, scale, gen, isStale);
+      if (isStale()) {
+        return;
+      }
+
+      if (rightNum <= pdf.numPages) {
+        const pageRight = await pdf.getPage(rightNum);
+        if (isStale()) {
+          return;
+        }
+        await renderPdfPageToCanvas(pageRight, rightCv, scale, gen, isStale);
+      } else {
+        const pr = pixelRatio();
+        const vp = pageLeft.getViewport({ scale });
+        const cssW = Math.floor(vp.width);
+        const cssH = Math.floor(vp.height);
+        rightCv.width = Math.max(1, Math.floor(cssW * pr));
+        rightCv.height = Math.max(1, Math.floor(cssH * pr));
+        rightCv.style.width = `${cssW}px`;
+        rightCv.style.height = `${cssH}px`;
+        const ctxR = rightCv.getContext("2d", { alpha: false });
+        if (!ctxR) {
+          return;
+        }
+        ctxR.fillStyle = "#f0ebe3";
+        ctxR.fillRect(0, 0, rightCv.width, rightCv.height);
+        ctxR.strokeStyle = "rgba(0, 0, 0, 0.1)";
+        ctxR.lineWidth = Math.max(1, pr);
+        ctxR.setLineDash([4 * pr, 4 * pr]);
+        ctxR.strokeRect(
+          pr * 0.75,
+          pr * 0.75,
+          rightCv.width - pr * 1.5,
+          rightCv.height - pr * 1.5,
+        );
+        ctxR.setLineDash([]);
+      }
+    },
+    [],
+  );
+
+  const schedulePaint = useCallback(() => {
+    const pdf = pdfRef.current;
+    if (!pdf || loadState !== "ready") {
+      return;
+    }
+    const gen = ++paintGen.current;
+    void paintSpread(pdf, spreadIndex, gen);
+  }, [loadState, paintSpread, spreadIndex]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const gen = ++loadGen.current;
+
+    async function run() {
+      setLoadState("loading");
+      setErrorMessage(null);
+      setNumPages(0);
+      setSpreadIndex(0);
+
+      try {
+        const pdfjs = await loadPdfjs();
+        if (cancelled || gen !== loadGen.current) {
+          return;
+        }
+
+        const task = pdfjs.getDocument({ url: pdfUrl, withCredentials: false });
+        const pdf = await task.promise;
+        if (cancelled || gen !== loadGen.current) {
+          void pdf.destroy();
+          return;
+        }
+
+        if (pdf.numPages < 1) {
+          void pdf.destroy();
+          setErrorMessage("PDF에 페이지가 없습니다.");
+          setLoadState("error");
+          return;
+        }
+
+        pdfRef.current = pdf;
+        setNumPages(pdf.numPages);
+        setLoadState("ready");
+      } catch (e) {
+        if (cancelled || gen !== loadGen.current) {
+          return;
+        }
+        const msg = e instanceof Error ? e.message : "PDF를 불러오지 못했습니다.";
+        setErrorMessage(msg);
+        setLoadState("error");
+      }
+    }
+
+    void run();
+
+    return () => {
+      cancelled = true;
+      loadGen.current += 1;
+      paintGen.current += 1;
+      const p = pdfRef.current;
+      pdfRef.current = null;
+      if (p) {
+        void p.destroy();
+      }
+    };
+  }, [pdfUrl]);
+
+  useEffect(() => {
+    if (loadState !== "ready" || !pdfRef.current) {
+      return;
+    }
+    schedulePaint();
+  }, [loadState, spreadIndex, viewportTick, schedulePaint, uiVisible]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewportTick((t) => t + 1);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const ro = new ResizeObserver(() => {
+      setViewportTick((t) => t + 1);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setSpreadIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setSpreadIndex((i) => Math.min(maxSpreadIndex(numPages), i + 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [numPages]);
+
+  const canPrev = spreadIndex > 0;
+  const canNext = spreadIndex < maxSpreadIndex(numPages);
+  const leftPage = spreadIndex * 2 + 1;
+  const rightPage = spreadIndex * 2 + 2;
+  const spreadLabel =
+    rightPage <= numPages ? `${leftPage}–${rightPage}` : `${leftPage}`;
+
+  return (
+    <div className={styles.root}>
+      <div ref={containerRef} className={styles.spreadStage}>
+        {loadState === "loading" ? (
+          <p className={styles.hint}>악보를 불러오는 중…</p>
+        ) : null}
+        {loadState === "error" ? (
+          <p className={styles.error} role="alert">
+            {errorMessage ?? "오류가 발생했습니다."}
+          </p>
+        ) : null}
+        {loadState === "ready" ? (
+          <div className={styles.spread}>
+            <div className={styles.pageSlot}>
+              <canvas ref={leftCanvasRef} className={styles.canvas} />
+            </div>
+            <div className={styles.gutter} aria-hidden />
+            <div className={styles.pageSlot}>
+              <canvas ref={rightCanvasRef} className={styles.canvas} />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      <footer className={`${styles.toolbar} ${!uiVisible ? styles.toolbarHidden : ""}`}>
+        <button
+          type="button"
+          className={styles.navBtn}
+          disabled={!canPrev || loadState !== "ready"}
+          onClick={() => setSpreadIndex((i) => Math.max(0, i - 1))}
+          aria-label="이전 펼침"
+        >
+          <ChevronLeft size={26} strokeWidth={2} />
+        </button>
+        <p className={styles.pageInfo}>
+          <span className={styles.spreadNums}>{spreadLabel}</span>
+          <span className={styles.sep}> / </span>
+          <span>전체 {numPages}페이지</span>
+        </p>
+        <button
+          type="button"
+          className={styles.navBtn}
+          disabled={!canNext || loadState !== "ready"}
+          onClick={() => setSpreadIndex((i) => Math.min(maxSpreadIndex(numPages), i + 1))}
+          aria-label="다음 펼침"
+        >
+          <ChevronRight size={26} strokeWidth={2} />
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+async function loadPdfjs() {
+  const pdfjs = await import("pdfjs-dist");
+  if (typeof window !== "undefined") {
+    pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+  }
+  return pdfjs;
+}

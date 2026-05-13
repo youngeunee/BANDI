@@ -7,6 +7,45 @@
   gap: 1.35rem;
 }
 
+.urlBanner {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.urlBannerTitle {
+  margin: 0 0 0.35rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.urlBannerLink {
+  display: block;
+  margin: 0 0 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 500;
+  word-break: break-all;
+  color: #93c5fd;
+}
+
+.urlBannerLink:hover {
+  text-decoration: underline;
+}
+
+.urlBannerNote {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: rgba(255, 255, 255, 0.55);
+}
+
 .fileName {
   max-width: 28rem;
   overflow: hidden;
