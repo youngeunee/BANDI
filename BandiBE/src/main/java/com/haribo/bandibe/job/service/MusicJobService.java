@@ -46,11 +46,17 @@ public class MusicJobService {
 
     @Transactional
     public void verifyResultPdfAvailable(Long jobId) {
+        getResultPdfAvailableJob(jobId);
+    }
+
+    @Transactional
+    public MusicJob getResultPdfAvailableJob(Long jobId) {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, true);
         if (job.getStatus() != JobStatus.DONE) {
             throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result PDF is not ready.");
         }
+        return job;
     }
 
     @Transactional
@@ -61,6 +67,7 @@ public class MusicJobService {
         job.updateStatus(
                 request.status(),
                 normalizeNullable(request.s3Url()),
+                normalizeNullable(request.thumbnailUrl()),
                 request.duration(),
                 normalizeNullable(request.errorMessage())
         );
@@ -80,6 +87,7 @@ public class MusicJobService {
                 job.updateStatus(
                         workerStatus.status(),
                         normalizeNullable(workerStatus.s3Url()),
+                        normalizeNullable(workerStatus.thumbnailUrl()),
                         job.getDuration(),
                         normalizeNullable(workerStatus.errorMessage())
                 );
@@ -107,12 +115,16 @@ public class MusicJobService {
 
     private void validateStatusPayload(JobStatusUpdateRequest request) {
         String s3Url = normalizeNullable(request.s3Url());
+        String thumbnailUrl = normalizeNullable(request.thumbnailUrl());
 
         if (request.status() == JobStatus.DONE) {
             if (s3Url == null) {
                 throw new JobException(HttpStatus.BAD_REQUEST, "JOB_RESULT_REQUIRED", "s3Url is required when status is DONE.");
             }
             validateHttpUrl(s3Url, "INVALID_S3_URL", "s3Url must be a valid HTTP/HTTPS URL.");
+        }
+        if (thumbnailUrl != null) {
+            validateHttpUrl(thumbnailUrl, "INVALID_THUMBNAIL_URL", "thumbnailUrl must be a valid HTTP/HTTPS URL.");
         }
     }
 

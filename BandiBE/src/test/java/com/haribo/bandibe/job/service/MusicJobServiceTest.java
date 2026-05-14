@@ -35,7 +35,7 @@ class MusicJobServiceTest {
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
         when(workerJobClient.getStatus(1L))
-                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DONE, "https://example.com/result.mp3", null));
+                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DONE, "https://example.com/result.mp3", "https://example.com/thumbnail.png", null));
 
         assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
     }
@@ -46,7 +46,7 @@ class MusicJobServiceTest {
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
         when(workerJobClient.getStatus(1L))
-                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DOWNLOADING, null, null));
+                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DOWNLOADING, null, null, null));
 
         assertThatThrownBy(() -> musicJobService.verifyResultPdfAvailable(1L))
                 .isInstanceOf(JobException.class)

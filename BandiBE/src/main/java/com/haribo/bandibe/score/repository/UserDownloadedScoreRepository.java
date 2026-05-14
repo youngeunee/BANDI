@@ -1,0 +1,17 @@
+package com.haribo.bandibe.score.repository;
+
+import com.haribo.bandibe.score.domain.UserDownloadedScore;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface UserDownloadedScoreRepository extends JpaRepository<UserDownloadedScore, Long> {
+
+    boolean existsByUser_IdAndMusicJob_Id(Long userId, Long musicJobId);
+
+    Optional<UserDownloadedScore> findByUser_IdAndMusicJob_Id(Long userId, Long musicJobId);
+
+    List<UserDownloadedScore> findByUser_IdOrderByDownloadedAtDesc(Long userId);
+
+    Optional<UserDownloadedScore> findByIdAndUser_Id(Long id, Long userId);
+}

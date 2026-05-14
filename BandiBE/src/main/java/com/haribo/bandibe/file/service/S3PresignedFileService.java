@@ -13,11 +13,14 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
@@ -26,8 +29,10 @@ import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 
 @Service
 public class S3PresignedFileService {
@@ -138,6 +143,50 @@ public class S3PresignedFileService {
         );
     }
 
+    public String createPresignedGetUrl(String objectUrl, String fileName, boolean attachment) {
+        S3ObjectReference objectReference = parseObjectUrl(objectUrl);
+        GetObjectRequest.Builder getObjectRequest = GetObjectRequest.builder()
+                .bucket(objectReference.bucket())
+                .key(objectReference.key());
+
+        if (StringUtils.hasText(fileName)) {
+            String dispositionType = attachment ? "attachment" : "inline";
+            getObjectRequest.responseContentDisposition(dispositionType + "; filename=\"" + fileName.replace("\"", "") + "\"");
+        }
+
+        GetObjectPresignRequest presignRequest = GetObjectPresignRequest.builder()
+                .signatureDuration(fileUploadProperties.getS3().getPresignDuration())
+                .getObjectRequest(getObjectRequest.build())
+                .build();
+
+        return s3Presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    public String uploadClasspathResource(String resourcePath, String key, String contentType) {
+        Resource resource = new ClassPathResource(resourcePath);
+        if (!resource.exists()) {
+            throw new FileUploadException(HttpStatus.INTERNAL_SERVER_ERROR, "RESOURCE_NOT_FOUND", "Classpath resource was not found.");
+        }
+
+        String bucket = requireBucket();
+        String normalizedKey = normalizeKey(key);
+
+        try {
+            s3Client.putObject(
+                    PutObjectRequest.builder()
+                            .bucket(bucket)
+                            .key(normalizedKey)
+                            .contentType(contentType)
+                            .build(),
+                    RequestBody.fromInputStream(resource.getInputStream(), resource.contentLength())
+            );
+        } catch (Exception exception) {
+            throw new FileUploadException(HttpStatus.INTERNAL_SERVER_ERROR, "S3_RESOURCE_UPLOAD_FAILED", "Failed to upload classpath resource to S3.");
+        }
+
+        return buildObjectUrl(bucket, normalizedKey);
+    }
+
     private void deleteSilently(String bucket, String key, String context) {
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
@@ -185,6 +234,37 @@ public class S3PresignedFileService {
         return "https://" + bucket + ".s3." + fileUploadProperties.getS3().getRegion() + ".amazonaws.com/" + key;
     }
 
+    private S3ObjectReference parseObjectUrl(String objectUrl) {
+        if (!StringUtils.hasText(objectUrl)) {
+            throw new FileUploadException(HttpStatus.NOT_FOUND, "S3_OBJECT_URL_MISSING", "S3 object URL is missing.");
+        }
+
+        String bucket = requireBucket();
+        String normalized = objectUrl.trim();
+        String s3Prefix = "s3://" + bucket + "/";
+        if (normalized.startsWith(s3Prefix)) {
+            return new S3ObjectReference(bucket, normalizeKey(normalized.substring(s3Prefix.length())));
+        }
+
+        try {
+            java.net.URI uri = java.net.URI.create(normalized);
+            String host = uri.getHost();
+            String path = uri.getPath() == null ? "" : uri.getPath().replaceAll("^/+", "");
+            String virtualHostedPrefix = bucket + ".s3.";
+            if (host != null && (host.startsWith(virtualHostedPrefix) || host.equals(bucket + ".s3.amazonaws.com"))) {
+                return new S3ObjectReference(bucket, normalizeKey(path));
+            }
+
+            if (host != null && host.startsWith("s3.") && path.startsWith(bucket + "/")) {
+                return new S3ObjectReference(bucket, normalizeKey(path.substring(bucket.length() + 1)));
+            }
+        } catch (IllegalArgumentException exception) {
+            throw new FileUploadException(HttpStatus.BAD_REQUEST, "S3_OBJECT_URL_INVALID", "S3 object URL is invalid.");
+        }
+
+        throw new FileUploadException(HttpStatus.BAD_REQUEST, "S3_OBJECT_URL_UNSUPPORTED", "Only configured bucket S3 URLs can be signed.");
+    }
+
     private String normalizeKey(String key) {
         return key.replace("\\", "/").replaceAll("^/+|/+$", "");
     }
@@ -220,5 +300,8 @@ public class S3PresignedFileService {
             throw new FileUploadException(HttpStatus.INTERNAL_SERVER_ERROR, "S3_BUCKET_NOT_CONFIGURED", "S3 bucket is not configured.");
         }
         return bucket;
+    }
+
+    private record S3ObjectReference(String bucket, String key) {
     }
 }

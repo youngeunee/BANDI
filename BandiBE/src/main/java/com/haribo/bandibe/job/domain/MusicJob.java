@@ -36,6 +36,9 @@ public class MusicJob {
     @Column(length = 2048)
     private String s3Url;
 
+    @Column(length = 2048)
+    private String thumbnailUrl;
+
     private Long duration;
 
     @Lob
@@ -56,9 +59,10 @@ public class MusicJob {
         return new MusicJob(url);
     }
 
-    public void updateStatus(JobStatus status, String s3Url, Long duration, String errorMessage) {
+    public void updateStatus(JobStatus status, String s3Url, String thumbnailUrl, Long duration, String errorMessage) {
         this.status = status;
         this.s3Url = s3Url;
+        this.thumbnailUrl = thumbnailUrl;
         this.duration = duration;
         this.errorMessage = errorMessage;
     }
