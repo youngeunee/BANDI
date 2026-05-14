@@ -248,6 +248,7 @@ def _run_bass(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[s
         attack_delta=0.07,
         fill_rest_grids=1,
         score_start_time=0.0,
+        quantize=False,
     )
     return {"raw_bass_midi": midi_path}
 
@@ -422,17 +423,72 @@ def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, A
         out_path.parent.mkdir(parents=True, exist_ok=True)
         pm = pretty_midi.PrettyMIDI(str(raw_path))
         for inst in pm.instruments:
-            if raw_key != "raw_drums_midi":
-                _snap_instrument_notes(
-                    inst,
-                    part_key=out_key,
-                    quarter_sec=quarter_sec,
-                    beat_division=int(analysis.get("beatDivision", config.BEAT_DIVISION)),
-                    grid_offset=grid_offset,
-                )
+            _snap_instrument_notes(
+                inst,
+                part_key=out_key,
+                quarter_sec=quarter_sec,
+                beat_division=int(analysis.get("beatDivision", config.BEAT_DIVISION)),
+                grid_offset=grid_offset,
+            )
+            if out_key == "drums_midi":
+                inst.is_drum = True
+                inst.name = inst.name or "Percussion"
+                _postprocess_quantized_drum_instrument(inst, min_duration=quarter_sec / 4.0)
         pm.write(str(out_path))
+        if out_key == "bass_midi":
+            from transcribe_bass_pyin import postprocess_quantized_bass_midi
+
+            postprocess_quantized_bass_midi(
+                input_midi=out_path,
+                output_midi=out_path,
+                bpm=bpm,
+                grid=16,
+                fill_rest_grids=1,
+            )
         quantized[out_key] = out_path
     return quantized
+
+
+def _postprocess_quantized_drum_instrument(inst: Any, *, min_duration: float) -> None:
+    if not inst.notes:
+        return
+
+    grouped: dict[tuple[float, int], Any] = {}
+    for note in sorted(inst.notes, key=lambda n: (float(n.start), int(n.pitch), -int(n.velocity))):
+        key = (round(float(note.start), 6), int(note.pitch))
+        prev = grouped.get(key)
+        if prev is None or int(note.velocity) > int(prev.velocity):
+            note.end = max(float(note.start) + min_duration, float(note.end))
+            grouped[key] = note
+
+    max_voices_per_slot = 3
+    by_start: dict[float, list[Any]] = {}
+    for note in grouped.values():
+        by_start.setdefault(round(float(note.start), 6), []).append(note)
+
+    cleaned = []
+    for start, notes in by_start.items():
+        notes.sort(key=lambda n: _drum_pitch_priority(int(n.pitch)))
+        for note in notes[:max_voices_per_slot]:
+            note.start = max(0.0, float(note.start))
+            note.end = max(float(note.start) + min_duration, float(note.end))
+            cleaned.append(note)
+    inst.notes = sorted(cleaned, key=lambda n: (float(n.start), int(n.pitch)))
+
+
+def _drum_pitch_priority(pitch: int) -> int:
+    priority = {
+        36: 0,  # kick
+        38: 1,  # snare
+        42: 2,  # closed hh
+        46: 3,  # open hh
+        49: 4,  # crash
+        51: 5,  # ride
+        43: 6,
+        47: 7,
+        50: 8,
+    }
+    return priority.get(int(pitch), 99)
 
 def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
     bpm = float(analysis["bpm"])

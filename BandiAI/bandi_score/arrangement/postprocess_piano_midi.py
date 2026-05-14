@@ -31,10 +31,18 @@ def collect_notes(track: mido.MidiTrack):
 
 
 def process_for_playability(mid: mido.MidiFile, notes):
-    q = max(1, mid.ticks_per_beat // 4)  # 1/16 quantization
-    for n in notes:
+    q = max(1, mid.ticks_per_beat // 2)  # 1/8 quantization for cleaner piano notation
+    beat = max(1, mid.ticks_per_beat)
+    min_raw_duration = max(1, q // 2)
+    quantized = []
+    for src in notes:
+        if src["end"] - src["start"] < min_raw_duration:
+            continue
+        n = dict(src)
         n["start"] = round(n["start"] / q) * q
         n["end"] = max(n["start"] + q, round(n["end"] / q) * q)
+        quantized.append(n)
+    notes = _dedupe_notes(quantized)
 
     th = max(52, min(64, int(median([n["pitch"] for n in notes]))))
     hands = {"L": [], "R": []}
@@ -42,15 +50,18 @@ def process_for_playability(mid: mido.MidiFile, notes):
         hands["L" if n["pitch"] < th else "R"].append(n)
 
     limits = {
-        "L": {"poly": 3, "span": 16, "leap": 12},
-        "R": {"poly": 4, "span": 14, "leap": 12},
+        "L": {"poly": 3, "span": 16, "leap": 12, "low": 28, "high": 67, "onsets_per_beat": 2},
+        "R": {"poly": 4, "span": 14, "leap": 12, "low": 45, "high": 84, "onsets_per_beat": 3},
     }
 
     processed = []
     for h, arr in hands.items():
+        arr = _thin_dense_onsets(arr, beat=beat, max_onsets=int(limits[h]["onsets_per_beat"]))
         by_onset = defaultdict(list)
         for n in arr:
-            by_onset[n["start"]].append(dict(n))
+            m = dict(n)
+            m["pitch"] = _fit_pitch_to_range(m["pitch"], int(limits[h]["low"]), int(limits[h]["high"]))
+            by_onset[m["start"]].append(m)
 
         prev_center = None
         for st in sorted(by_onset):
@@ -81,7 +92,7 @@ def process_for_playability(mid: mido.MidiFile, notes):
                     ok = True
                     for n in chord:
                         p = n["pitch"] + sh
-                        if p < 21 or p > 108:
+                        if p < limits[h]["low"] or p > limits[h]["high"]:
                             ok = False
                             break
                         m = dict(n)
@@ -104,7 +115,66 @@ def process_for_playability(mid: mido.MidiFile, notes):
             prev_center = center
             processed.extend(chord)
 
+    processed = _dedupe_notes(processed)
+    processed = _limit_global_polyphony(processed, max_poly=6)
     return sorted(processed, key=lambda n: (n["start"], n["pitch"])), th, q
+
+
+def _dedupe_notes(notes):
+    grouped = {}
+    for n in notes:
+        key = (int(n["start"]), int(n["pitch"]))
+        prev = grouped.get(key)
+        if prev is None:
+            grouped[key] = dict(n)
+            continue
+        prev["end"] = max(prev["end"], n["end"])
+        prev["vel"] = max(prev["vel"], n["vel"])
+    return sorted(grouped.values(), key=lambda n: (n["start"], n["pitch"]))
+
+
+def _fit_pitch_to_range(pitch: int, low: int, high: int) -> int:
+    p = int(pitch)
+    while p < low and p + 12 <= high:
+        p += 12
+    while p > high and p - 12 >= low:
+        p -= 12
+    return max(low, min(high, p))
+
+
+def _thin_dense_onsets(notes, *, beat: int, max_onsets: int):
+    if max_onsets <= 0:
+        return notes
+    by_beat = defaultdict(lambda: defaultdict(list))
+    for n in notes:
+        by_beat[int(n["start"] // beat)][int(n["start"])].append(n)
+
+    kept = []
+    for beat_idx in sorted(by_beat):
+        onset_map = by_beat[beat_idx]
+        ranked = sorted(
+            onset_map.items(),
+            key=lambda item: (
+                -sum(x["vel"] for x in item[1]),
+                item[0],
+            ),
+        )
+        allowed = {start for start, _notes in ranked[:max_onsets]}
+        for start in sorted(allowed):
+            kept.extend(onset_map[start])
+    return sorted(kept, key=lambda n: (n["start"], n["pitch"]))
+
+
+def _limit_global_polyphony(notes, *, max_poly: int):
+    by_onset = defaultdict(list)
+    for n in notes:
+        by_onset[int(n["start"])].append(n)
+
+    kept = []
+    for start in sorted(by_onset):
+        chord = sorted(by_onset[start], key=lambda n: (n["vel"], n["pitch"]), reverse=True)
+        kept.extend(sorted(chord[:max_poly], key=lambda n: n["pitch"]))
+    return sorted(kept, key=lambda n: (n["start"], n["pitch"]))
 
 
 def is_piano_track(track: mido.MidiTrack) -> bool:
