@@ -85,7 +85,10 @@ export function RecordMenu({ onActiveIndexChange }: RecordMenuProps) {
 
   useEffect(() => {
     const idx = recordMenuIndexFromPathname(pathForMenu);
-    setRotation(idx * SEGMENT_DEG);
+    const id = requestAnimationFrame(() => {
+      setRotation(idx * SEGMENT_DEG);
+    });
+    return () => cancelAnimationFrame(id);
   }, [pathForMenu]);
 
   useEffect(() => {

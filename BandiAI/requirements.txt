@@ -3,3 +3,12 @@ librosa
 soundfile
 numpy
 scipy
+setuptools<82
+basic-pitch
+pretty-midi
+mir_eval
+onnxruntime
+music21
+fastapi
+uvicorn[standard]
+redis

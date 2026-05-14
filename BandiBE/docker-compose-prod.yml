@@ -19,7 +19,11 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       WORKER_BASE_URL: ${WORKER_BASE_URL}
 
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
     depends_on:
+      kafka:
+        condition: service_healthy
       redis:
         condition: service_started
     networks:
@@ -43,9 +47,25 @@ services:
       NODE_ENV: production
       API_BASE_URL: http://spring:8080
       API_SHEET_MUSIC_GENERATE_PATH: /api/sheet-music/generate
+      AUTH_SECRET: ${AUTH_SECRET}
+      BASE_URL: ${BASE_URL}
+
+
     networks:
       - bandi-network
 
+  kafka:
+    container_name: bandi-kafka
+    restart: always
+    environment:
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT_INTERNAL://kafka:29092
+    healthcheck:
+      test: [ "CMD-SHELL", "cub kafka-ready -b kafka:29092 1 20" ]
+      interval: 15s
+      timeout: 30s
+      retries: 10
+      start_period: 40s
 
 networks:
   bandi-network:

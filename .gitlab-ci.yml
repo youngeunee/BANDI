@@ -33,7 +33,11 @@ build_frontend:
   tags:
     - spring-deploy
   script:
-    - docker build -t "$FRONTEND_IMAGE" ./FE
+    - >
+      docker build
+      --build-arg NEXT_PUBLIC_AUTH_OAUTH_ENTRY="$NEXT_PUBLIC_AUTH_OAUTH_ENTRY"
+      --build-arg NEXT_PUBLIC_OAUTH_REDIRECT_URI="$NEXT_PUBLIC_OAUTH_REDIRECT_URI"
+      -t "$FRONTEND_IMAGE" ./FE
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
@@ -80,8 +84,21 @@ deploy_frontend:
     - docker compose -f docker-compose.yml -f docker-compose-prod.yml up -d --remove-orphans
     - docker image prune -f
     - docker ps
-    - docker logs bandi-next --tail=50
-    - curl -f http://127.0.0.1:3000
+    - docker logs bandi-next --tail=50 || true
+    - |
+      for i in {1..20}; do
+        if curl -f http://127.0.0.1:3000; then
+          echo "Next is ready"
+          exit 0
+        fi
+
+        echo "Waiting for Next... ($i/20)"
+        sleep 3
+      done
+
+      echo "Next failed to start"
+      docker logs bandi-next --tail=100
+      exit 1
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:

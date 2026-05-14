@@ -9,7 +9,7 @@ services:
       TMP_DIR: /work/tmp/uploads
       YTDLP_COOKIES_FILE: /work/cookies-runtime.txt
       YTDLP_FORMAT: bestaudio/best
-      YTDLP_EXTRACTOR_ARGS: youtube:player_client=android,ios,mweb
+      YTDLP_EXTRACTOR_ARGS: ""
     ports:
       - "8000:8000"
     volumes:
