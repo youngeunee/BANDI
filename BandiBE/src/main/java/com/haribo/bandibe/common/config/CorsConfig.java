@@ -10,7 +10,6 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class CorsConfig implements WebMvcConfigurer {
 
     private final List<String> allowedOriginPatterns;
-
     public CorsConfig(
             @Value("${app.cors.allowed-origin-patterns:http://localhost:3000,http://127.0.0.1:3000,chrome-extension://*}")
             List<String> allowedOriginPatterns
