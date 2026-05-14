@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from statistics import median
 from typing import Any, Dict, List, Tuple
 
 try:
@@ -43,6 +44,102 @@ def _attach_lyrics(pm: pretty_midi.PrettyMIDI, words: List[Tuple[str, float]]) -
             lyric_time = float(t)
         pm.lyrics.append(pretty_midi.Lyric(word, lyric_time))
     pm.lyrics.sort(key=lambda l: float(l.time))
+
+
+def _correct_octave_continuity(
+    note_events: List[Dict[str, Any]],
+    *,
+    min_pitch: int = 48,
+    max_pitch: int = 84,
+    max_reasonable_jump: int = 9,
+    low_median_threshold: int = 52,
+    high_median_threshold: int = 81,
+) -> List[Dict[str, Any]]:
+    """Reduce octave errors while preserving the melodic pitch class."""
+    indexed = list(enumerate(note_events))
+    ordered = sorted(indexed, key=lambda item: (float(item[1].get("onset", 0.0)), int(item[1].get("pitch", 60)), item[0]))
+    if len(ordered) < 2:
+        return [dict(event) for event in note_events]
+
+    corrected_ordered: List[Tuple[int, Dict[str, Any]]] = []
+    for idx, (original_index, event) in enumerate(ordered):
+        cur = dict(event)
+        pitch = int(cur.get("pitch", 60))
+
+        candidates = []
+        for shift in (-24, -12, 0, 12, 24):
+            cand = pitch + shift
+            if min_pitch <= cand <= max_pitch:
+                candidates.append(cand)
+        if not candidates:
+            candidates = [max(0, min(127, pitch))]
+
+        prev_pitch = int(corrected_ordered[-1][1]["pitch"]) if corrected_ordered else None
+        next_pitch = None
+        for _, nxt in ordered[idx + 1:]:
+            nxt_pitch = int(nxt.get("pitch", 60))
+            if min_pitch <= nxt_pitch <= max_pitch:
+                next_pitch = nxt_pitch
+                break
+
+        def score(candidate: int) -> Tuple[float, int]:
+            cost = 0.0
+            if prev_pitch is not None:
+                jump = abs(candidate - prev_pitch)
+                cost += jump
+                if jump > max_reasonable_jump:
+                    cost += (jump - max_reasonable_jump) * 2.5
+            if next_pitch is not None:
+                # Lookahead is weaker so real upcoming leaps are not over-flattened.
+                cost += abs(candidate - next_pitch) * 0.35
+            return cost, abs(candidate - pitch)
+
+        cur["pitch"] = min(candidates, key=score)
+        corrected_ordered.append((original_index, cur))
+
+    restored = [dict(event) for event in note_events]
+    for original_index, event in corrected_ordered:
+        restored[original_index] = event
+    return _correct_global_octave_range(
+        restored,
+        min_pitch=min_pitch,
+        max_pitch=max_pitch,
+        low_median_threshold=low_median_threshold,
+        high_median_threshold=high_median_threshold,
+    )
+
+
+def _correct_global_octave_range(
+    note_events: List[Dict[str, Any]],
+    *,
+    min_pitch: int,
+    max_pitch: int,
+    low_median_threshold: int,
+    high_median_threshold: int,
+) -> List[Dict[str, Any]]:
+    pitches = [int(event.get("pitch", 60)) for event in note_events]
+    if not pitches:
+        return [dict(event) for event in note_events]
+
+    med = float(median(pitches))
+    shift = 0
+    if med < low_median_threshold:
+        shift = 12
+    elif med > high_median_threshold:
+        shift = -12
+
+    if shift == 0:
+        return [dict(event) for event in note_events]
+
+    shifted: List[Dict[str, Any]] = []
+    for event in note_events:
+        cur = dict(event)
+        pitch = int(cur.get("pitch", 60))
+        candidate = pitch + shift
+        if min_pitch <= candidate <= max_pitch:
+            cur["pitch"] = candidate
+        shifted.append(cur)
+    return shifted
 
 
 def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bpm: float = 120.0) -> Path:
@@ -89,6 +186,7 @@ def process_melody(
             tempo_bpm=float(bpm) if bpm is not None else None,
         )
         note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
+        note_events = _correct_octave_continuity(note_events)
         tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
