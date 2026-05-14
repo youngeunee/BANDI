@@ -3,6 +3,7 @@
   display: flex;
   min-height: 100dvh;
   flex-direction: column;
+  overscroll-behavior: none;
   background: #2c2c2e;
   color: #f2f2f7;
 }

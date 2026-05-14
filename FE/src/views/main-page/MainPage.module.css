@@ -24,6 +24,7 @@
   background: var(--shelf);
   color: var(--text);
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .topBar {
@@ -230,6 +231,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: none;
   padding: 1.35rem 0.85rem 0.5rem;
 }
 

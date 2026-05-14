@@ -2,6 +2,7 @@
   height: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior: none;
 }
 
 .body {
@@ -9,4 +10,5 @@
   display: flex;
   flex-direction: column;
   overflow-x: hidden;
+  overscroll-behavior: none;
 }
