@@ -360,6 +360,7 @@ def transcribe_bass_with_pyin(
     attack_delta: float,
     fill_rest_grids: int,
     score_start_time: float,
+    quantize: bool = True,
 ) -> None:
     ensure_exists(input_wav, "Input bass wav")
     ensure_dir(output_midi.parent)
@@ -442,13 +443,14 @@ def transcribe_bass_with_pyin(
         notes=notes,
         score_start_time=score_start_time,
     )
-    grid_seconds = (60.0 / bpm) * 4.0 / grid
-    notes = quantize_notes(notes, grid_seconds=grid_seconds)
-    notes = fill_short_rests_between_notes(
-        notes,
-        grid_seconds=grid_seconds,
-        max_fill_gap_grids=fill_rest_grids,
-    )
+    if quantize:
+        grid_seconds = (60.0 / bpm) * 4.0 / grid
+        notes = quantize_notes(notes, grid_seconds=grid_seconds)
+        notes = fill_short_rests_between_notes(
+            notes,
+            grid_seconds=grid_seconds,
+            max_fill_gap_grids=fill_rest_grids,
+        )
 
     midi = pretty_midi.PrettyMIDI(initial_tempo=bpm)
     bass_program = pretty_midi.instrument_name_to_program("Electric Bass (finger)")
@@ -460,6 +462,34 @@ def transcribe_bass_with_pyin(
     print(f"[OK] pyin MIDI: {output_midi}")
     print(f"[INFO] notes: {len(notes)}")
     print(f"[INFO] score start shift: {score_start_time:.6f}s")
+    print(f"[INFO] quantize: {int(bool(quantize))}")
+
+
+def postprocess_quantized_bass_midi(
+    input_midi: Path,
+    output_midi: Path | None = None,
+    *,
+    bpm: float,
+    grid: int = DEFAULT_GRID,
+    fill_rest_grids: int = 1,
+) -> Path:
+    input_midi = Path(input_midi)
+    output_midi = Path(output_midi) if output_midi is not None else input_midi
+    ensure_exists(input_midi, "Input bass MIDI")
+    ensure_dir(output_midi.parent)
+
+    midi = pretty_midi.PrettyMIDI(str(input_midi))
+    grid_seconds = (60.0 / float(bpm)) * 4.0 / int(grid)
+    for inst in midi.instruments:
+        if inst.is_drum:
+            continue
+        inst.notes = fill_short_rests_between_notes(
+            sorted(inst.notes, key=lambda note: (note.start, note.end, note.pitch)),
+            grid_seconds=grid_seconds,
+            max_fill_gap_grids=fill_rest_grids,
+        )
+    midi.write(str(output_midi))
+    return output_midi
 
 
 def parse_args() -> argparse.Namespace:
@@ -570,6 +600,11 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="Fill rests up to this many quantize grid units by extending the previous note. Default: 1.",
     )
+    parser.add_argument(
+        "--no-quantize",
+        action="store_true",
+        help="Keep pyin note timings in audio seconds instead of snapping to the score grid.",
+    )
     return parser.parse_args()
 
 
@@ -600,6 +635,7 @@ def main() -> None:
         attack_delta=args.attack_delta,
         fill_rest_grids=args.fill_rest_grids,
         score_start_time=args.score_start_time,
+        quantize=not args.no_quantize,
     )
 
 

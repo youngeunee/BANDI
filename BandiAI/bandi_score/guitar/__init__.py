@@ -8,6 +8,7 @@ from bandi_score.guitar.guitar2 import (
     generate_guitar2_from_melody_midi,
     generate_guitar2_from_guitar1_musicxml,
 )
+from bandi_score.guitar.chordmini_stage import recognize_guitar_chords
 
 __all__ = [
     "melody_midi_to_guitar_musicxml",
@@ -18,4 +19,5 @@ __all__ = [
     "generate_guitar2_from_audio",
     "generate_guitar2_from_melody_midi",
     "generate_guitar2_from_guitar1_musicxml",
+    "recognize_guitar_chords",
 ]

@@ -173,7 +173,18 @@ def run_score_pipeline(
             if out.exists():
                 return out
             return extract_melody_midi_pyin(wav, out, midi_tempo=bpm)
-        raise ValueError(f"melody_backend는 pyin|basic_pitch 이어야 합니다: {melody_backend!r}")
+        if backend in {"chordmini", "sheetsage"}:
+            from bandi_score.melody.chordmini_stage import process_melody as process_chordmini_melody
+
+            target = midi_dir / f"{prefix}_{stem_label}_chordmini.mid"
+            if target.exists():
+                return target
+            out = process_chordmini_melody(wav, work_dir, with_lyrics=False, bpm=bpm)
+            if out.resolve() != target.resolve():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                out.replace(target)
+            return target
+        raise ValueError(f"melody_backend must be pyin|basic_pitch|chordmini: {melody_backend!r}")
 
     _stem_source_labels = {"vocals", "v", "other", "o", "guitar", "g", "git"}
 

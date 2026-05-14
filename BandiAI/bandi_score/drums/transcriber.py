@@ -829,3 +829,4 @@ def extract_drum_midi_and_xml(
         write_drum_midi(score, out_midi)
     write_drum_musicxml(score, out_xml, gm_display_positions=reference_gm_display_positions)
     return out_midi, out_xml
+

@@ -2,6 +2,7 @@ import argparse
 import os
 from collections import defaultdict
 from statistics import median
+from typing import Optional
 
 import mido
 
@@ -30,10 +31,18 @@ def collect_notes(track: mido.MidiTrack):
 
 
 def process_for_playability(mid: mido.MidiFile, notes):
-    q = max(1, mid.ticks_per_beat // 4)  # 1/16 quantization
-    for n in notes:
+    q = max(1, mid.ticks_per_beat // 2)  # 1/8 quantization for cleaner piano notation
+    beat = max(1, mid.ticks_per_beat)
+    min_raw_duration = max(1, q // 2)
+    quantized = []
+    for src in notes:
+        if src["end"] - src["start"] < min_raw_duration:
+            continue
+        n = dict(src)
         n["start"] = round(n["start"] / q) * q
         n["end"] = max(n["start"] + q, round(n["end"] / q) * q)
+        quantized.append(n)
+    notes = _dedupe_notes(quantized)
 
     th = max(52, min(64, int(median([n["pitch"] for n in notes]))))
     hands = {"L": [], "R": []}
@@ -41,15 +50,18 @@ def process_for_playability(mid: mido.MidiFile, notes):
         hands["L" if n["pitch"] < th else "R"].append(n)
 
     limits = {
-        "L": {"poly": 3, "span": 16, "leap": 12},
-        "R": {"poly": 4, "span": 14, "leap": 12},
+        "L": {"poly": 3, "span": 16, "leap": 12, "low": 28, "high": 67, "onsets_per_beat": 2},
+        "R": {"poly": 4, "span": 14, "leap": 12, "low": 45, "high": 84, "onsets_per_beat": 3},
     }
 
     processed = []
     for h, arr in hands.items():
+        arr = _thin_dense_onsets(arr, beat=beat, max_onsets=int(limits[h]["onsets_per_beat"]))
         by_onset = defaultdict(list)
         for n in arr:
-            by_onset[n["start"]].append(dict(n))
+            m = dict(n)
+            m["pitch"] = _fit_pitch_to_range(m["pitch"], int(limits[h]["low"]), int(limits[h]["high"]))
+            by_onset[m["start"]].append(m)
 
         prev_center = None
         for st in sorted(by_onset):
@@ -80,7 +92,7 @@ def process_for_playability(mid: mido.MidiFile, notes):
                     ok = True
                     for n in chord:
                         p = n["pitch"] + sh
-                        if p < 21 or p > 108:
+                        if p < limits[h]["low"] or p > limits[h]["high"]:
                             ok = False
                             break
                         m = dict(n)
@@ -103,7 +115,66 @@ def process_for_playability(mid: mido.MidiFile, notes):
             prev_center = center
             processed.extend(chord)
 
+    processed = _dedupe_notes(processed)
+    processed = _limit_global_polyphony(processed, max_poly=6)
     return sorted(processed, key=lambda n: (n["start"], n["pitch"])), th, q
+
+
+def _dedupe_notes(notes):
+    grouped = {}
+    for n in notes:
+        key = (int(n["start"]), int(n["pitch"]))
+        prev = grouped.get(key)
+        if prev is None:
+            grouped[key] = dict(n)
+            continue
+        prev["end"] = max(prev["end"], n["end"])
+        prev["vel"] = max(prev["vel"], n["vel"])
+    return sorted(grouped.values(), key=lambda n: (n["start"], n["pitch"]))
+
+
+def _fit_pitch_to_range(pitch: int, low: int, high: int) -> int:
+    p = int(pitch)
+    while p < low and p + 12 <= high:
+        p += 12
+    while p > high and p - 12 >= low:
+        p -= 12
+    return max(low, min(high, p))
+
+
+def _thin_dense_onsets(notes, *, beat: int, max_onsets: int):
+    if max_onsets <= 0:
+        return notes
+    by_beat = defaultdict(lambda: defaultdict(list))
+    for n in notes:
+        by_beat[int(n["start"] // beat)][int(n["start"])].append(n)
+
+    kept = []
+    for beat_idx in sorted(by_beat):
+        onset_map = by_beat[beat_idx]
+        ranked = sorted(
+            onset_map.items(),
+            key=lambda item: (
+                -sum(x["vel"] for x in item[1]),
+                item[0],
+            ),
+        )
+        allowed = {start for start, _notes in ranked[:max_onsets]}
+        for start in sorted(allowed):
+            kept.extend(onset_map[start])
+    return sorted(kept, key=lambda n: (n["start"], n["pitch"]))
+
+
+def _limit_global_polyphony(notes, *, max_poly: int):
+    by_onset = defaultdict(list)
+    for n in notes:
+        by_onset[int(n["start"])].append(n)
+
+    kept = []
+    for start in sorted(by_onset):
+        chord = sorted(by_onset[start], key=lambda n: (n["vel"], n["pitch"]), reverse=True)
+        kept.extend(sorted(chord[:max_poly], key=lambda n: n["pitch"]))
+    return sorted(kept, key=lambda n: (n["start"], n["pitch"]))
 
 
 def is_piano_track(track: mido.MidiTrack) -> bool:
@@ -173,17 +244,11 @@ def summarize(notes):
     return max_poly, prange
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--input", default="test_arranged.mid")
-    ap.add_argument("--output", default=None)
-    ap.add_argument("--track-index", type=int, default=None)
-    args = ap.parse_args()
-
-    mid = mido.MidiFile(args.input)
-    target_track_index = args.track_index if args.track_index is not None else detect_target_track_index(mid)
+def postprocess_piano_midi(input_midi: str, output_midi: Optional[str] = None, track_index: Optional[int] = None):
+    mid = mido.MidiFile(input_midi)
+    target_track_index = track_index if track_index is not None else detect_target_track_index(mid)
     if target_track_index is None or not (0 <= target_track_index < len(mid.tracks)):
-        raise ValueError("Target piano track not found. Use --track-index to specify a track.")
+        raise ValueError("Target piano track not found. Use track_index to specify a track.")
     target_track = mid.tracks[target_track_index]
     target_channel = detect_track_channel(target_track)
 
@@ -191,25 +256,50 @@ def main():
     if not notes:
         raise ValueError("No playable notes found in input MIDI")
 
-    output_path = args.output or args.input
-
+    output_path = output_midi or input_midi
     orig_poly, orig_range = summarize(notes)
     new_notes, threshold, q = process_for_playability(mid, notes)
     new_poly, new_range = summarize(new_notes)
-    if os.path.abspath(output_path) == os.path.abspath(args.input):
+
+    if os.path.abspath(output_path) == os.path.abspath(input_midi):
         tmp_output = output_path + ".tmp.mid"
         write_midi(mid, new_notes, tmp_output, target_track_index, target_channel)
         os.replace(tmp_output, output_path)
     else:
         write_midi(mid, new_notes, output_path, target_track_index, target_channel)
 
-    print(f"input={args.input}")
-    print(f"output={output_path}")
-    print(f"notes: {len(notes)} -> {len(new_notes)}")
-    print(f"polyphony(max onset): {orig_poly} -> {new_poly}")
-    print(f"pitch range: {orig_range} -> {new_range}")
-    print(f"split threshold={threshold}, quantize_ticks={q}")
-    print(f"replaced_track_index={target_track_index}, channel={target_channel}")
+    return {
+        "input": input_midi,
+        "output": output_path,
+        "notes_before": len(notes),
+        "notes_after": len(new_notes),
+        "polyphony_before": orig_poly,
+        "polyphony_after": new_poly,
+        "pitch_range_before": orig_range,
+        "pitch_range_after": new_range,
+        "split_threshold": threshold,
+        "quantize_ticks": q,
+        "track_index": target_track_index,
+        "channel": target_channel,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--input", default="test_arranged.mid")
+    ap.add_argument("--output", default=None)
+    ap.add_argument("--track-index", type=int, default=None)
+    args = ap.parse_args()
+
+    result = postprocess_piano_midi(args.input, args.output, args.track_index)
+
+    print(f"input={result['input']}")
+    print(f"output={result['output']}")
+    print(f"notes: {result['notes_before']} -> {result['notes_after']}")
+    print(f"polyphony(max onset): {result['polyphony_before']} -> {result['polyphony_after']}")
+    print(f"pitch range: {result['pitch_range_before']} -> {result['pitch_range_after']}")
+    print(f"split threshold={result['split_threshold']}, quantize_ticks={result['quantize_ticks']}")
+    print(f"replaced_track_index={result['track_index']}, channel={result['channel']}")
 
 
 if __name__ == "__main__":

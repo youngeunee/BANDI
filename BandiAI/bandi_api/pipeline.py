@@ -3,14 +3,24 @@ from __future__ import annotations
 import json
 import shutil
 import urllib.request
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
+import xml.etree.ElementTree as ET
 
 from bandi_api import config
 
 
 def _ensure_dir(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
+
+
+def _raw_midi_dir(job_dir: Path) -> Path:
+    return job_dir / "midi" / "raw"
+
+
+def _quantized_midi_dir(job_dir: Path) -> Path:
+    return job_dir / "midi" / "quantized"
 
 
 def _source_url(job: dict[str, Any]) -> str | None:
@@ -55,15 +65,39 @@ def _separate_stems(source_mp3: Path, job_dir: Path) -> Path:
     )
 
 
-def _analyze_rhythm(stem_dir: Path) -> dict[str, Any]:
+def _analyze_rhythm(source_audio: Path, stem_dir: Path) -> dict[str, Any]:
     from bandi_score.tempo.presets import resolve_drums_bpm
 
     drums_wav = stem_dir / "drums.wav"
-    if not drums_wav.is_file():
-        raise FileNotFoundError(f"drums.wav not found: {drums_wav}")
-    bpm = float(resolve_drums_bpm(drums_wav))
+    bpm_source = "madmom"
+    beat_times: list[float] = []
+    detected_bpm: float | None = None
+    beat_grid_bpm: float | None = None
+    bpm_adjustment: str | None = None
+    try:
+        from madmom.features.tempo import TempoEstimationProcessor
+        from madmom.features.beats import DBNBeatTrackingProcessor, RNNBeatProcessor
+
+        act = RNNBeatProcessor()(str(source_audio))
+        tempi = TempoEstimationProcessor(fps=100)(act)
+        detected_bpm = float(tempi[0][0])
+        beat_times = [float(t) for t in DBNBeatTrackingProcessor(fps=100)(act)]
+        beat_grid_bpm = _bpm_from_beat_times(beat_times)
+        bpm, bpm_adjustment = _choose_consistent_bpm(detected_bpm, beat_grid_bpm)
+        if bpm_adjustment != "tempo_estimate":
+            bpm_source = "madmom_beat_grid"
+    except Exception:
+        if not drums_wav.is_file():
+            raise FileNotFoundError(f"drums.wav not found: {drums_wav}")
+        bpm = float(resolve_drums_bpm(drums_wav))
+        bpm_source = "fallback_drums"
     return {
         "bpm": bpm,
+        "bpmSource": bpm_source,
+        "detectedTempoBpm": detected_bpm,
+        "beatGridBpm": beat_grid_bpm,
+        "bpmAdjustment": bpm_adjustment,
+        "beatTimes": beat_times,
         "beats": config.DEFAULT_BEATS,
         "beatType": config.DEFAULT_BEAT_TYPE,
         "timeSignature": f"{config.DEFAULT_BEATS}/{config.DEFAULT_BEAT_TYPE}",
@@ -71,7 +105,50 @@ def _analyze_rhythm(stem_dir: Path) -> dict[str, Any]:
     }
 
 
-def _run_drums_and_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
+def _bpm_from_beat_times(beat_times: list[float]) -> float | None:
+    if len(beat_times) < 4:
+        return None
+
+    intervals = [
+        float(b) - float(a)
+        for a, b in zip(beat_times, beat_times[1:])
+        if 0.2 <= float(b) - float(a) <= 2.0
+    ]
+    if not intervals:
+        return None
+
+    intervals.sort()
+    median_interval = intervals[len(intervals) // 2]
+    if median_interval <= 0:
+        return None
+    return 60.0 / median_interval
+
+
+def _choose_consistent_bpm(detected_bpm: float, beat_grid_bpm: float | None) -> tuple[float, str]:
+    if beat_grid_bpm is None or beat_grid_bpm <= 0:
+        return float(detected_bpm), "tempo_estimate"
+
+    detected = float(detected_bpm)
+    beat_grid = float(beat_grid_bpm)
+    if detected <= 0:
+        return beat_grid, "beat_grid"
+
+    ratio = beat_grid / detected
+    # madmom can report the half-time tempo while DBNBeatTrackingProcessor emits
+    # the actual beat grid. All downstream extractors must receive one shared
+    # grid, so prefer beatTimes when the disagreement is an octave relation.
+    if 1.75 <= ratio <= 2.25:
+        return detected * 2.0, "beat_grid_octave_corrected"
+    if 0.44 <= ratio <= 0.57:
+        return detected / 2.0, "beat_grid_octave_corrected"
+
+    if abs(beat_grid - detected) / detected <= 0.08:
+        return beat_grid, "beat_grid_refined"
+
+    return detected, "tempo_estimate"
+
+
+def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
     from bandi_score.pipeline import run_score_pipeline
 
     result = run_score_pipeline(
@@ -79,11 +156,67 @@ def _run_drums_and_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any
         work_dir=job_dir,
         tempo_bpm=float(analysis["bpm"]),
         beat_division=int(analysis["beatDivision"]),
-        melody_source="vocals" if (stem_dir / "vocals.wav").is_file() else None,
-        melody_backend="pyin",
+        melody_source=None,
         guitar_source=None,
     )
-    return {key: Path(value) for key, value in result.items() if isinstance(value, Path)}
+    out = {key: Path(value) for key, value in result.items() if isinstance(value, Path)}
+    if "drums_midi" in out:
+        raw_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_drums.mid"
+        _move_path(out["drums_midi"], raw_midi)
+        out["raw_drums_midi"] = raw_midi
+        out.pop("drums_midi", None)
+    return out
+
+
+def _run_vocal_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
+    vocals_wav = stem_dir / "vocals.wav"
+    if not vocals_wav.is_file():
+        return {}
+
+    from bandi_score.melody.chordmini_stage import process_melody
+
+    bpm = float(analysis["bpm"])
+    midi_path = _raw_midi_dir(job_dir) / f"{stem_dir.name}_vocal_melody.mid"
+    generated_midi = process_melody(
+        input_audio=vocals_wav,
+        work_dir=job_dir,
+        with_lyrics=True,
+        bpm=bpm,
+    )
+    _move_path(generated_midi, midi_path)
+    return {"raw_vocal_melody_midi": midi_path}
+
+
+def _run_guitar(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
+    guitar_wav = stem_dir / "guitar.wav"
+    if not guitar_wav.is_file():
+        guitar_wav = stem_dir / "other.wav"
+    if not guitar_wav.is_file():
+        return {}
+
+    from bandi_score.guitar.chordmini_stage import process_guitar_chordmini
+    from bandi_score.melody.transcriber import extract_melody_midi_basic_pitch
+
+    bpm = float(analysis["bpm"])
+
+    chord_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_guitar_chords.mid"
+    _chord_result, generated_chord_midi = process_guitar_chordmini(
+        input_audio=guitar_wav,
+        work_dir=job_dir,
+        bpm=bpm,
+    )
+    _move_path(generated_chord_midi, chord_midi)
+
+    melody_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_guitar_melody.mid"
+    extract_melody_midi_basic_pitch(
+        guitar_wav,
+        melody_midi,
+        midi_tempo=bpm,
+    )
+    return {
+        "raw_guitar_chords_midi": chord_midi,
+        "raw_guitar_melody_midi": melody_midi,
+    }
 
 
 def _run_bass(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
@@ -91,11 +224,9 @@ def _run_bass(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[s
     if not bass_wav.is_file():
         return {}
 
-    from export_bass_tab_pyin import midi_to_tab_notes, write_tab_musicxml
     from transcribe_bass_pyin import transcribe_bass_with_pyin
 
-    midi_path = job_dir / "midi" / f"{stem_dir.name}_bass.mid"
-    xml_path = job_dir / "score" / f"{stem_dir.name}_bass.musicxml"
+    midi_path = _raw_midi_dir(job_dir) / f"{stem_dir.name}_bass.mid"
     bpm = float(analysis["bpm"])
     transcribe_bass_with_pyin(
         input_wav=bass_wav,
@@ -117,45 +248,387 @@ def _run_bass(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[s
         attack_delta=0.07,
         fill_rest_grids=1,
         score_start_time=0.0,
+        quantize=False,
     )
-    tab_notes = midi_to_tab_notes(midi_path=midi_path, bpm=bpm, max_fret=12)
-    write_tab_musicxml(
-        tab_notes=tab_notes,
-        output_xml=xml_path,
-        title=f"{stem_dir.name} Bass",
-        bpm=bpm,
-        beats=int(analysis["beats"]),
-        beat_type=int(analysis["beatType"]),
-        fill_rest_divisions=3,
-    )
-    return {"bass_midi": midi_path, "bass_musicxml": xml_path}
+    return {"raw_bass_midi": midi_path}
 
 
 def _run_piano(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
-    piano_wav = stem_dir / "piano.wav"
-    if not piano_wav.is_file():
+    input_midi = job_dir / "midi" / f"{stem_dir.name}_arrangement_input.mid"
+    if not input_midi.is_file():
         return {}
 
-    from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
-    from bandi_score.melody.transcriber import extract_melody_midi_basic_pitch
+    from bandi_score.arrangement.arrangement_song import generate_piano_only
+    from bandi_score.arrangement.postprocess_piano_midi import postprocess_piano_midi
 
-    midi_path = job_dir / "midi" / f"{stem_dir.name}_piano.mid"
-    xml_path = job_dir / "score" / f"{stem_dir.name}_piano.musicxml"
-    extract_melody_midi_basic_pitch(
-        piano_wav,
-        midi_path,
-        midi_tempo=float(analysis["bpm"]),
+    raw_midi = job_dir / "midi" / f"{stem_dir.name}_piano_raw.mid"
+    playable_midi = job_dir / "midi" / f"{stem_dir.name}_piano_playable.mid"
+
+    generate_piano_only(
+        input_midi=input_midi,
+        output_midi=raw_midi,
+        piano_model=config.ARRANGEMENT_PIANO_MODEL,
+        device=config.ARRANGEMENT_DEVICE,
     )
-    melody_midi_to_musicxml(
-        midi_path,
-        xml_path,
-        tempo_bpm=float(analysis["bpm"]),
-    )
-    return {"piano_midi": midi_path, "piano_musicxml": xml_path}
+    postprocess_piano_midi(str(raw_midi), str(playable_midi))
+    return {"piano_raw_midi": raw_midi, "piano_midi": playable_midi}
 
 
-def _write_manifest(job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> Path:
+def _move_path(src: Path, dst: Path) -> Path:
+    src = Path(src)
+    dst = Path(dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() == dst.resolve():
+        return dst
+    if dst.exists():
+        dst.unlink()
+    shutil.move(str(src), str(dst))
+    return dst
+
+
+def _build_arrangement_input(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
+    midi_keys = [
+        "vocal_melody_midi",
+        "guitar_chords_midi",
+        "guitar_melody_midi",
+        "drums_midi",
+        "bass_midi",
+    ]
+    midi_by_key = {key: outputs[key] for key in midi_keys if key in outputs and outputs[key].is_file()}
+    if not midi_by_key:
+        return {}
+
+    out_path = job_dir / "midi" / f"{stem_dir.name}_arrangement_input.mid"
+    _merge_midis(midi_by_key, out_path, analysis=analysis)
+    return {"arrangement_input_midi": out_path}
+
+
+def _merge_midis(midi_by_key: dict[str, Path], output_midi: Path, *, analysis: dict[str, Any]) -> Path:
+    import pretty_midi
+
+    bpm = float(analysis["bpm"])
+
+    output_midi.parent.mkdir(parents=True, exist_ok=True)
+    merged = pretty_midi.PrettyMIDI(initial_tempo=float(bpm))
+    merged.time_signature_changes = [
+        pretty_midi.TimeSignature(config.DEFAULT_BEATS, config.DEFAULT_BEAT_TYPE, 0.0)
+    ]
+
+    for key, midi_path in midi_by_key.items():
+        pm = pretty_midi.PrettyMIDI(str(midi_path))
+        for inst in pm.instruments:
+            copied = deepcopy(inst)
+            if not copied.name:
+                copied.name = Path(midi_path).stem
+            merged.instruments.append(copied)
+
+    merged.write(str(output_midi))
+    return output_midi
+
+
+def _resolve_grid_offset(drum_midi: Path | None, analysis: dict[str, Any], quarter_sec: float) -> tuple[float, str]:
+    # beatTimes[0] is the first detected musical beat, not the score's bar-zero.
+    # Using it as a MIDI grid offset shifts every part by an arbitrary fraction
+    # of a beat and makes merged arrangement input sound loose.
+    return 0.0, "bpm_zero"
+
+
+def _infer_drum_grid_offset(drum_midi: Path | None, quarter_sec: float) -> float | None:
+    if drum_midi is None or not Path(drum_midi).is_file():
+        return None
+
+    try:
+        import pretty_midi
+
+        pm = pretty_midi.PrettyMIDI(str(drum_midi))
+    except Exception:
+        return None
+
+    beat_anchor_pitches = {35, 36, 38, 40}
+    starts = [
+        float(note.start)
+        for inst in pm.instruments
+        for note in inst.notes
+        if int(note.pitch) in beat_anchor_pitches
+    ]
+    if not starts:
+        starts = [float(note.start) for inst in pm.instruments for note in inst.notes]
+    if not starts:
+        return None
+
+    # Bin at 1/16-beat resolution to avoid tiny MIDI serialization jitter.
+    bin_size = quarter_sec / 16.0
+    bins: dict[int, int] = {}
+    for start in starts:
+        idx = int(round((start % quarter_sec) / bin_size)) % 16
+        bins[idx] = bins.get(idx, 0) + 1
+    best_idx = max(bins, key=bins.get)
+    return float(best_idx * bin_size)
+
+
+def _snap_instrument_notes(
+    inst: Any,
+    *,
+    part_key: str,
+    quarter_sec: float,
+    beat_division: int,
+    grid_offset: float,
+) -> None:
+    if not inst.notes:
+        return
+
+    if part_key == "guitar_chords_midi":
+        step = quarter_sec
+    else:
+        step = quarter_sec / float(max(1, beat_division))
+
+    min_duration = max(step, 0.03)
+    for note in inst.notes:
+        start = _snap_time(float(note.start), step=step, offset=grid_offset)
+        end = _snap_time(float(note.end), step=step, offset=grid_offset)
+        if end <= start:
+            end = start + min_duration
+        note.start = max(0.0, start)
+        note.end = max(note.start + 0.03, end)
+
+
+def _snap_time(value: float, *, step: float, offset: float) -> float:
+    if step <= 0:
+        return value
+    return round((value - offset) / step) * step + offset
+
+
+def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
+    import pretty_midi
+
+    bpm = float(analysis["bpm"])
+    quarter_sec = 60.0 / bpm
+    grid_offset, grid_source = _resolve_grid_offset(outputs.get("raw_drums_midi"), analysis, quarter_sec)
+    analysis["gridSource"] = grid_source
+    analysis["gridOffsetSeconds"] = grid_offset
+
+    mapping = {
+        "raw_drums_midi": "drums_midi",
+        "raw_vocal_melody_midi": "vocal_melody_midi",
+        "raw_guitar_chords_midi": "guitar_chords_midi",
+        "raw_guitar_melody_midi": "guitar_melody_midi",
+        "raw_bass_midi": "bass_midi",
+    }
+    quantized: dict[str, Path] = {}
+    for raw_key, out_key in mapping.items():
+        raw_path = outputs.get(raw_key)
+        if raw_path is None or not raw_path.is_file():
+            continue
+        out_path = _quantized_midi_dir(job_dir) / f"{stem_dir.name}_{out_key.removesuffix('_midi')}.mid"
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        pm = pretty_midi.PrettyMIDI(str(raw_path))
+        for inst in pm.instruments:
+            _snap_instrument_notes(
+                inst,
+                part_key=out_key,
+                quarter_sec=quarter_sec,
+                beat_division=int(analysis.get("beatDivision", config.BEAT_DIVISION)),
+                grid_offset=grid_offset,
+            )
+            if out_key == "drums_midi":
+                inst.is_drum = True
+                inst.name = inst.name or "Percussion"
+                _postprocess_quantized_drum_instrument(inst, min_duration=quarter_sec / 4.0)
+        pm.write(str(out_path))
+        if out_key == "bass_midi":
+            from transcribe_bass_pyin import postprocess_quantized_bass_midi
+
+            postprocess_quantized_bass_midi(
+                input_midi=out_path,
+                output_midi=out_path,
+                bpm=bpm,
+                grid=16,
+                fill_rest_grids=1,
+            )
+        quantized[out_key] = out_path
+    return quantized
+
+
+def _postprocess_quantized_drum_instrument(inst: Any, *, min_duration: float) -> None:
+    if not inst.notes:
+        return
+
+    grouped: dict[tuple[float, int], Any] = {}
+    for note in sorted(inst.notes, key=lambda n: (float(n.start), int(n.pitch), -int(n.velocity))):
+        key = (round(float(note.start), 6), int(note.pitch))
+        prev = grouped.get(key)
+        if prev is None or int(note.velocity) > int(prev.velocity):
+            note.end = max(float(note.start) + min_duration, float(note.end))
+            grouped[key] = note
+
+    max_voices_per_slot = 3
+    by_start: dict[float, list[Any]] = {}
+    for note in grouped.values():
+        by_start.setdefault(round(float(note.start), 6), []).append(note)
+
+    cleaned = []
+    for start, notes in by_start.items():
+        notes.sort(key=lambda n: _drum_pitch_priority(int(n.pitch)))
+        for note in notes[:max_voices_per_slot]:
+            note.start = max(0.0, float(note.start))
+            note.end = max(float(note.start) + min_duration, float(note.end))
+            cleaned.append(note)
+    inst.notes = sorted(cleaned, key=lambda n: (float(n.start), int(n.pitch)))
+
+
+def _drum_pitch_priority(pitch: int) -> int:
+    priority = {
+        36: 0,  # kick
+        38: 1,  # snare
+        42: 2,  # closed hh
+        46: 3,  # open hh
+        49: 4,  # crash
+        51: 5,  # ride
+        43: 6,
+        47: 7,
+        50: 8,
+    }
+    return priority.get(int(pitch), 99)
+
+def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
+    bpm = float(analysis["bpm"])
+    beat_division = int(analysis.get("beatDivision", config.BEAT_DIVISION))
+    drum_xml = outputs.get("drums_musicxml")
+    score_dir = job_dir / "score"
+    guitar_score_dir = score_dir / "guitar"
+    exported: dict[str, Path] = {}
+
+    if outputs.get("vocal_melody_midi"):
+        from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
+
+        xml = score_dir / f"{stem_dir.name}_vocal_melody.musicxml"
+        exported["vocal_melody_musicxml"] = melody_midi_to_musicxml(
+            outputs["vocal_melody_midi"], xml, tempo_bpm=bpm
+        )
+
+    if outputs.get("guitar_chords_midi"):
+        from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
+
+        xml = guitar_score_dir / f"{stem_dir.name}_guitar_chords.musicxml"
+        exported["guitar_chords_musicxml"] = melody_midi_to_guitar_musicxml(
+            outputs["guitar_chords_midi"],
+            xml,
+            tempo_bpm=bpm,
+            drum_musicxml_path=drum_xml,
+            beat_division=beat_division,
+            monophonic_onset=False,
+            guitar_friendly=False,
+        )
+
+    if outputs.get("guitar_melody_midi"):
+        from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
+
+        xml = guitar_score_dir / f"{stem_dir.name}_guitar_melody.musicxml"
+        exported["guitar_melody_musicxml"] = melody_midi_to_guitar_musicxml(
+            outputs["guitar_melody_midi"],
+            xml,
+            tempo_bpm=bpm,
+            drum_musicxml_path=drum_xml,
+            beat_division=beat_division,
+            guitar_friendly=True,
+        )
+
+    if outputs.get("bass_midi"):
+        from export_bass_tab_pyin import midi_to_tab_notes, write_tab_musicxml
+
+        xml = score_dir / f"{stem_dir.name}_bass.musicxml"
+        tab_notes = midi_to_tab_notes(midi_path=outputs["bass_midi"], bpm=bpm, max_fret=12)
+        write_tab_musicxml(
+            tab_notes=tab_notes,
+            output_xml=xml,
+            title=f"{stem_dir.name} Bass",
+            bpm=bpm,
+            beats=int(analysis["beats"]),
+            beat_type=int(analysis["beatType"]),
+            fill_rest_divisions=3,
+        )
+        exported["bass_musicxml"] = xml
+
+    if outputs.get("piano_midi"):
+        from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
+
+        xml = score_dir / f"{stem_dir.name}_piano_playable.musicxml"
+        exported["piano_musicxml"] = melody_midi_to_musicxml(outputs["piano_midi"], xml, tempo_bpm=bpm)
+
+    if drum_xml is not None and Path(drum_xml).is_file():
+        exported["drums_musicxml"] = Path(drum_xml)
+
+    full_score_parts = [
+        exported.get("vocal_melody_musicxml"),
+        exported.get("guitar_chords_musicxml"),
+        exported.get("guitar_melody_musicxml"),
+        exported.get("bass_musicxml"),
+        exported.get("drums_musicxml"),
+        exported.get("piano_musicxml"),
+    ]
+    full_score_path = score_dir / f"{stem_dir.name}_full_score.musicxml"
+    merged = _merge_musicxml_parts([p for p in full_score_parts if p is not None], full_score_path)
+    if merged is not None:
+        exported["full_score_musicxml"] = merged
+
+    return exported
+
+
+def _merge_musicxml_parts(part_files: list[Path], output_xml: Path) -> Path | None:
+    existing = [Path(p) for p in part_files if Path(p).is_file()]
+    if not existing:
+        return None
+
+    first_root = ET.parse(str(existing[0])).getroot()
+    out_root = ET.Element(first_root.tag, dict(first_root.attrib))
+    version = first_root.attrib.get("version")
+    if version:
+        out_root.set("version", version)
+
+    work = first_root.find("work")
+    if work is not None:
+        out_root.append(deepcopy(work))
+    movement_title = first_root.find("movement-title")
+    if movement_title is not None:
+        out_root.append(deepcopy(movement_title))
+
+    out_part_list = ET.SubElement(out_root, "part-list")
+    part_index = 1
+    for xml_path in existing:
+        root = ET.parse(str(xml_path)).getroot()
+        part_list = root.find("part-list")
+        parts = root.findall("part")
+        if part_list is None or not parts:
+            continue
+
+        score_parts = part_list.findall("score-part")
+        for i, part in enumerate(parts):
+            new_id = f"P{part_index}"
+            score_part = score_parts[i] if i < len(score_parts) else None
+            if score_part is not None:
+                score_part_copy = deepcopy(score_part)
+            else:
+                score_part_copy = ET.Element("score-part")
+                ET.SubElement(score_part_copy, "part-name").text = f"Part {part_index}"
+            score_part_copy.set("id", new_id)
+            out_part_list.append(score_part_copy)
+
+            part_copy = deepcopy(part)
+            part_copy.set("id", new_id)
+            out_root.append(part_copy)
+            part_index += 1
+
+    if part_index == 1:
+        return None
+
+    output_xml.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(out_root).write(str(output_xml), encoding="utf-8", xml_declaration=True)
+    return output_xml
+
+
+def _write_manifest(job_dir: Path, title: str, analysis: dict[str, Any], outputs: dict[str, Path]) -> Path:
     manifest = {
+        "title": title,
         "analysis": analysis,
         "outputs": {key: str(path) for key, path in sorted(outputs.items())},
         "resultPdf": "BandiBE currently serves classpath pdf/test.pdf for completed jobs.",
@@ -181,21 +654,36 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
     stem_dir = _separate_stems(source_mp3, job_dir)
 
     stage("ANALYZING_RHYTHM")
-    analysis = _analyze_rhythm(stem_dir)
+    analysis = _analyze_rhythm(source_mp3, stem_dir)
 
     outputs: dict[str, Path] = {"source_mp3": source_mp3}
 
-    stage("TRANSCRIBING_DRUMS_MELODY")
-    outputs.update(_run_drums_and_melody(stem_dir, job_dir, analysis))
+    stage("TRANSCRIBING_DRUMS")
+    outputs.update(_run_drums(stem_dir, job_dir, analysis))
+
+    stage("TRANSCRIBING_VOCAL_MELODY")
+    outputs.update(_run_vocal_melody(stem_dir, job_dir, analysis))
+
+    stage("TRANSCRIBING_GUITAR")
+    outputs.update(_run_guitar(stem_dir, job_dir, analysis, outputs))
 
     stage("TRANSCRIBING_BASS")
     outputs.update(_run_bass(stem_dir, job_dir, analysis))
 
-    stage("TRANSCRIBING_PIANO")
+    stage("QUANTIZING_PARTS_TO_GRID")
+    outputs.update(_quantize_parts_to_grid(stem_dir, job_dir, analysis, outputs))
+
+    stage("BUILDING_ARRANGEMENT_INPUT")
+    outputs.update(_build_arrangement_input(stem_dir, job_dir, analysis, outputs))
+
+    stage("GENERATING_PIANO")
     outputs.update(_run_piano(stem_dir, job_dir, analysis))
 
+    stage("EXPORTING_SCORES")
+    outputs.update(_export_scores(stem_dir, job_dir, analysis, outputs))
+
     stage("FINALIZING")
-    outputs["manifest"] = _write_manifest(job_dir, analysis, outputs)
+    outputs["manifest"] = _write_manifest(job_dir, source_mp3.stem or stem_dir.name, analysis, outputs)
 
     return analysis, {key: str(path) for key, path in sorted(outputs.items())}
 
