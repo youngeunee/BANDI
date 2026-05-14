@@ -117,6 +117,15 @@ public class GoogleLoginController {
                 return true;
             }
 
+            URI frontendCallbackUri = URI.create(frontendCallbackUrl);
+            if (scheme != null
+                    && host != null
+                    && scheme.equals(frontendCallbackUri.getScheme())
+                    && host.equals(frontendCallbackUri.getHost())
+                    && parsedUri.getPort() == frontendCallbackUri.getPort()) {
+                return true;
+            }
+
             return "http".equals(scheme) && ("localhost".equals(host) || "127.0.0.1".equals(host));
         } catch (IllegalArgumentException exception) {
             return false;
