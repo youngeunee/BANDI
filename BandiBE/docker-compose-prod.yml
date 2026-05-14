@@ -47,6 +47,10 @@ services:
       NODE_ENV: production
       API_BASE_URL: http://spring:8080
       API_SHEET_MUSIC_GENERATE_PATH: /api/sheet-music/generate
+      AUTH_SECRET: ${AUTH_SECRET}
+      BASE_URL: ${BASE_URL}
+
+
     networks:
       - bandi-network
 

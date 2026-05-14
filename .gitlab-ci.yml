@@ -33,7 +33,11 @@ build_frontend:
   tags:
     - spring-deploy
   script:
-    - docker build -t "$FRONTEND_IMAGE" ./FE
+    - >
+      docker build
+      --build-arg NEXT_PUBLIC_AUTH_OAUTH_ENTRY="$NEXT_PUBLIC_AUTH_OAUTH_ENTRY"
+      --build-arg NEXT_PUBLIC_OAUTH_REDIRECT_URI="$NEXT_PUBLIC_OAUTH_REDIRECT_URI"
+      -t "$FRONTEND_IMAGE" ./FE
   rules:
     - if: '$CI_COMMIT_BRANCH == "dev"'
       changes:
