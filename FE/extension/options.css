@@ -22,6 +22,21 @@ h1 {
   line-height: 32px;
 }
 
+.apiPanel {
+  margin-bottom: 18px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid #d4d4d8;
+  background: #ffffff;
+}
+
+.apiPanel code {
+  font-size: 11px;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: #f4f4f5;
+}
+
 .field {
   display: flex;
   flex-direction: column;

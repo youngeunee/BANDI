@@ -9,6 +9,25 @@
   <body>
     <main class="page">
       <h1>Bandi 확장 프로그램 설정</h1>
+
+      <section class="apiPanel" aria-label="API 서버">
+        <label class="field" for="apiBaseUrl">
+          API 서버 베이스 URL
+          <input
+            id="apiBaseUrl"
+            type="url"
+            inputmode="url"
+            spellcheck="false"
+            placeholder="https://bandi.io.kr"
+            autocomplete="off"
+          />
+          <small>
+            Next 웹의 <code>BASE_URL</code>과는 <strong>별도</strong>입니다. 로컬 Spring만 쓸 때는 예:
+            <code>http://127.0.0.1:8080</code> — 비우면 <code>https://bandi.io.kr</code> 로 요청합니다.
+          </small>
+        </label>
+      </section>
+
       <section class="toggles" aria-label="동작 설정">
         <label class="toggleRow">
           <span class="toggleText">

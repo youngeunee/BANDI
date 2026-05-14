@@ -1,5 +1,7 @@
+/** 웹 FE의 `BASE_URL`과 별개입니다. 운영 기본값이며, 옵션에서 바꿀 수 있습니다. */
 const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
 const POLL_INTERVAL_MS = 3000;
+const SYNC_API_BASE_KEY = "apiBaseUrl";
 
 const sourceUrlInput = document.getElementById("sourceUrl");
 const useCurrentTabButton = document.getElementById("useCurrentTab");
@@ -9,6 +11,7 @@ const autoUploadSheetToggle = document.getElementById("autoUploadSheet");
 const accountStatus = document.getElementById("accountStatus");
 const googleLoginButton = document.getElementById("googleLogin");
 const googleLogoutButton = document.getElementById("googleLogout");
+const oauthSetupWarn = document.getElementById("oauthSetupWarn");
 const jobPanel = document.getElementById("jobPanel");
 const jobLabel = document.getElementById("jobLabel");
 const jobMeta = document.getElementById("jobMeta");
@@ -17,7 +20,7 @@ const statusText = document.getElementById("statusText");
 const refreshStatusButton = document.getElementById("refreshStatus");
 const downloadPdfButton = document.getElementById("downloadPdf");
 
-const apiBaseUrl = DEFAULT_API_BASE_URL;
+let apiBaseUrl = DEFAULT_API_BASE_URL;
 let currentJobId = null;
 let currentResultPdfUrl = null;
 let pollingTimer = null;
@@ -35,6 +38,19 @@ const statusView = {
   DONE: { label: "완료", progress: 100, text: "PDF가 준비되었습니다. 다운로드를 시작합니다." },
   FAILED: { label: "실패", progress: 100, text: "작업에 실패했습니다." },
 };
+
+async function getResolvedApiBaseUrl() {
+  try {
+    const stored = await chrome.storage.sync.get({ [SYNC_API_BASE_KEY]: "" });
+    const raw = String(stored[SYNC_API_BASE_KEY] ?? "").trim();
+    if (raw.length > 0 && /^https?:\/\//i.test(raw)) {
+      return raw.replace(/\/$/, "");
+    }
+  } catch (_) {
+    // ignore
+  }
+  return DEFAULT_API_BASE_URL;
+}
 
 function buildApiUrl(path) {
   return `${apiBaseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
@@ -183,14 +199,40 @@ async function saveSettings(next) {
   autoUploadSheetToggle.checked = autoUploadSheet;
 }
 
+/**
+ * `getAuthToken`은 실패 시 `chrome.runtime.lastError`에 사유가 들어갑니다.
+ * Promise만 await 하면 빈 토큰 + 일반 메시지로 끝나는 경우가 있어 콜백으로 처리합니다.
+ */
+function getAuthTokenAsync(interactive) {
+  return new Promise((resolve, reject) => {
+    try {
+      chrome.identity.getAuthToken({ interactive: Boolean(interactive) }, (token) => {
+        const last = chrome.runtime.lastError;
+        if (last?.message) {
+          reject(new Error(last.message));
+          return;
+        }
+        if (typeof token !== "string" || token.length === 0) {
+          reject(
+            new Error(
+              "Google 토큰을 가져오지 못했습니다. (응답 없음 — manifest의 oauth2 client_id·확장 ID·동의 화면을 확인하세요.)",
+            ),
+          );
+          return;
+        }
+        resolve(token);
+      });
+    } catch (e) {
+      reject(e instanceof Error ? e : new Error(String(e)));
+    }
+  });
+}
+
 async function ensureGoogleLogin(interactive) {
   if (!chrome.identity?.getAuthToken) {
     throw new Error("chrome.identity를 사용할 수 없습니다. manifest에 identity 권한과 oauth2 설정이 필요합니다.");
   }
-  const token = await chrome.identity.getAuthToken({ interactive: Boolean(interactive) });
-  if (typeof token !== "string" || token.length === 0) {
-    throw new Error("Google 토큰을 가져오지 못했습니다.");
-  }
+  const token = await getAuthTokenAsync(interactive);
   await saveGoogleToken(token);
   const email = await fetchGoogleEmail(token);
   renderAccountStatus(email);
@@ -321,9 +363,29 @@ async function submitJob() {
   }
 }
 
+function renderOAuthClientHint() {
+  if (!oauthSetupWarn) {
+    return;
+  }
+  try {
+    const cid = chrome.runtime.getManifest()?.oauth2?.client_id ?? "";
+    if (typeof cid === "string" && cid.includes("REPLACE_WITH")) {
+      oauthSetupWarn.hidden = false;
+      oauthSetupWarn.textContent =
+        "Google 로그인: manifest.json의 oauth2 client_id를 GCP에서 발급한 Chrome 확장용 클라이언트 ID로 바꿔 주세요. (웹 로그인용 ID와는 다릅니다.)";
+    } else {
+      oauthSetupWarn.hidden = true;
+    }
+  } catch (_) {
+    oauthSetupWarn.hidden = true;
+  }
+}
+
 async function init() {
   void chrome.action.setBadgeText({ text: "" });
   void chrome.action.setTitle({ title: "Bandi" });
+  apiBaseUrl = await getResolvedApiBaseUrl();
+  renderOAuthClientHint();
   await loadSettings();
   sourceUrlInput.value = await getActiveTabUrl();
   renderJob("PENDING", { message: "현재 URL을 전송할 준비가 되었습니다." });
@@ -367,7 +429,16 @@ autoUploadSheetToggle.addEventListener("change", () => {
 });
 
 googleLoginButton.addEventListener("click", () => {
-  void ensureGoogleLogin(true);
+  void (async () => {
+    try {
+      await ensureGoogleLogin(true);
+    } catch (e) {
+      jobPanel.hidden = false;
+      renderJob("FAILED", {
+        message: e instanceof Error ? e.message : String(e),
+      });
+    }
+  })();
 });
 
 googleLogoutButton.addEventListener("click", async () => {
