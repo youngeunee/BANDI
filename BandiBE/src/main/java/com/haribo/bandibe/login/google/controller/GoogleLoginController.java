@@ -117,6 +117,10 @@ public class GoogleLoginController {
                 return true;
             }
 
+            if ("https".equals(scheme) && "bandi.io.kr".equals(host)) {
+                return true;
+            }
+
             URI frontendCallbackUri = URI.create(frontendCallbackUrl);
             if (scheme != null
                     && host != null
