@@ -3,19 +3,23 @@ import { ACCEPT_AUDIO_ONLY } from "@/shared/constants/upload";
 import { SpeakerIcon } from "@/shared/ui/speaker-icon";
 
 type UploadSectionProps = {
-  instruction: string;
+  instruction?: string;
   onFileChange?: (file: File | null) => void;
+  disabled?: boolean;
 };
 
-export function UploadSection({ instruction, onFileChange }: UploadSectionProps) {
+export function UploadSection({ instruction, onFileChange, disabled = false }: UploadSectionProps) {
   return (
     <div className={styles.root}>
-      <p className={styles.instruction}>{instruction}</p>
-      <label className={styles.dropzone}>
+      {instruction?.trim() ? (
+        <p className={styles.instruction}>{instruction}</p>
+      ) : null}
+      <label className={`${styles.dropzone} ${disabled ? styles.dropzoneDisabled : ""}`}>
         <input
           type="file"
           accept={ACCEPT_AUDIO_ONLY}
           className={styles.fileInput}
+          disabled={disabled}
           onChange={(e) => {
             const file = e.target.files?.[0] ?? null;
             onFileChange?.(file);

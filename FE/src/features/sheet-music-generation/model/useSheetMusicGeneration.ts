@@ -18,18 +18,18 @@ export function useSheetMusicGeneration() {
     setStatus("idle");
   }, []);
 
-  const generate = useCallback(async () => {
-    if (!audioFile) {
-      setErrorMessage("먼저 오디오 파일을 선택해 주세요.");
-      setStatus("error");
-      return;
-    }
+  const reset = useCallback(() => {
+    setAudioFile(null);
+    setErrorMessage(null);
+    setStatus("idle");
+  }, []);
 
+  const runGenerateWithFile = useCallback(async (file: File) => {
     setStatus("loading");
     setErrorMessage(null);
 
     try {
-      await sheetMusicApi.postSheetMusicGenerate(audioFile);
+      await sheetMusicApi.postSheetMusicGenerate(file);
       setStatus("success");
     } catch (e: unknown) {
       setStatus("error");
@@ -41,12 +41,33 @@ export function useSheetMusicGeneration() {
         setErrorMessage("요청에 실패했습니다.");
       }
     }
-  }, [audioFile]);
+  }, []);
+
+  const generate = useCallback(async () => {
+    if (!audioFile) {
+      setErrorMessage("먼저 오디오 파일을 선택해 주세요.");
+      setStatus("error");
+      return;
+    }
+
+    await runGenerateWithFile(audioFile);
+  }, [audioFile, runGenerateWithFile]);
+
+  const submitWithFile = useCallback(
+    async (file: File) => {
+      setAudioFile(file);
+      setErrorMessage(null);
+      await runGenerateWithFile(file);
+    },
+    [runGenerateWithFile],
+  );
 
   return {
     audioFile,
     pickFile,
     generate,
+    submitWithFile,
+    reset,
     status,
     errorMessage,
     isLoading: status === "loading",

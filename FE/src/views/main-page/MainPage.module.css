@@ -608,11 +608,68 @@ button.thumbLink {
   letter-spacing: -0.02em;
 }
 
-.fab {
+.fabRegionBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  background: transparent;
+  cursor: default;
+}
+
+.fabStack {
   position: fixed;
   right: max(1.35rem, env(safe-area-inset-right, 0px));
   bottom: calc(5.35rem + env(safe-area-inset-bottom, 0px));
   z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.45rem;
+  pointer-events: none;
+}
+
+.fabStack > * {
+  pointer-events: auto;
+}
+
+.addSheetMenu {
+  box-sizing: border-box;
+  min-width: 11.5rem;
+  padding: 0.35rem;
+  border-radius: 12px;
+  border: 1px solid var(--separator);
+  background: var(--elevated);
+  color: var(--text);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+}
+
+.addSheetMenuBtn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.55rem 0.65rem;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: inherit;
+  letter-spacing: -0.02em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.addSheetMenuBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.addSheetMenuBtn:active {
+  transform: scale(0.99);
+}
+
+.fab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -668,6 +725,41 @@ button.thumbLink {
   background: var(--elevated);
   color: var(--text);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+
+.modalAddSheet {
+  max-width: 24rem;
+}
+
+.modalFileOnly {
+  max-width: 20rem;
+  padding: 1rem 1rem 0.85rem;
+}
+
+.modalFileBody {
+  display: flex;
+  max-height: min(68dvh, 28rem);
+  flex-direction: column;
+  gap: 0.65rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 0.1rem;
+}
+
+.modalError {
+  margin: 0;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #fca5a5;
+}
+
+.modalSuccess {
+  margin: 0;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #6ee7b7;
 }
 
 .modalTitle {
