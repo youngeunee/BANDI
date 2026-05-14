@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bandi 로그인</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        background: #1a1a1a;
+        color: #eee;
+        margin: 0;
+        padding: 24px;
+        min-height: 100vh;
+      }
+      h1 {
+        font-size: 1.15rem;
+        font-weight: 600;
+      }
+      #hint {
+        margin-top: 8px;
+        color: #aaa;
+        font-size: 0.9rem;
+      }
+      #status {
+        margin-top: 16px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .err {
+        color: #ff6b6b;
+      }
+      .ok {
+        color: #6bcf7f;
+      }
+      #retry {
+        margin-top: 18px;
+        padding: 8px 16px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Bandi — Google 로그인</h1>
+    <p id="hint">잠시만 기다려 주세요…</p>
+    <p id="status"></p>
+    <button id="retry" type="button" hidden>다시 시도</button>
+    <script src="oauth-bridge.js"></script>
+  </body>
+</html>

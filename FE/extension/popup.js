@@ -27,9 +27,16 @@ let pollingTimer = null;
 let isDownloading = false;
 let autoDownloadPdf = true;
 let autoUploadSheet = false;
-let googleAccessToken = null;
+/** Bandi 백엔드 JWT — 로그인 전용 탭(`oauth-bridge`)에서 저장 (설정 페이지 경유 없음) */
+let bandiAccessToken = null;
 
-const GOOGLE_TOKEN_STORAGE_KEY = "googleAccessToken";
+const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
+const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
+const OAUTH_BRIDGE_FILE = "oauth-bridge.html";
+
+function startBandiOAuthTab() {
+  void chrome.tabs.create({ url: chrome.runtime.getURL(OAUTH_BRIDGE_FILE) });
+}
 
 const statusView = {
   PENDING: { label: "대기 중", progress: 18, text: "작업이 생성되었습니다." },
@@ -111,43 +118,47 @@ async function loadSettings() {
 
   autoDownloadPdfToggle.checked = autoDownloadPdf;
   autoUploadSheetToggle.checked = autoUploadSheet;
-  await loadGoogleToken();
-  renderAccountStatus();
+  await loadBandiAccessToken();
+  let email = null;
+  if (bandiAccessToken) {
+    email = await fetchBandiAccountEmail(bandiAccessToken);
+  }
+  renderAccountStatus(email);
 }
 
-async function loadGoogleToken() {
-  const local = await chrome.storage.local.get({ [GOOGLE_TOKEN_STORAGE_KEY]: null });
-  googleAccessToken =
-    typeof local[GOOGLE_TOKEN_STORAGE_KEY] === "string" && local[GOOGLE_TOKEN_STORAGE_KEY].length > 0
-      ? local[GOOGLE_TOKEN_STORAGE_KEY]
+async function loadBandiAccessToken() {
+  const local = await chrome.storage.local.get({
+    [BANDI_ACCESS_TOKEN_KEY]: null,
+    [LEGACY_GOOGLE_TOKEN_KEY]: null,
+  });
+  const primary =
+    typeof local[BANDI_ACCESS_TOKEN_KEY] === "string" && local[BANDI_ACCESS_TOKEN_KEY].length > 0
+      ? local[BANDI_ACCESS_TOKEN_KEY]
       : null;
+  const legacy =
+    typeof local[LEGACY_GOOGLE_TOKEN_KEY] === "string" && local[LEGACY_GOOGLE_TOKEN_KEY].length > 0
+      ? local[LEGACY_GOOGLE_TOKEN_KEY]
+      : null;
+  bandiAccessToken = primary || legacy;
 }
 
-async function saveGoogleToken(token) {
-  googleAccessToken = token;
-  await chrome.storage.local.set({ [GOOGLE_TOKEN_STORAGE_KEY]: token });
-}
-
-async function clearGoogleToken() {
-  const token = googleAccessToken;
-  googleAccessToken = null;
-  await chrome.storage.local.remove([GOOGLE_TOKEN_STORAGE_KEY]);
-  if (token) {
-    try {
-      await chrome.identity.removeCachedAuthToken({ token });
-    } catch (_) {
-      // ignore
-    }
-    try {
-      await fetch(`https://accounts.google.com/o/oauth2/revoke?token=${encodeURIComponent(token)}`);
-    } catch (_) {
-      // ignore
-    }
+async function saveBandiAccessToken(token) {
+  bandiAccessToken = token;
+  await chrome.storage.local.set({ [BANDI_ACCESS_TOKEN_KEY]: token });
+  try {
+    await chrome.storage.local.remove([LEGACY_GOOGLE_TOKEN_KEY]);
+  } catch (_) {
+    // ignore
   }
 }
 
-async function fetchGoogleEmail(token) {
-  const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+async function clearBandiAccessToken() {
+  bandiAccessToken = null;
+  await chrome.storage.local.remove([BANDI_ACCESS_TOKEN_KEY, LEGACY_GOOGLE_TOKEN_KEY]);
+}
+
+async function fetchBandiAccountEmail(token) {
+  const res = await fetch(buildApiUrl("/api/v1/auth/me"), {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) return null;
@@ -156,7 +167,7 @@ async function fetchGoogleEmail(token) {
 }
 
 function renderAccountStatus(email) {
-  if (googleAccessToken) {
+  if (bandiAccessToken) {
     accountStatus.textContent = email ? `로그인됨: ${email}` : "로그인됨";
     googleLogoutButton.hidden = false;
     googleLoginButton.hidden = true;
@@ -172,21 +183,17 @@ async function saveSettings(next) {
   const nextAutoUploadSheet = Boolean(next.autoUploadSheet);
 
   // 업로드 토글을 켜려면 먼저 Google 로그인이 필요합니다.
-  if (nextAutoUploadSheet && !googleAccessToken) {
-    try {
-      await ensureGoogleLogin(true);
-    } catch (e) {
-      autoUploadSheet = false;
-      autoUploadSheetToggle.checked = false;
-      await chrome.storage.sync.set({ autoUploadSheet: false });
-      renderJob("FAILED", {
-        message:
-          e instanceof Error
-            ? e.message
-            : "Google 로그인에 실패했습니다. 다시 시도해 주세요.",
-      });
-      return;
-    }
+  if (nextAutoUploadSheet && !bandiAccessToken) {
+    startBandiOAuthTab();
+    autoUploadSheet = false;
+    autoUploadSheetToggle.checked = false;
+    await chrome.storage.sync.set({ autoUploadSheet: false });
+    jobPanel.hidden = false;
+    renderJob("FAILED", {
+      message:
+        "로그인 탭에서 마친 뒤, 이 팝업을 다시 연 다음 자동 업로드를 켜 주세요.",
+    });
+    return;
   }
 
   autoDownloadPdf = nextAutoDownloadPdf;
@@ -197,46 +204,6 @@ async function saveSettings(next) {
   });
   autoDownloadPdfToggle.checked = autoDownloadPdf;
   autoUploadSheetToggle.checked = autoUploadSheet;
-}
-
-/**
- * `getAuthToken`은 실패 시 `chrome.runtime.lastError`에 사유가 들어갑니다.
- * Promise만 await 하면 빈 토큰 + 일반 메시지로 끝나는 경우가 있어 콜백으로 처리합니다.
- */
-function getAuthTokenAsync(interactive) {
-  return new Promise((resolve, reject) => {
-    try {
-      chrome.identity.getAuthToken({ interactive: Boolean(interactive) }, (token) => {
-        const last = chrome.runtime.lastError;
-        if (last?.message) {
-          reject(new Error(last.message));
-          return;
-        }
-        if (typeof token !== "string" || token.length === 0) {
-          reject(
-            new Error(
-              "Google 토큰을 가져오지 못했습니다. (응답 없음 — manifest의 oauth2 client_id·확장 ID·동의 화면을 확인하세요.)",
-            ),
-          );
-          return;
-        }
-        resolve(token);
-      });
-    } catch (e) {
-      reject(e instanceof Error ? e : new Error(String(e)));
-    }
-  });
-}
-
-async function ensureGoogleLogin(interactive) {
-  if (!chrome.identity?.getAuthToken) {
-    throw new Error("chrome.identity를 사용할 수 없습니다. manifest에 identity 권한과 oauth2 설정이 필요합니다.");
-  }
-  const token = await getAuthTokenAsync(interactive);
-  await saveGoogleToken(token);
-  const email = await fetchGoogleEmail(token);
-  renderAccountStatus(email);
-  return token;
 }
 
 async function createJob(sourceUrl) {
@@ -367,18 +334,7 @@ function renderOAuthClientHint() {
   if (!oauthSetupWarn) {
     return;
   }
-  try {
-    const cid = chrome.runtime.getManifest()?.oauth2?.client_id ?? "";
-    if (typeof cid === "string" && cid.includes("REPLACE_WITH")) {
-      oauthSetupWarn.hidden = false;
-      oauthSetupWarn.textContent =
-        "Google 로그인: manifest.json의 oauth2 client_id를 GCP에서 발급한 Chrome 확장용 클라이언트 ID로 바꿔 주세요. (웹 로그인용 ID와는 다릅니다.)";
-    } else {
-      oauthSetupWarn.hidden = true;
-    }
-  } catch (_) {
-    oauthSetupWarn.hidden = true;
-  }
+  oauthSetupWarn.hidden = true;
 }
 
 async function init() {
@@ -429,20 +385,15 @@ autoUploadSheetToggle.addEventListener("change", () => {
 });
 
 googleLoginButton.addEventListener("click", () => {
-  void (async () => {
-    try {
-      await ensureGoogleLogin(true);
-    } catch (e) {
-      jobPanel.hidden = false;
-      renderJob("FAILED", {
-        message: e instanceof Error ? e.message : String(e),
-      });
-    }
-  })();
+  startBandiOAuthTab();
+  jobPanel.hidden = false;
+  renderJob("PENDING", {
+    message: "로그인 탭에서 마친 뒤, 이 팝업을 닫았다가 다시 열면 반영됩니다.",
+  });
 });
 
 googleLogoutButton.addEventListener("click", async () => {
-  await clearGoogleToken();
+  await clearBandiAccessToken();
   renderAccountStatus();
   if (autoUploadSheet) {
     autoUploadSheet = false;
