@@ -17,6 +17,12 @@
 /.next/
 /out/
 
+# PWA (@ducanh2912/next-pwa — `npm run build`으로 생성)
+/public/sw.js
+/public/sw.js.map
+/public/workbox-*.js
+/public/workbox-*.js.map
+
 # production
 /build
 
