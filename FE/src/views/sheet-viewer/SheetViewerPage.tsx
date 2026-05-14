@@ -37,14 +37,6 @@ export function SheetViewerPage({ sheet }: SheetViewerPageProps) {
         </Link>
         <h1 className={styles.title}>{sheet.title}</h1>
         <div className={styles.headerActions}>
-          <a
-            href={sheet.assetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.openTab}
-          >
-            새 탭
-          </a>
           <button
             type="button"
             className={styles.uiToggle}
