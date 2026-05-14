@@ -51,6 +51,12 @@
   outline: none;
 }
 
+.dropzoneDisabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 .fileInput {
   position: absolute;
   width: 0;

@@ -9,17 +9,24 @@ import {
   ChevronDown,
   LayoutGrid,
   Plus,
+  Link2,
   Music2,
   Search,
   Settings,
   Star,
+  Upload,
 } from "lucide-react";
 
 import { sheetViewerPath, type SheetListItem } from "@/shared/model/mock-sheet-library";
+import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model/useSheetMusicGeneration";
+import { UploadSection } from "@/shared/ui/upload-section";
 
 import bandiLogo from "@/mock/IMG_6740.png";
 
-import { PRODUCING_SHEET_PATH, SHEET_LIBRARY_COPY } from "./main-page.constants";
+import {
+  PRODUCING_SHEET_PATH,
+  SHEET_LIBRARY_COPY,
+} from "./main-page.constants";
 import styles from "./MainPage.module.css";
 
 export type MainPageProps = {
@@ -29,9 +36,13 @@ export type MainPageProps = {
 export function MainPage({ sheets }: MainPageProps) {
   const router = useRouter();
   const dialogTitleId = useId();
+  const { reset, isLoading, errorMessage, status, submitWithFile } =
+    useSheetMusicGeneration();
   const [activeTab, setActiveTab] = useState<"documents" | "search" | "favorites">("documents");
   const [sortBy, setSortBy] = useState<"date" | "title">("date");
-  const [urlModalOpen, setUrlModalOpen] = useState(false);
+  const [sheetModalOpen, setSheetModalOpen] = useState(false);
+  const [sheetModalSource, setSheetModalSource] = useState<"youtube" | "file">("youtube");
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -135,12 +146,20 @@ export function MainPage({ sheets }: MainPageProps) {
     setSelectedIds(new Set());
   }, [effectiveSelected]);
 
-  const closeModal = useCallback(() => {
-    setUrlModalOpen(false);
+  const closeSheetModal = useCallback(() => {
+    reset();
+    setUrlInput("");
+    setSheetModalOpen(false);
+  }, [reset]);
+
+  const openSheetModal = useCallback((source: "youtube" | "file") => {
+    setAddMenuOpen(false);
+    setSheetModalSource(source);
+    setSheetModalOpen(true);
   }, []);
 
-  const openModal = useCallback(() => {
-    setUrlModalOpen(true);
+  const toggleAddMenu = useCallback(() => {
+    setAddMenuOpen((prev) => !prev);
   }, []);
 
   const submitUrl = useCallback(() => {
@@ -153,21 +172,26 @@ export function MainPage({ sheets }: MainPageProps) {
     }
     router.push(`${PRODUCING_SHEET_PATH}?url=${encodeURIComponent(trimmed)}`);
     setUrlInput("");
-    setUrlModalOpen(false);
+    setSheetModalOpen(false);
   }, [router, urlInput]);
 
   useEffect(() => {
-    if (!urlModalOpen) {
+    if (!sheetModalOpen && !addMenuOpen) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        closeModal();
+      if (e.key !== "Escape") {
+        return;
       }
+      if (sheetModalOpen) {
+        closeSheetModal();
+        return;
+      }
+      setAddMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [urlModalOpen, closeModal]);
+  }, [sheetModalOpen, addMenuOpen, closeSheetModal]);
 
   const urlLooksValid = (() => {
     const t = urlInput.trim();
@@ -385,58 +409,135 @@ export function MainPage({ sheets }: MainPageProps) {
       </main>
 
       {!selectMode ? (
-        <button
-          type="button"
-          className={styles.fab}
-          onClick={openModal}
-          aria-haspopup="dialog"
-          aria-expanded={urlModalOpen}
-          aria-controls={urlModalOpen ? "sheet-url-dialog" : undefined}
-          title="URL로 새 악보 만들기"
-          aria-label="+ 새로운 악보 추가"
-        >
-          <Plus size={16} strokeWidth={2} aria-hidden />
-          <span className={styles.fabLabel}>새로운 악보 추가</span>
-        </button>
+        <>
+          {addMenuOpen ? (
+            <div
+              className={styles.fabRegionBackdrop}
+              role="presentation"
+              aria-hidden
+              onClick={() => setAddMenuOpen(false)}
+            />
+          ) : null}
+          <div className={styles.fabStack}>
+            {addMenuOpen ? (
+              <div
+                id="add-sheet-menu"
+                className={styles.addSheetMenu}
+                role="menu"
+                aria-label="새 악보 추가 방식"
+              >
+                <button
+                  type="button"
+                  className={styles.addSheetMenuBtn}
+                  role="menuitem"
+                  onClick={() => openSheetModal("youtube")}
+                >
+                  <Link2 size={18} strokeWidth={2} aria-hidden />
+                  <span>유튜브 링크</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.addSheetMenuBtn}
+                  role="menuitem"
+                  onClick={() => openSheetModal("file")}
+                >
+                  <Upload size={18} strokeWidth={2} aria-hidden />
+                  <span>파일 업로드</span>
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className={styles.fab}
+              onClick={toggleAddMenu}
+              aria-haspopup="menu"
+              aria-expanded={addMenuOpen || sheetModalOpen}
+              aria-controls={
+                addMenuOpen ? "add-sheet-menu" : sheetModalOpen ? "sheet-add-dialog" : undefined
+              }
+              title="새 악보 추가"
+              aria-label="+ 새로운 악보 추가"
+            >
+              <Plus size={16} strokeWidth={2} aria-hidden />
+              <span className={styles.fabLabel}>새로운 악보 추가</span>
+            </button>
+          </div>
+        </>
       ) : null}
 
-      {urlModalOpen ? (
+      {sheetModalOpen ? (
         <div
           className={styles.modalBackdrop}
           role="presentation"
-          onClick={closeModal}
+          onClick={closeSheetModal}
         >
           <div
-            id="sheet-url-dialog"
-            className={styles.modal}
+            id="sheet-add-dialog"
+            className={`${styles.modal} ${sheetModalSource === "file" ? styles.modalFileOnly : styles.modalAddSheet}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby={dialogTitleId}
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id={dialogTitleId} className={styles.modalTitle}>
-              URL로 악보 새롭게 생성
-            </h2>
-            <p className={styles.modalHint}>
-              YouTube 영상 링크를 입력하세요.
-            </p>
-            <input
-              className={styles.urlInput}
-              type="url"
-              inputMode="url"
-              autoComplete="url"
-              placeholder="https://www.youtube.com/watch?v=…"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-            />
-            <div className={styles.modalActions}>
-              <button type="button" className={styles.modalBtnGhost} onClick={closeModal}>
-                취소
-              </button>
-              <button type="button" className={styles.modalBtnPrimary} disabled={!urlLooksValid} onClick={submitUrl}>
-                악보 생성
-              </button>
-            </div>
+            {sheetModalSource === "youtube" ? (
+              <>
+                <h2 id={dialogTitleId} className={styles.modalTitle}>
+                  새 악보 만들기
+                </h2>
+                <p className={styles.modalHint}>
+                  YouTube 영상 링크를 입력하세요.
+                </p>
+                <input
+                  className={styles.urlInput}
+                  type="url"
+                  inputMode="url"
+                  autoComplete="url"
+                  placeholder="https://www.youtube.com/watch?v=…"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                />
+                <div className={styles.modalActions}>
+                  <button type="button" className={styles.modalBtnGhost} onClick={closeSheetModal}>
+                    취소
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.modalBtnPrimary}
+                    disabled={!urlLooksValid}
+                    onClick={submitUrl}
+                  >
+                    악보 생성
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className={styles.modalFileBody}>
+                <h2 id={dialogTitleId} className={styles.modalTitle}>
+                  파일 업로드
+                </h2>
+                <UploadSection
+                  disabled={isLoading}
+                  onFileChange={(f) => {
+                    if (f) {
+                      void submitWithFile(f);
+                    }
+                  }}
+                />
+                {errorMessage ? (
+                  <p className={styles.modalError} role="alert">
+                    {errorMessage}
+                  </p>
+                ) : null}
+                {status === "success" ? (
+                  <p className={styles.modalSuccess}>요청이 접수되었습니다.</p>
+                ) : null}
+                <div className={styles.modalActions}>
+                  <button type="button" className={styles.modalBtnGhost} onClick={closeSheetModal}>
+                    취소
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : null}
