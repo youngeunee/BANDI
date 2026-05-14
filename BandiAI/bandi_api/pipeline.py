@@ -6,6 +6,7 @@ import urllib.request
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
+import xml.etree.ElementTree as ET
 
 from bandi_api import config
 
@@ -70,14 +71,21 @@ def _analyze_rhythm(source_audio: Path, stem_dir: Path) -> dict[str, Any]:
     drums_wav = stem_dir / "drums.wav"
     bpm_source = "madmom"
     beat_times: list[float] = []
+    detected_bpm: float | None = None
+    beat_grid_bpm: float | None = None
+    bpm_adjustment: str | None = None
     try:
         from madmom.features.tempo import TempoEstimationProcessor
         from madmom.features.beats import DBNBeatTrackingProcessor, RNNBeatProcessor
 
         act = RNNBeatProcessor()(str(source_audio))
         tempi = TempoEstimationProcessor(fps=100)(act)
-        bpm = float(tempi[0][0])
+        detected_bpm = float(tempi[0][0])
         beat_times = [float(t) for t in DBNBeatTrackingProcessor(fps=100)(act)]
+        beat_grid_bpm = _bpm_from_beat_times(beat_times)
+        bpm, bpm_adjustment = _choose_consistent_bpm(detected_bpm, beat_grid_bpm)
+        if bpm_adjustment != "tempo_estimate":
+            bpm_source = "madmom_beat_grid"
     except Exception:
         if not drums_wav.is_file():
             raise FileNotFoundError(f"drums.wav not found: {drums_wav}")
@@ -86,12 +94,58 @@ def _analyze_rhythm(source_audio: Path, stem_dir: Path) -> dict[str, Any]:
     return {
         "bpm": bpm,
         "bpmSource": bpm_source,
+        "detectedTempoBpm": detected_bpm,
+        "beatGridBpm": beat_grid_bpm,
+        "bpmAdjustment": bpm_adjustment,
         "beatTimes": beat_times,
         "beats": config.DEFAULT_BEATS,
         "beatType": config.DEFAULT_BEAT_TYPE,
         "timeSignature": f"{config.DEFAULT_BEATS}/{config.DEFAULT_BEAT_TYPE}",
         "beatDivision": config.BEAT_DIVISION,
     }
+
+
+def _bpm_from_beat_times(beat_times: list[float]) -> float | None:
+    if len(beat_times) < 4:
+        return None
+
+    intervals = [
+        float(b) - float(a)
+        for a, b in zip(beat_times, beat_times[1:])
+        if 0.2 <= float(b) - float(a) <= 2.0
+    ]
+    if not intervals:
+        return None
+
+    intervals.sort()
+    median_interval = intervals[len(intervals) // 2]
+    if median_interval <= 0:
+        return None
+    return 60.0 / median_interval
+
+
+def _choose_consistent_bpm(detected_bpm: float, beat_grid_bpm: float | None) -> tuple[float, str]:
+    if beat_grid_bpm is None or beat_grid_bpm <= 0:
+        return float(detected_bpm), "tempo_estimate"
+
+    detected = float(detected_bpm)
+    beat_grid = float(beat_grid_bpm)
+    if detected <= 0:
+        return beat_grid, "beat_grid"
+
+    ratio = beat_grid / detected
+    # madmom can report the half-time tempo while DBNBeatTrackingProcessor emits
+    # the actual beat grid. All downstream extractors must receive one shared
+    # grid, so prefer beatTimes when the disagreement is an octave relation.
+    if 1.75 <= ratio <= 2.25:
+        return detected * 2.0, "beat_grid_octave_corrected"
+    if 0.44 <= ratio <= 0.57:
+        return detected / 2.0, "beat_grid_octave_corrected"
+
+    if abs(beat_grid - detected) / detected <= 0.08:
+        return beat_grid, "beat_grid_refined"
+
+    return detected, "tempo_estimate"
 
 
 def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
@@ -272,14 +326,9 @@ def _merge_midis(midi_by_key: dict[str, Path], output_midi: Path, *, analysis: d
 
 
 def _resolve_grid_offset(drum_midi: Path | None, analysis: dict[str, Any], quarter_sec: float) -> tuple[float, str]:
-    beat_times = analysis.get("beatTimes") or []
-    if beat_times:
-        return float(beat_times[0]) % quarter_sec, "madmom_beat_times"
-
-    drum_offset = _infer_drum_grid_offset(drum_midi, quarter_sec)
-    if drum_offset is not None:
-        return drum_offset, "drums_midi"
-
+    # beatTimes[0] is the first detected musical beat, not the score's bar-zero.
+    # Using it as a MIDI grid offset shifts every part by an arbitrary fraction
+    # of a beat and makes merged arrangement input sound loose.
     return 0.0, "bpm_zero"
 
 
@@ -385,7 +434,6 @@ def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, A
         quantized[out_key] = out_path
     return quantized
 
-
 def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
     bpm = float(analysis["bpm"])
     beat_division = int(analysis.get("beatDivision", config.BEAT_DIVISION))
@@ -454,7 +502,72 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
     if drum_xml is not None and Path(drum_xml).is_file():
         exported["drums_musicxml"] = Path(drum_xml)
 
+    full_score_parts = [
+        exported.get("vocal_melody_musicxml"),
+        exported.get("guitar_chords_musicxml"),
+        exported.get("guitar_melody_musicxml"),
+        exported.get("bass_musicxml"),
+        exported.get("drums_musicxml"),
+        exported.get("piano_musicxml"),
+    ]
+    full_score_path = score_dir / f"{stem_dir.name}_full_score.musicxml"
+    merged = _merge_musicxml_parts([p for p in full_score_parts if p is not None], full_score_path)
+    if merged is not None:
+        exported["full_score_musicxml"] = merged
+
     return exported
+
+
+def _merge_musicxml_parts(part_files: list[Path], output_xml: Path) -> Path | None:
+    existing = [Path(p) for p in part_files if Path(p).is_file()]
+    if not existing:
+        return None
+
+    first_root = ET.parse(str(existing[0])).getroot()
+    out_root = ET.Element(first_root.tag, dict(first_root.attrib))
+    version = first_root.attrib.get("version")
+    if version:
+        out_root.set("version", version)
+
+    work = first_root.find("work")
+    if work is not None:
+        out_root.append(deepcopy(work))
+    movement_title = first_root.find("movement-title")
+    if movement_title is not None:
+        out_root.append(deepcopy(movement_title))
+
+    out_part_list = ET.SubElement(out_root, "part-list")
+    part_index = 1
+    for xml_path in existing:
+        root = ET.parse(str(xml_path)).getroot()
+        part_list = root.find("part-list")
+        parts = root.findall("part")
+        if part_list is None or not parts:
+            continue
+
+        score_parts = part_list.findall("score-part")
+        for i, part in enumerate(parts):
+            new_id = f"P{part_index}"
+            score_part = score_parts[i] if i < len(score_parts) else None
+            if score_part is not None:
+                score_part_copy = deepcopy(score_part)
+            else:
+                score_part_copy = ET.Element("score-part")
+                ET.SubElement(score_part_copy, "part-name").text = f"Part {part_index}"
+            score_part_copy.set("id", new_id)
+            out_part_list.append(score_part_copy)
+
+            part_copy = deepcopy(part)
+            part_copy.set("id", new_id)
+            out_root.append(part_copy)
+            part_index += 1
+
+    if part_index == 1:
+        return None
+
+    output_xml.parent.mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(out_root).write(str(output_xml), encoding="utf-8", xml_declaration=True)
+    return output_xml
 
 
 def _write_manifest(job_dir: Path, title: str, analysis: dict[str, Any], outputs: dict[str, Path]) -> Path:
