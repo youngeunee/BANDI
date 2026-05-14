@@ -9,6 +9,10 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "action": {
     "default_popup": "popup.html",
     "default_title": "Bandi",
@@ -43,7 +47,7 @@
   ],
   "permissions": ["activeTab", "contextMenus", "downloads", "identity", "storage", "tabs"],
   "oauth2": {
-    "client_id": "REPLACE_WITH_GOOGLE_OAUTH_CLIENT_ID.apps.googleusercontent.com",
+    "client_id": "634435138188-euc1oe0rkr80nt0gp4jklqc5adme755v.apps.googleusercontent.com",
     "scopes": ["openid", "email", "profile"]
   },
   "host_permissions": [

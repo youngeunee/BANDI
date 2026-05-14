@@ -1,8 +1,10 @@
 /**
  * 알림(chrome.notifications) 미사용 — OS별 필수 필드 오류 방지.
  * 배지·툴팁만 사용합니다.
+ * API 베이스는 chrome.storage.sync 의 apiBaseUrl (옵션 페이지) — 없으면 운영 기본값.
  */
 const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
+const SYNC_API_BASE_KEY = "apiBaseUrl";
 
 const YOUTUBE_DOCUMENT_PATTERNS = [
   "*://*.youtube.com/*",
@@ -34,8 +36,22 @@ function buildApiUrl(base, path) {
   return `${base}${path.startsWith("/") ? "" : "/"}${path}`;
 }
 
+async function getResolvedApiBaseUrl() {
+  try {
+    const stored = await chrome.storage.sync.get({ [SYNC_API_BASE_KEY]: "" });
+    const raw = String(stored[SYNC_API_BASE_KEY] ?? "").trim();
+    if (raw.length > 0 && /^https?:\/\//i.test(raw)) {
+      return raw.replace(/\/$/, "");
+    }
+  } catch (_) {
+    // ignore
+  }
+  return DEFAULT_API_BASE_URL;
+}
+
 async function createJob(sourceUrl) {
-  const response = await fetch(buildApiUrl(DEFAULT_API_BASE_URL, "/api/v1/jobs"), {
+  const base = await getResolvedApiBaseUrl();
+  const response = await fetch(buildApiUrl(base, "/api/v1/jobs"), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: sourceUrl }),
