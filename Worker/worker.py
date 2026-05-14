@@ -73,13 +73,14 @@ class JobRequest(BaseModel):
     url: HttpUrl
 
 
-def save_job(job_id, status, url=None, s3_url=None, error=None):
+def save_job(job_id, status, url=None, s3_url=None, thumbnail_url=None, error=None):
     current = jobs.get(job_id, {})
     jobs[job_id] = {
         "jobId": job_id,
         "url": url or current.get("url"),
         "status": status,
         "s3Url": s3_url,
+        "thumbnailUrl": thumbnail_url,
         "errorMessage": error,
         "updatedAt": time.time(),
     }
@@ -114,9 +115,28 @@ def run_ytdlp(args, *, capture_output=False):
     return result
 
 
-def update_job(job_id, status, s3_url=None, error=None):
-    save_job(job_id, status, s3_url=s3_url, error=error)
-    print(f"[STATUS] job_id={job_id} status={status} s3_url={s3_url} error={error}")
+def update_job(job_id, status, s3_url=None, thumbnail_url=None, error=None):
+    save_job(job_id, status, s3_url=s3_url, thumbnail_url=thumbnail_url, error=error)
+    print(f"[STATUS] job_id={job_id} status={status} s3_url={s3_url} thumbnail_url={thumbnail_url} error={error}")
+
+
+def create_pdf_thumbnail(pdf_path, thumbnail_path):
+    try:
+        import fitz
+    except ImportError as exception:
+        raise RuntimeError("PyMuPDF is required to create PDF thumbnails.") from exception
+
+    document = fitz.open(pdf_path)
+    try:
+        if document.page_count == 0:
+            raise RuntimeError("PDF has no pages.")
+
+        page = document.load_page(0)
+        pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+        pixmap.save(thumbnail_path)
+        return thumbnail_path
+    finally:
+        document.close()
 
 
 def get_video_info(url):
