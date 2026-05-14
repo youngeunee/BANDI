@@ -1,0 +1,83 @@
+package com.haribo.bandibe.score.service;
+
+import com.haribo.bandibe.auth.domain.AuthProvider;
+import com.haribo.bandibe.auth.domain.User;
+import com.haribo.bandibe.auth.repository.UserRepository;
+import com.haribo.bandibe.auth.security.UserPrincipal;
+import com.haribo.bandibe.file.service.S3PresignedFileService;
+import com.haribo.bandibe.job.domain.JobStatus;
+import com.haribo.bandibe.job.domain.MusicJob;
+import com.haribo.bandibe.score.domain.UserDownloadedScore;
+import com.haribo.bandibe.score.repository.UserDownloadedScoreRepository;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class ScoreDownloadHistoryServiceTest {
+
+    private UserRepository userRepository;
+    private UserDownloadedScoreRepository userDownloadedScoreRepository;
+    private S3PresignedFileService s3PresignedFileService;
+    private ScoreDownloadHistoryService scoreDownloadHistoryService;
+
+    @BeforeEach
+    void setUp() {
+        userRepository = mock(UserRepository.class);
+        userDownloadedScoreRepository = mock(UserDownloadedScoreRepository.class);
+        s3PresignedFileService = mock(S3PresignedFileService.class);
+        scoreDownloadHistoryService = new ScoreDownloadHistoryService(userRepository, userDownloadedScoreRepository, s3PresignedFileService);
+    }
+
+    @Test
+    void saveIfAuthenticatedSkipsAnonymousDownload() {
+        MusicJob job = doneJob();
+
+        scoreDownloadHistoryService.saveIfAuthenticated(null, job, "result.pdf");
+
+        verify(userDownloadedScoreRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void saveIfAuthenticatedUpdatesAlreadySavedScore() {
+        User user = user();
+        MusicJob job = doneJob();
+        UserDownloadedScore existingScore = UserDownloadedScore.create(user, job, "old.pdf", "https://example.com/old.pdf", null);
+        when(userDownloadedScoreRepository.findByUser_IdAndMusicJob_Id(1L, 10L)).thenReturn(Optional.of(existingScore));
+
+        scoreDownloadHistoryService.saveIfAuthenticated(new UserPrincipal(user), job, "result.pdf");
+
+        verify(userRepository, never()).findById(1L);
+        verify(userDownloadedScoreRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void saveIfAuthenticatedSavesFirstDownload() {
+        User user = user();
+        MusicJob job = doneJob();
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+
+        scoreDownloadHistoryService.saveIfAuthenticated(new UserPrincipal(user), job, "result.pdf");
+
+        verify(userDownloadedScoreRepository).saveAndFlush(any(UserDownloadedScore.class));
+    }
+
+    private User user() {
+        User user = User.social(AuthProvider.GOOGLE, "google-user-id", "user@example.com", "tester", null);
+        ReflectionTestUtils.setField(user, "id", 1L);
+        return user;
+    }
+
+    private MusicJob doneJob() {
+        MusicJob job = MusicJob.pending("https://example.com/music.mp3");
+        ReflectionTestUtils.setField(job, "id", 10L);
+        job.updateStatus(JobStatus.DONE, "https://example.com/result.pdf", "https://example.com/thumbnail.png", 1000L, null);
+        return job;
+    }
+}

@@ -1,0 +1,53 @@
+package com.haribo.bandibe.score;
+
+import com.haribo.bandibe.auth.security.UserPrincipal;
+import com.haribo.bandibe.score.dto.DownloadedScoreResponse;
+import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
+import java.net.URI;
+import java.util.List;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+@RequiredArgsConstructor
+@RestController
+@RequestMapping("/api/v1/me/scores")
+public class ScoreController {
+
+    private final ScoreDownloadHistoryService scoreDownloadHistoryService;
+
+    @GetMapping
+    public List<DownloadedScoreResponse> findMine(@AuthenticationPrincipal UserPrincipal principal) {
+        if (principal == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login is required.");
+        }
+
+        return scoreDownloadHistoryService.findMine(principal);
+    }
+
+    @GetMapping("/{scoreId}/download")
+    public ResponseEntity<Void> download(
+            @PathVariable Long scoreId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(scoreDownloadHistoryService.createDownloadUrl(principal, scoreId)))
+                .build();
+    }
+
+    @GetMapping("/{scoreId}/thumbnail")
+    public ResponseEntity<Void> thumbnail(
+            @PathVariable Long scoreId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .location(URI.create(scoreDownloadHistoryService.createThumbnailUrl(principal, scoreId)))
+                .build();
+    }
+}

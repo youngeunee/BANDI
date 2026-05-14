@@ -7,6 +7,7 @@ public record WorkerJobStatusResponse(
         String url,
         JobStatus status,
         String s3Url,
+        String thumbnailUrl,
         String errorMessage
 ) {
 }
