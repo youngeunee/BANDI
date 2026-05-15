@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 
+import { auth } from "@/auth";
 import { AuthProviders } from "./providers";
 import "./globals.css";
 import styles from "./layout.module.css";
@@ -35,18 +36,20 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await auth();
+
   return (
     <html
       lang="ko"
       className={`${geistSans.variable} ${geistMono.variable} ${styles.html}`}
     >
       <body className={styles.body}>
-        <AuthProviders>{children}</AuthProviders>
+        <AuthProviders session={session}>{children}</AuthProviders>
       </body>
     </html>
   );

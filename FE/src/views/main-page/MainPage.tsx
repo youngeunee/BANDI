@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
-  CheckCircle2,
   ChevronDown,
+  History,
   LayoutGrid,
+  Pencil,
   Plus,
   Link2,
   Music2,
@@ -176,7 +177,7 @@ export function MainPage({ sheets }: MainPageProps) {
   }, [router, urlInput]);
 
   useEffect(() => {
-    if (!sheetModalOpen && !addMenuOpen) {
+    if (!sheetModalOpen && !addMenuOpen && !selectMode) {
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -187,11 +188,20 @@ export function MainPage({ sheets }: MainPageProps) {
         closeSheetModal();
         return;
       }
+      if (selectMode) {
+        setSelectMode(false);
+        setSelectedIds(new Set());
+        return;
+      }
       setAddMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sheetModalOpen, addMenuOpen, closeSheetModal]);
+  }, [sheetModalOpen, addMenuOpen, selectMode, closeSheetModal]);
+
+  const scrollToSheetLibrary = useCallback(() => {
+    document.getElementById("sheet-library")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
 
   const urlLooksValid = (() => {
     const t = urlInput.trim();
@@ -213,13 +223,23 @@ export function MainPage({ sheets }: MainPageProps) {
         <div className={styles.topActions}>
           <button
             type="button"
-            className={`${styles.iconBtn} ${selectMode ? styles.iconBtnActive : ""}`}
-            aria-label={selectMode ? "선택 종료" : "악보 여러 개 선택"}
-            aria-pressed={selectMode}
-            onClick={toggleSelectMode}
+            className={styles.iconBtn}
+            aria-label="악보 목록으로 이동"
+            onClick={scrollToSheetLibrary}
           >
-            <CheckCircle2 size={22} strokeWidth={selectMode ? 2.25 : 1.75} aria-hidden />
+            <History size={22} strokeWidth={1.75} aria-hidden />
           </button>
+          {sheets.length > 0 ? (
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${selectMode ? styles.iconBtnActive : ""}`}
+              aria-pressed={selectMode}
+              aria-label={selectMode ? "편집 완료" : "목록 편집"}
+              onClick={toggleSelectMode}
+            >
+              <Pencil size={22} strokeWidth={1.75} aria-hidden />
+            </button>
+          ) : null}
           <Link href="/login" className={styles.iconBtn} aria-label="계정 및 로그인">
             <Settings size={22} strokeWidth={1.75} aria-hidden />
           </Link>
@@ -252,32 +272,35 @@ export function MainPage({ sheets }: MainPageProps) {
 
       {sheets.length > 0 && visibleSheets.length > 0 ? (
         <div className={styles.sortRow}>
-          <div
-            className={styles.sortToggle}
-            role="group"
-            aria-label={`${SHEET_LIBRARY_COPY.sortByDate} 또는 ${SHEET_LIBRARY_COPY.sortByTitle} 순`}
-          >
-            <button
-              type="button"
-              className={sortBy === "date" ? styles.sortBtnActive : styles.sortBtn}
-              aria-pressed={sortBy === "date"}
-              onClick={() => setSortBy("date")}
+          <div className={styles.sortRowInner}>
+            <div
+              className={styles.sortToggle}
+              role="group"
+              aria-label={`${SHEET_LIBRARY_COPY.sortByDate} 또는 ${SHEET_LIBRARY_COPY.sortByTitle} 순`}
             >
-              {SHEET_LIBRARY_COPY.sortByDate}
-            </button>
-            <button
-              type="button"
-              className={sortBy === "title" ? styles.sortBtnActive : styles.sortBtn}
-              aria-pressed={sortBy === "title"}
-              onClick={() => setSortBy("title")}
-            >
-              {SHEET_LIBRARY_COPY.sortByTitle}
-            </button>
+              <button
+                type="button"
+                className={sortBy === "date" ? styles.sortBtnActive : styles.sortBtn}
+                aria-pressed={sortBy === "date"}
+                onClick={() => setSortBy("date")}
+              >
+                {SHEET_LIBRARY_COPY.sortByDate}
+              </button>
+              <button
+                type="button"
+                className={sortBy === "title" ? styles.sortBtnActive : styles.sortBtn}
+                aria-pressed={sortBy === "title"}
+                onClick={() => setSortBy("title")}
+              >
+                {SHEET_LIBRARY_COPY.sortByTitle}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
 
       <main className={styles.main}>
+        <div id="sheet-library">
         {activeTab === "search" ? (
           <div className={styles.searchBar}>
             <Search size={18} strokeWidth={2} aria-hidden />
@@ -406,6 +429,7 @@ export function MainPage({ sheets }: MainPageProps) {
             })}
           </ul>
         )}
+        </div>
       </main>
 
       {!selectMode ? (

@@ -1,12 +1,57 @@
 "use client";
 
 import Link from "next/link";
-import { signIn, signOut } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { getSession, signIn, signOut, useSession } from "next-auth/react";
 import type { Session } from "next-auth";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { LogOut, Mail, Music2, UserRound } from "lucide-react";
 
+import {
+  BACKEND_ACCESS_TOKEN_STORAGE_KEY,
+  BACKEND_USER_META_STORAGE_KEY,
+} from "@/shared/constants/backend-auth";
 import { buildBackendGoogleOAuthStartUrl } from "@/shared/lib/auth/build-backend-oauth-url";
+import {
+  getBrowserLocalOAuthRedirectRoot,
+  isLocalDevHostname,
+} from "@/shared/lib/auth/resolve-local-public-origin";
+import {
+  PLAY_POSITION_OPTIONS,
+  PLAY_POSITION_STORAGE_KEY,
+  type PlayPositionId,
+} from "@/shared/constants/play-position";
 
 import styles from "./LoginPage.module.css";
+
+function readBackendTokenPresent(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  try {
+    return Boolean(localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim());
+  } catch {
+    return false;
+  }
+}
+
+function readBackendUserMetaFromStorage(): {
+  userId?: string;
+  email?: string;
+} | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = localStorage.getItem(BACKEND_USER_META_STORAGE_KEY);
+    if (!raw?.trim()) {
+      return null;
+    }
+    return JSON.parse(raw) as { userId?: string; email?: string };
+  } catch {
+    return null;
+  }
+}
 
 export type LoginViewProps = {
   session: Session | null;
@@ -20,19 +65,80 @@ export type LoginViewProps = {
 };
 
 export function LoginView({
-  session,
+  session: serverSession,
   callbackUrl,
   backendOAuthStartUrl,
   oauthPostLoginRedirectDefault,
   nextAuthConfigured,
   backendLoggedIn,
 }: LoginViewProps) {
+  const router = useRouter();
+  const { data: clientSession, status } = useSession();
+  /**
+   * 서버 `auth()`로 넘어온 세션에 user 가 있으면 우선 반영 (OAuth 직후 클라이언트가 잠깐 unauthenticated 인 경우).
+   * 클라이언트가 authenticated 이면 최신 클라이언트 세션을 사용.
+   */
+  const session = useMemo(() => {
+    if (status === "authenticated" && clientSession?.user) {
+      return clientSession;
+    }
+    if (serverSession?.user) {
+      return serverSession;
+    }
+    if (status === "loading") {
+      return clientSession ?? serverSession;
+    }
+    return clientSession ?? serverSession;
+  }, [clientSession, serverSession, status]);
+
+  useEffect(() => {
+    void getSession();
+  }, []);
+
+  const [backendUserMeta, setBackendUserMeta] = useState<{
+    userId?: string;
+    email?: string;
+  } | null>(null);
+
+  const [hasBackendAccessToken, setHasBackendAccessToken] = useState(false);
+
+  /** 서버가 모를 때(JWT가 localStorage에만 있을 수 있음) 첫 페인트에 Google 버튼을 그리지 않기 위한 게이트 */
+  const needsClientAuthShell = !Boolean(serverSession?.user) && !backendLoggedIn;
+  const [authShellReady, setAuthShellReady] = useState(() => !needsClientAuthShell);
+
+  /** localStorage는 동기. paint 전에 반영 */
+  useLayoutEffect(() => {
+    setHasBackendAccessToken(readBackendTokenPresent());
+    setBackendUserMeta(readBackendUserMetaFromStorage());
+    if (needsClientAuthShell) {
+      setAuthShellReady(true);
+    }
+  }, [needsClientAuthShell]);
+
   const safeCallback =
     callbackUrl.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/";
 
   const loginConfigured = Boolean(backendOAuthStartUrl || nextAuthConfigured);
 
-  const signedIn = !!session?.user || backendLoggedIn;
+  const signedIn =
+    Boolean(session?.user) || backendLoggedIn || hasBackendAccessToken;
+
+  const [positionLabel, setPositionLabel] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    function readPosition() {
+      try {
+        const raw = localStorage.getItem(PLAY_POSITION_STORAGE_KEY) as PlayPositionId | null;
+        const opt = raw ? PLAY_POSITION_OPTIONS.find((o) => o.id === raw) : undefined;
+        setPositionLabel(opt ? opt.label : null);
+      } catch {
+        setPositionLabel(null);
+      }
+    }
+    readPosition();
+    window.addEventListener("focus", readPosition);
+    return () => window.removeEventListener("focus", readPosition);
+  }, []);
 
   function startBackendGoogleOAuth() {
     if (!backendOAuthStartUrl) {
@@ -40,19 +146,59 @@ export function LoginView({
     }
     const fromPublicEnv = process.env.NEXT_PUBLIC_OAUTH_REDIRECT_URI?.trim();
     const redirectUri =
-      (fromPublicEnv && fromPublicEnv.length > 0
-        ? fromPublicEnv
-        : oauthPostLoginRedirectDefault?.trim()) ||
+      (typeof window !== "undefined" && isLocalDevHostname(window.location.hostname)
+        ? `${window.location.origin}/`
+        : undefined) ||
+      getBrowserLocalOAuthRedirectRoot() ||
+      (fromPublicEnv && fromPublicEnv.length > 0 ? fromPublicEnv : undefined) ||
+      oauthPostLoginRedirectDefault?.trim() ||
       new URL(safeCallback, window.location.origin).href;
     window.location.assign(buildBackendGoogleOAuthStartUrl(backendOAuthStartUrl, redirectUri));
   }
 
+  function signInWithGoogle() {
+    const isLocal = typeof window !== "undefined" && isLocalDevHostname(window.location.hostname);
+    const callbackUrlForProvider = isLocal ? `${window.location.origin}/` : "/";
+    void signIn("google", { callbackUrl: callbackUrlForProvider });
+  }
+
+  function clearBackendClientAuth() {
+    try {
+      localStorage.removeItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY);
+      localStorage.removeItem(BACKEND_USER_META_STORAGE_KEY);
+    } catch {
+      /* */
+    }
+    setHasBackendAccessToken(false);
+    setBackendUserMeta(null);
+    setAuthShellReady(true);
+    router.refresh();
+  }
+
+  const user = session?.user;
+  const showNextAuthProfile = Boolean(user);
+  const displayName = user?.name?.trim() || "이름 없음";
+  const email = user?.email?.trim();
+  const imageUrl = user?.image?.trim();
+  const userId = user && "id" in user ? String((user as { id?: string }).id ?? "") : "";
+
+  const showLogoutNextAuth = Boolean(session?.user);
+  const showLogoutBackend = hasBackendAccessToken || backendLoggedIn;
+
   return (
     <div className={styles.root}>
-      <div className={styles.panel}>
-        <h1 className={styles.title}>계정 · 로그인</h1>
+      <div className={`${styles.panel} ${signedIn ? styles.panelWide : ""}`}>
+        <h1 className={styles.title}>
+          {needsClientAuthShell && !authShellReady ? "계정" : signedIn ? "내 계정" : "계정 · 로그인"}
+        </h1>
 
-        {!loginConfigured ? (
+        {signedIn && showNextAuthProfile ? (
+          <p className={styles.hintMuted}>
+            로그인된 상태입니다. 다른 계정으로 쓰려면 아래 <strong>로그아웃</strong>을 누른 뒤 다시 로그인하세요.
+          </p>
+        ) : null}
+
+        {authShellReady && !loginConfigured ? (
           <p className={styles.warn}>
             <strong>BASIC_URL</strong>(또는 <code className={styles.code}>NEXT_PUBLIC_AUTH_OAUTH_ENTRY</code>) 또는
             NextAuth용 <code className={styles.code}>AUTH_GOOGLE_ID</code>,{" "}
@@ -61,31 +207,132 @@ export function LoginView({
           </p>
         ) : null}
 
-        {signedIn ? (
+        {needsClientAuthShell && !authShellReady ? (
+          <div className={styles.authShell} aria-busy="true" />
+        ) : signedIn ? (
           <div className={styles.signed}>
-            <p className={styles.userLine}>
-              <span className={styles.label}>로그인됨</span>
-              <span className={styles.email}>
-                {session?.user?.email ??
-                  session?.user?.name ??
-                  (backendLoggedIn ? "백엔드 세션으로 로그인된 상태입니다." : "사용자")}
-              </span>
-            </p>
+            {showNextAuthProfile ? (
+              <section className={styles.profileCard} aria-labelledby="login-profile-heading">
+                <h2 id="login-profile-heading" className={styles.srOnly}>
+                  연결된 계정 정보
+                </h2>
+                <div className={styles.profileHead}>
+                  {imageUrl ? (
+                    <img
+                      src={imageUrl}
+                      alt=""
+                      width={64}
+                      height={64}
+                      className={styles.avatar}
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className={styles.avatarPlaceholder} aria-hidden>
+                      <UserRound size={30} strokeWidth={1.5} />
+                    </div>
+                  )}
+                  <div className={styles.profileHeadText}>
+                    <p className={styles.displayName}>{displayName}</p>
+                    <p className={styles.providerBadge}>Google · NextAuth</p>
+                  </div>
+                </div>
+
+                <dl className={styles.infoList}>
+                  {email ? (
+                    <div className={styles.infoRow}>
+                      <dt className={styles.infoDt}>
+                        <Mail size={14} strokeWidth={2} aria-hidden className={styles.infoDtIcon} />
+                        이메일
+                      </dt>
+                      <dd className={styles.infoDd}>{email}</dd>
+                    </div>
+                  ) : null}
+                  {userId ? (
+                    <div className={styles.infoRow}>
+                      <dt className={styles.infoDt}>사용자 ID</dt>
+                      <dd className={`${styles.infoDd} ${styles.mono}`}>{userId}</dd>
+                    </div>
+                  ) : null}
+                  <div className={styles.infoRow}>
+                    <dt className={styles.infoDt}>
+                      <Music2 size={14} strokeWidth={2} aria-hidden className={styles.infoDtIcon} />
+                      활동 포지션
+                    </dt>
+                    <dd className={styles.infoDd}>
+                      {positionLabel === undefined
+                        ? "불러오는 중…"
+                        : positionLabel
+                          ? positionLabel
+                          : "아직 선택하지 않았어요"}
+                    </dd>
+                  </div>
+                </dl>
+
+                {positionLabel !== undefined ? (
+                  <Link
+                    href="/"
+                    className={positionLabel ? styles.textLinkSubtle : styles.textLink}
+                  >
+                    {positionLabel ? "포지션 바꾸기" : "포지션 선택하기"}
+                  </Link>
+                ) : null}
+              </section>
+            ) : (
+              <section className={styles.profileCardMuted} aria-label="백엔드 로그인 상태">
+                <dl className={styles.infoList}>
+                  {backendUserMeta?.email ? (
+                    <div className={styles.infoRow}>
+                      <dt className={styles.infoDt}>
+                        <Mail size={14} strokeWidth={2} aria-hidden className={styles.infoDtIcon} />
+                        이메일
+                      </dt>
+                      <dd className={styles.infoDd}>{backendUserMeta.email}</dd>
+                    </div>
+                  ) : null}
+                  <div className={styles.infoRow}>
+                    <dt className={styles.infoDt}>
+                      <Music2 size={14} strokeWidth={2} aria-hidden className={styles.infoDtIcon} />
+                      활동 포지션
+                    </dt>
+                    <dd className={styles.infoDd}>
+                      {positionLabel === undefined
+                        ? "불러오는 중…"
+                        : positionLabel
+                          ? positionLabel
+                          : "아직 선택하지 않았어요"}
+                    </dd>
+                  </div>
+                </dl>
+                {positionLabel !== undefined ? (
+                  <Link
+                    href="/"
+                    className={positionLabel ? styles.textLinkSubtle : styles.textLink}
+                  >
+                    {positionLabel ? "포지션 바꾸기" : "포지션 선택하기"}
+                  </Link>
+                ) : null}
+              </section>
+            )}
+
             <div className={styles.actions}>
-              <Link href="/" className={styles.primaryLink}>
-                내 악보로 이동
-              </Link>
-              {session?.user ? (
+              {showLogoutNextAuth ? (
                 <button
                   type="button"
                   className={styles.outlineBtn}
                   onClick={() => signOut({ callbackUrl: "/login" })}
                 >
-                  로그아웃 (NextAuth)
+                  <LogOut size={17} strokeWidth={2} aria-hidden className={styles.outlineBtnIcon} />
+                  로그아웃
                 </button>
-              ) : (
-                <p className={styles.hintMuted}>백엔드 로그아웃은 API/쿠키 정책에 맞게 별도 제공해 주세요.</p>
-              )}
+              ) : showLogoutBackend ? (
+                <button type="button" className={styles.outlineBtn} onClick={clearBackendClientAuth}>
+                  <LogOut size={17} strokeWidth={2} aria-hidden className={styles.outlineBtnIcon} />
+                  로그아웃
+                </button>
+              ) : null}
+              <Link href="/" className={styles.primaryLink}>
+                내 악보로 이동
+              </Link>
             </div>
           </div>
         ) : (
@@ -97,11 +344,7 @@ export function LoginView({
               </button>
             ) : null}
             {!backendOAuthStartUrl && nextAuthConfigured ? (
-              <button
-                type="button"
-                className={styles.googleBtn}
-                onClick={() => signIn("google", { callbackUrl: safeCallback })}
-              >
+              <button type="button" className={styles.googleBtn} onClick={signInWithGoogle}>
                 <GoogleGlyph />
                 Google로 계속하기
               </button>
