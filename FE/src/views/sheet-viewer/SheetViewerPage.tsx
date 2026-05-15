@@ -64,7 +64,7 @@ export function SheetViewerPage({ sheet }: SheetViewerPageProps) {
       ) : null}
 
       <div className={styles.viewerShell}>
-        <PdfSpreadViewer pdfUrl={sheet.assetUrl} uiVisible={uiVisible} />
+        <PdfSpreadViewer pdfUrl={sheet.assetUrl} httpHeaders={sheet.pdfHttpHeaders} uiVisible={uiVisible} />
       </div>
       <p className={`${styles.kbdHint} ${!uiVisible ? styles.chromeHidden : ""}`}>
         ← → 펼침 이동 · 숨김 시 우측 상단「메뉴」· Esc 로 다시 표시

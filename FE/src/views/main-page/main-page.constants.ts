@@ -3,6 +3,13 @@ export const SHEET_LIBRARY_COPY = {
   tabDocuments: "문서",
   tabSearch: "검색",
   tabFavorites: "즐겨찾기",
+  listLoading: "목록을 불러오는 중…",
+  emptyRemoteTitle: "저장된 악보가 없어요",
+  emptyRemoteDesc: "새 악보를 만들면 여기에 저장된 목록이 나타납니다.",
+  emptyNoTokenTitle: "로그인이 필요해요",
+  emptyNoTokenDesc: "계정으로 로그인하면 서버에 저장된 내 악보를 불러옵니다.",
+  emptyNoApiBaseTitle: "악보 서버 주소가 필요해요",
+  emptyNoApiBaseDesc: "배포 환경에서 BASE_URL 또는 API_BASE_URL을 설정해 주세요. 로컬만 쓸 때는 NEXT_PUBLIC_API_BASE_URL에 API 오리진을 넣을 수 있어요.",
   emptyHiddenTitle: "표시할 악보가 없습니다",
   emptyHiddenDesc:
     "목록에서 삭제한 항목은 이 세션에서만 숨겨집니다. 서버에 반영되지 않으며, 새로고침하면 다시 나타납니다.",

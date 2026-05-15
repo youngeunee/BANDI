@@ -10,6 +10,8 @@ type LoadState = "idle" | "loading" | "ready" | "error";
 
 type Props = {
   pdfUrl: string;
+  /** 원격 PDF 등에 `Authorization` 등을 붙일 때 사용 */
+  httpHeaders?: Record<string, string>;
   /** false이면 하단 툴바만 숨김(헤더는 부모에서 처리) */
   uiVisible?: boolean;
 };
@@ -67,7 +69,7 @@ async function renderPdfPageToCanvas(
   return { cssW, cssH };
 }
 
-export function PdfSpreadViewer({ pdfUrl, uiVisible = true }: Props) {
+export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -190,7 +192,14 @@ export function PdfSpreadViewer({ pdfUrl, uiVisible = true }: Props) {
           return;
         }
 
-        const task = pdfjs.getDocument({ url: pdfUrl, withCredentials: false });
+        const docInit: Parameters<typeof pdfjs.getDocument>[0] = {
+          url: pdfUrl,
+          withCredentials: false,
+        };
+        if (httpHeaders && Object.keys(httpHeaders).length > 0) {
+          docInit.httpHeaders = httpHeaders;
+        }
+        const task = pdfjs.getDocument(docInit);
         const pdf = await task.promise;
         if (cancelled || gen !== loadGen.current) {
           void pdf.destroy();
@@ -229,7 +238,7 @@ export function PdfSpreadViewer({ pdfUrl, uiVisible = true }: Props) {
         void p.destroy();
       }
     };
-  }, [pdfUrl]);
+  }, [pdfUrl, httpHeaders]);
 
   useEffect(() => {
     if (loadState !== "ready" || !pdfRef.current) {
