@@ -11,7 +11,7 @@ public class CorsConfig implements WebMvcConfigurer {
 
     private final List<String> allowedOriginPatterns;
     public CorsConfig(
-            @Value("${app.cors.allowed-origin-patterns:http://localhost:3000,http://127.0.0.1:3000,chrome-extension://*}")
+            @Value("${app.cors.allowed-origin-patterns:https://bandi.io.kr,http://localhost:3000,http://127.0.0.1:3000,chrome-extension://*}")
             List<String> allowedOriginPatterns
     ) {
         this.allowedOriginPatterns = allowedOriginPatterns;
@@ -21,7 +21,7 @@ public class CorsConfig implements WebMvcConfigurer {
     public void addCorsMappings(CorsRegistry registry) {
         registry.addMapping("/api/**")
                 .allowedOriginPatterns(allowedOriginPatterns.toArray(String[]::new))
-                .allowedMethods("GET", "POST", "PATCH", "OPTIONS")
+                .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(false)
                 .maxAge(3600);
