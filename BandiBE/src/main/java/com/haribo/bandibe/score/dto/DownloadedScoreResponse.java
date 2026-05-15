@@ -10,6 +10,8 @@ public record DownloadedScoreResponse(
         String sourceUrl,
         String downloadUrl,
         String thumbnailUrl,
+        boolean favorite,
+        LocalDateTime favoritedAt,
         LocalDateTime downloadedAt
 ) {
 
@@ -21,6 +23,8 @@ public record DownloadedScoreResponse(
                 score.getSourceUrl(),
                 "/api/v1/me/scores/" + score.getId() + "/download",
                 score.getThumbnailUrl() == null ? null : "/api/v1/me/scores/" + score.getId() + "/thumbnail",
+                score.isFavorite(),
+                score.getFavoritedAt(),
                 score.getDownloadedAt()
         );
     }
