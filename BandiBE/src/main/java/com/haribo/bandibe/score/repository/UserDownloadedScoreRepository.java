@@ -13,5 +13,7 @@ public interface UserDownloadedScoreRepository extends JpaRepository<UserDownloa
 
     List<UserDownloadedScore> findByUser_IdOrderByDownloadedAtDesc(Long userId);
 
+    List<UserDownloadedScore> findByUser_IdAndFavoriteTrueOrderByFavoritedAtDesc(Long userId);
+
     Optional<UserDownloadedScore> findByIdAndUser_Id(Long id, Long userId);
 }

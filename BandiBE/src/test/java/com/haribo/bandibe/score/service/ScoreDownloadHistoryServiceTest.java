@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -66,6 +67,33 @@ class ScoreDownloadHistoryServiceTest {
         scoreDownloadHistoryService.saveIfAuthenticated(new UserPrincipal(user), job, "result.pdf");
 
         verify(userDownloadedScoreRepository).saveAndFlush(any(UserDownloadedScore.class));
+    }
+
+    @Test
+    void markFavoriteMarksOwnedScore() {
+        User user = user();
+        UserDownloadedScore score = UserDownloadedScore.create(user, doneJob(), "result.pdf");
+        ReflectionTestUtils.setField(score, "id", 100L);
+        when(userDownloadedScoreRepository.findByIdAndUser_Id(100L, 1L)).thenReturn(Optional.of(score));
+
+        var response = scoreDownloadHistoryService.markFavorite(new UserPrincipal(user), 100L);
+
+        assertThat(response.favorite()).isTrue();
+        assertThat(response.favoritedAt()).isNotNull();
+    }
+
+    @Test
+    void unmarkFavoriteUnmarksOwnedScore() {
+        User user = user();
+        UserDownloadedScore score = UserDownloadedScore.create(user, doneJob(), "result.pdf");
+        ReflectionTestUtils.setField(score, "id", 100L);
+        score.markFavorite();
+        when(userDownloadedScoreRepository.findByIdAndUser_Id(100L, 1L)).thenReturn(Optional.of(score));
+
+        var response = scoreDownloadHistoryService.unmarkFavorite(new UserPrincipal(user), 100L);
+
+        assertThat(response.favorite()).isFalse();
+        assertThat(response.favoritedAt()).isNull();
     }
 
     private User user() {

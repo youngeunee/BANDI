@@ -9,8 +9,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,6 +31,31 @@ public class ScoreController {
         }
 
         return scoreDownloadHistoryService.findMine(principal);
+    }
+
+    @GetMapping("/favorites")
+    public List<DownloadedScoreResponse> findFavorites(@AuthenticationPrincipal UserPrincipal principal) {
+        if (principal == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login is required.");
+        }
+
+        return scoreDownloadHistoryService.findFavorites(principal);
+    }
+
+    @PutMapping("/{scoreId}/favorite")
+    public DownloadedScoreResponse markFavorite(
+            @PathVariable Long scoreId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return scoreDownloadHistoryService.markFavorite(principal, scoreId);
+    }
+
+    @DeleteMapping("/{scoreId}/favorite")
+    public DownloadedScoreResponse unmarkFavorite(
+            @PathVariable Long scoreId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return scoreDownloadHistoryService.unmarkFavorite(principal, scoreId);
     }
 
     @GetMapping("/{scoreId}/download")

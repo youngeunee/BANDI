@@ -53,6 +53,11 @@ public class UserDownloadedScore {
     @Column(length = 2048)
     private String thumbnailUrl;
 
+    @Column(nullable = false)
+    private boolean favorite = false;
+
+    private LocalDateTime favoritedAt;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime downloadedAt;
 
@@ -77,6 +82,18 @@ public class UserDownloadedScore {
         this.fileName = fileName;
         this.resultUrl = resultUrl;
         this.thumbnailUrl = thumbnailUrl;
+    }
+
+    public void markFavorite() {
+        if (!favorite) {
+            this.favorite = true;
+            this.favoritedAt = LocalDateTime.now();
+        }
+    }
+
+    public void unmarkFavorite() {
+        this.favorite = false;
+        this.favoritedAt = null;
     }
 
     @PrePersist
