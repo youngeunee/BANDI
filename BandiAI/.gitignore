@@ -8,7 +8,6 @@ __pycache__/
 .idea/
 .pytest_cache/
 .cursor/
-original/
 bandi_poc_output/
 others
 others/*
@@ -21,8 +20,6 @@ others/*
 /results/*
 /outputs
 /outputs/*
-/originals
-/originals/*
 .venv/
 venv/
 BandiAI/.venv/
@@ -36,5 +33,7 @@ bandi_ai_output/
 result/
 _full_stems/
 _local_stems/
-original/
 .claude/
+
+!original/
+!original/**

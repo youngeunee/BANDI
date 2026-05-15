@@ -100,6 +100,7 @@ def extract_drum_midi_and_xml(
     *,
     tempo_bpm: float,
     beat_division: int = 4,
+    first_beat_sec: float | None = None,
     max_voices_per_slot: int = 3,
     tuning: dict[str, float | int] | None = None,
     reference_allowed_gm: frozenset[int] | None = None,
@@ -196,35 +197,40 @@ def extract_drum_midi_and_xml(
             + repr(onset_backend)
         )
 
-    # 다운비트 위상: beat_track 투표 + 저역 킥 온셋 투표(1·3박 등 킥도 가중) 결합
-    phase_beat = 0.0
-    dom = 0.0
-    try:
-        total_env = low_env + mid_env + high_env
-        _t, beat_frames = librosa.beat.beat_track(
-            onset_envelope=total_env,
-            sr=sr,
-            hop_length=_HOP,
-            start_bpm=float(tempo_bpm),
-            tightness=120,
-        )
-        if beat_frames is not None and len(beat_frames) >= 4:
-            beat_q = librosa.frames_to_time(beat_frames, sr=sr, hop_length=_HOP) / quarter_sec
-            phases = np.mod(beat_q, 4.0)
-            bins = np.round(phases * 4.0) / 4.0
-            vals, cnts = np.unique(bins, return_counts=True)
-            dom = float(np.max(cnts) / max(1, len(bins)))
-            phase_beat = float(vals[int(np.argmax(cnts))]) if dom >= phase_conf_min else 0.0
-    except Exception:
+    # 다운비트 위상: madmom beat_times 우선, 없으면 내부 투표로 fallback
+    grid_step_q = 1.0 / beat_division
+    if first_beat_sec is not None:
+        # pipeline과 동일한 기준: beat_times[0] % (1/beat_division) 를 quarter 단위로
+        phase_q = (float(first_beat_sec) / quarter_sec) % grid_step_q
+    else:
         phase_beat = 0.0
         dom = 0.0
+        try:
+            total_env = low_env + mid_env + high_env
+            _t, beat_frames = librosa.beat.beat_track(
+                onset_envelope=total_env,
+                sr=sr,
+                hop_length=_HOP,
+                start_bpm=float(tempo_bpm),
+                tightness=120,
+            )
+            if beat_frames is not None and len(beat_frames) >= 4:
+                beat_q = librosa.frames_to_time(beat_frames, sr=sr, hop_length=_HOP) / quarter_sec
+                phases = np.mod(beat_q, 4.0)
+                bins = np.round(phases * 4.0) / 4.0
+                vals, cnts = np.unique(bins, return_counts=True)
+                dom = float(np.max(cnts) / max(1, len(bins)))
+                phase_beat = float(vals[int(np.argmax(cnts))]) if dom >= phase_conf_min else 0.0
+        except Exception:
+            phase_beat = 0.0
+            dom = 0.0
 
-    phase_kick, kick_sep = _kick_bar_phase_vote(kick_f, low_env, sr=sr, quarter_sec=quarter_sec)
-    prefer_kick = len(kick_f) >= kick_phase_min_onsets and kick_sep >= kick_phase_sep_min
-    if prefer_kick and (kick_sep >= 0.1 or dom < phase_conf_min):
-        phase_q = phase_kick
-    else:
-        phase_q = phase_beat if dom >= phase_conf_min else phase_kick
+        phase_kick, kick_sep = _kick_bar_phase_vote(kick_f, low_env, sr=sr, quarter_sec=quarter_sec)
+        prefer_kick = len(kick_f) >= kick_phase_min_onsets and kick_sep >= kick_phase_sep_min
+        if prefer_kick and (kick_sep >= 0.1 or dom < phase_conf_min):
+            phase_q = phase_kick
+        else:
+            phase_q = phase_beat if dom >= phase_conf_min else phase_kick
 
     if onset_backend == "librosa_split":
         snare_f = librosa.onset.onset_detect(
