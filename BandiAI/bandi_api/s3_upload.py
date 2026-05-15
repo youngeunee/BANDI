@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import mimetypes
-import shutil
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -23,17 +22,16 @@ def _public_url(bucket: str, key: str) -> str:
     return f"https://{bucket}.s3.amazonaws.com/{quoted_key}"
 
 
-def make_result_zip(job_dir: Path, output_zip: Optional[Path] = None) -> Path:
-    job_dir = Path(job_dir).resolve()
-    if not job_dir.is_dir():
-        raise FileNotFoundError(f"job_dir not found: {job_dir}")
-    output_zip = Path(output_zip) if output_zip is not None else job_dir / "result.zip"
-    output_zip.parent.mkdir(parents=True, exist_ok=True)
-    if output_zip.exists():
-        output_zip.unlink()
-    archive_base = output_zip.with_suffix("")
-    archive_path = shutil.make_archive(str(archive_base), "zip", root_dir=str(job_dir))
-    return Path(archive_path)
+def _result_prefix(job_id: str, job: dict) -> str:
+    requested_key = _normalize_prefix(job.get("key"))
+    if requested_key:
+        path = Path(requested_key)
+        if path.suffix:
+            requested_key = str(path.parent).strip(".").strip("/")
+        return requested_key
+
+    prefix = _normalize_prefix(config.S3_RESULT_PREFIX)
+    return f"{prefix}/{job_id}" if prefix else str(job_id)
 
 
 def upload_file_to_s3(local_path: Path, *, bucket: str, key: str) -> str:
@@ -43,7 +41,10 @@ def upload_file_to_s3(local_path: Path, *, bucket: str, key: str) -> str:
     if not local_path.is_file():
         raise FileNotFoundError(f"S3 upload file not found: {local_path}")
 
-    content_type = mimetypes.guess_type(str(local_path))[0] or "application/octet-stream"
+    content_type = mimetypes.guess_type(str(local_path))[0]
+    if local_path.suffix.lower() == ".musicxml":
+        content_type = "application/vnd.recordare.musicxml+xml"
+    content_type = content_type or "application/octet-stream"
     boto3.client("s3").upload_file(
         str(local_path),
         bucket,
@@ -53,21 +54,37 @@ def upload_file_to_s3(local_path: Path, *, bucket: str, key: str) -> str:
     return _public_url(bucket, key)
 
 
-def upload_job_result(job_id: str, job_dir: Path, job: dict) -> str:
+def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: dict[str, str]) -> dict[str, str]:
     bucket = str(job.get("bucket") or config.S3_RESULT_BUCKET).strip()
     if not bucket:
         raise ValueError("S3 result bucket is empty. Set BANDI_RESULT_BUCKET or pass bucket.")
 
-    requested_key = _normalize_prefix(job.get("key"))
-    if requested_key:
-        key = requested_key
-        if key.endswith("/"):
-            key = f"{key}result.zip"
-        elif not key.lower().endswith(".zip"):
-            key = f"{key}/result.zip"
-    else:
-        prefix = _normalize_prefix(config.S3_RESULT_PREFIX)
-        key = f"{prefix}/{job_id}/result.zip" if prefix else f"{job_id}/result.zip"
+    prefix = _result_prefix(job_id, job)
+    job_dir = Path(job_dir).resolve()
+    uploaded: dict[str, str] = {}
+    seen: set[Path] = set()
 
-    result_zip = make_result_zip(Path(job_dir))
-    return upload_file_to_s3(result_zip, bucket=bucket, key=key)
+    for name, value in sorted(outputs.items()):
+        if not name.endswith("_musicxml"):
+            continue
+        path = Path(value)
+        if not path.is_file():
+            continue
+        resolved = path.resolve()
+        seen.add(resolved)
+        key = f"{prefix}/{path.name}"
+        uploaded[name] = upload_file_to_s3(path, bucket=bucket, key=key)
+
+    # Fallback: upload any MusicXML generated under the job folder even if it was
+    # not listed in outputs for some reason.
+    for path in sorted(job_dir.rglob("*.musicxml")):
+        resolved = path.resolve()
+        if resolved in seen:
+            continue
+        rel_name = "_".join(path.relative_to(job_dir).parts)
+        key = f"{prefix}/{rel_name}"
+        uploaded[path.stem] = upload_file_to_s3(path, bucket=bucket, key=key)
+
+    if not uploaded:
+        raise FileNotFoundError(f"No MusicXML files found to upload for job={job_id}: {job_dir}")
+    return uploaded
