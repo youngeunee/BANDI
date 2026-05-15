@@ -20,6 +20,22 @@
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
 }
 
+.panelWide {
+  max-width: 24rem;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .kicker {
   margin: 0 0 0.35rem;
   font-size: 0.68rem;
@@ -137,29 +153,149 @@
 .signed {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.15rem;
 }
 
-.userLine {
-  margin: 0;
+.profileCard {
+  padding: 1rem 1rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.22);
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.85rem;
 }
 
-.label {
-  font-size: 0.72rem;
+.profileCardMuted {
+  padding: 0.85rem 0.95rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.backendLead {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #c7c7cc;
+}
+
+.profileHead {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.avatar {
+  width: 4rem;
+  height: 4rem;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
+.avatarPlaceholder {
+  display: flex;
+  width: 4rem;
+  height: 4rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  border: 2px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #98989d;
+}
+
+.profileHeadText {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.displayName {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.providerBadge {
+  margin: 0.25rem 0 0;
+  font-size: 0.68rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: #8e8e93;
 }
 
-.email {
-  font-size: 0.95rem;
+.infoList {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.infoRow {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 0.5rem 0.65rem;
+  align-items: start;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 360px) {
+  .infoRow {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+}
+
+.infoDt {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 600;
+  color: #8e8e93;
+}
+
+.infoDtIcon {
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+
+.infoDd {
+  margin: 0;
   font-weight: 500;
-  word-break: break-all;
   color: #f2f2f7;
+  word-break: break-word;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  color: #d1d1d6;
+}
+
+.textLinkSubtle {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #98989d;
+  text-align: center;
+  text-decoration: none;
+}
+
+.textLinkSubtle:hover {
+  color: #c7c7cc;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .primaryLink {
@@ -182,6 +318,10 @@
 }
 
 .outlineBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   width: 100%;
   padding: 0.55rem 1rem;
   border-radius: 10px;
@@ -192,6 +332,11 @@
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
+}
+
+.outlineBtnIcon {
+  flex-shrink: 0;
+  opacity: 0.92;
 }
 
 .outlineBtn:hover {
@@ -208,4 +353,31 @@
 
 .hintMuted .code {
   font-size: inherit;
+}
+
+/** JWT 등 클라이언트 전용 인증 확인 전 — Google 버튼 대신 짧게 보이는 중립 영역 */
+.authShell {
+  min-height: 7.25rem;
+  margin-top: 0.15rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  animation: authShellPulse 0.95s ease-in-out infinite;
+}
+
+@keyframes authShellPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 0.78;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .authShell {
+    animation: none;
+    opacity: 0.55;
+  }
 }

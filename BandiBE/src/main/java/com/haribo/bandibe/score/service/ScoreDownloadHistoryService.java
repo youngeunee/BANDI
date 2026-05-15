@@ -59,6 +59,31 @@ public class ScoreDownloadHistoryService {
     }
 
     @Transactional(readOnly = true)
+    public List<DownloadedScoreResponse> findFavorites(UserPrincipal principal) {
+        if (principal == null) {
+            return List.of();
+        }
+
+        return userDownloadedScoreRepository.findByUser_IdAndFavoriteTrueOrderByFavoritedAtDesc(principal.getId()).stream()
+                .map(DownloadedScoreResponse::from)
+                .toList();
+    }
+
+    @Transactional
+    public DownloadedScoreResponse markFavorite(UserPrincipal principal, Long scoreId) {
+        UserDownloadedScore score = findOwnedScore(principal, scoreId);
+        score.markFavorite();
+        return DownloadedScoreResponse.from(score);
+    }
+
+    @Transactional
+    public DownloadedScoreResponse unmarkFavorite(UserPrincipal principal, Long scoreId) {
+        UserDownloadedScore score = findOwnedScore(principal, scoreId);
+        score.unmarkFavorite();
+        return DownloadedScoreResponse.from(score);
+    }
+
+    @Transactional(readOnly = true)
     public String createDownloadUrl(UserPrincipal principal, Long scoreId) {
         UserDownloadedScore score = findOwnedScore(principal, scoreId);
         return s3PresignedFileService.createPresignedGetUrl(score.getResultUrl(), score.getFileName(), true);
