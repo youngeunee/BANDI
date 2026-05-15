@@ -33,7 +33,7 @@ export function RemoteSheetViewerPage({
   apiBaseUrl,
 }: {
   sheetId: string;
-  /** 서버 `getServerApiBaseUrl()` */
+  /** 서버 `getBasicUrl()` — 브라우저 fetch용 공개 오리진 */
   apiBaseUrl?: string | null;
 }) {
   const [state, setState] = useState<LoadState>("loading");

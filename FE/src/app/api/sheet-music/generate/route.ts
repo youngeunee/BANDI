@@ -1,16 +1,16 @@
 import { NextResponse } from "next/server";
 
-import { getServerApiBaseUrl } from "@/shared/config/env";
+import { getBasicUrl } from "@/shared/config/env";
 
 const BACKEND_GENERATE_PATH =
   process.env.API_SHEET_MUSIC_GENERATE_PATH?.trim() ||
   "/api/sheet-music/generate";
 
 export async function POST(request: Request) {
-  const base = getServerApiBaseUrl();
+  const base = getBasicUrl();
   if (!base) {
     return NextResponse.json(
-      { error: "서버에 API_BASE_URL 이 설정되어 있지 않습니다." },
+      { error: "서버에 BASE_URL이 설정되어 있지 않습니다." },
       { status: 503 },
     );
   }

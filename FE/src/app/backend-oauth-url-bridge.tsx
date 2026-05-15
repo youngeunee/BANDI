@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 
 import {
   BACKEND_ACCESS_TOKEN_STORAGE_KEY,
@@ -12,9 +12,9 @@ import {
 /**
  * 백엔드 Google OAuth 콜백이 `/?accessToken=...` 등으로 돌려줄 때
  * 어떤 경로에서든 토큰을 저장하고 쿼리만 제거합니다.
+ * `router.replace`만 하면 이미 마운트된 화면이 토큰을 반영하지 않는 경우가 있어 전체 로드로 넘깁니다.
  */
 export function BackendOAuthUrlBridge() {
-  const router = useRouter();
   const searchParams = useSearchParams();
 
   useEffect(() => {
@@ -40,8 +40,9 @@ export function BackendOAuthUrlBridge() {
       url.searchParams.delete(key);
     }
     const qs = url.searchParams.toString();
-    router.replace(qs ? `${url.pathname}?${qs}` : url.pathname);
-  }, [searchParams, router]);
+    const nextPath = `${url.pathname}${qs ? `?${qs}` : ""}${url.hash}`;
+    window.location.replace(nextPath);
+  }, [searchParams]);
 
   return null;
 }

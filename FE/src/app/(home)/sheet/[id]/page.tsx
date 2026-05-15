@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { getServerApiBaseUrl } from "@/shared/config/env";
+import { getBasicUrl } from "@/shared/config/env";
 import { RemoteSheetViewerPage } from "@/views/sheet-viewer/RemoteSheetViewerPage";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export default async function SheetByIdPage({ params }: PageProps) {
   if (!/^\d+$/.test(decoded)) {
     notFound();
   }
-  return <RemoteSheetViewerPage sheetId={decoded} apiBaseUrl={getServerApiBaseUrl()} />;
+  return <RemoteSheetViewerPage sheetId={decoded} apiBaseUrl={getBasicUrl()} />;
 }
 
 export async function generateMetadata(): Promise<Metadata> {

@@ -32,7 +32,7 @@ import {
 import styles from "./MainPage.module.css";
 
 export type MainPageProps = {
-  /** 서버 `API_BASE_URL` / `BASE_URL` — 클라이언트에서 내 악보 API 호출 시 사용 */
+  /** 서버 `BASE_URL`(`getBasicUrl`) — 브라우저에서 내 악보 API 호출 시 사용 */
   apiBaseUrl?: string | null;
 };
 
