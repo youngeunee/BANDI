@@ -2,9 +2,6 @@
 
 import { useCallback, useState } from "react";
 
-import { sheetMusicApi } from "@/features/sheet-music-generation/api/sheetMusicApi";
-import { isHttpError } from "@/shared/lib/http/error";
-
 type GenerationStatus = "idle" | "loading" | "success" | "error";
 
 export function useSheetMusicGeneration() {
@@ -25,22 +22,11 @@ export function useSheetMusicGeneration() {
   }, []);
 
   const runGenerateWithFile = useCallback(async (file: File) => {
-    setStatus("loading");
-    setErrorMessage(null);
-
-    try {
-      await sheetMusicApi.postSheetMusicGenerate(file);
-      setStatus("success");
-    } catch (e: unknown) {
-      setStatus("error");
-      if (isHttpError(e)) {
-        setErrorMessage(e.message);
-      } else if (e instanceof Error) {
-        setErrorMessage(e.message);
-      } else {
-        setErrorMessage("요청에 실패했습니다.");
-      }
-    }
+    void file;
+    setStatus("error");
+    setErrorMessage(
+      "백엔드 작업 API는 현재 HTTP(S) URL(예: 유튜브 링크)만 받습니다. 홈에서 「유튜브 링크」로 악보를 만들어 주세요.",
+    );
   }, []);
 
   const generate = useCallback(async () => {

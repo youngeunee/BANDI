@@ -8,6 +8,7 @@ import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 import { isHttpError } from "@/shared/lib/http/error";
 
 import { fetchMyScores } from "../api/myScoresApi";
+import { BANDI_MY_SCORES_REFRESH_EVENT } from "../constants";
 import { mapMyScoresToSheetListItems } from "./mapMyScoresToSheetListItems";
 
 function readAccessToken(): string | null {
@@ -37,56 +38,72 @@ export function useMyScoresSheetList(serverApiBaseUrl?: string | null): {
   const [isListLoading, setIsListLoading] = useState(true);
   const [noFetchReason, setNoFetchReason] = useState<NoFetchReason>(null);
   const [remoteLoadError, setRemoteLoadError] = useState<string | null>(null);
+  const [eventRefreshTick, setEventRefreshTick] = useState(0);
 
   useEffect(() => {
-    setIsListLoading(true);
-    setRemoteLoadError(null);
+    const onRefresh = () => {
+      setEventRefreshTick((n) => n + 1);
+    };
+    window.addEventListener(BANDI_MY_SCORES_REFRESH_EVENT, onRefresh);
+    return () => {
+      window.removeEventListener(BANDI_MY_SCORES_REFRESH_EVENT, onRefresh);
+    };
+  }, []);
 
-    const base = resolveApiBaseUrl(serverApiBaseUrl);
-    const token = readAccessToken();
-
-    if (!base) {
-      setNoFetchReason("no_api_base");
-      setSheets([]);
-      setIsListLoading(false);
-      return;
-    }
-    if (!token) {
-      setNoFetchReason("no_token");
-      setSheets([]);
-      setIsListLoading(false);
-      return;
-    }
-
-    setNoFetchReason(null);
-
+  useEffect(() => {
     let cancelled = false;
 
-    void (async () => {
-      try {
-        const dto = await fetchMyScores({ baseUrl: base, accessToken: token });
-        if (cancelled) {
-          return;
-        }
-        setSheets(mapMyScoresToSheetListItems(base, dto, token));
-      } catch (e) {
-        if (cancelled) {
-          return;
-        }
-        const msg = isHttpError(e) ? e.message : e instanceof Error ? e.message : "목록을 불러오지 못했습니다.";
-        setRemoteLoadError(msg);
-        setSheets([]);
-      } finally {
-        if (!cancelled) {
-          setIsListLoading(false);
-        }
+    queueMicrotask(() => {
+      if (cancelled) {
+        return;
       }
-    })();
+      setIsListLoading(true);
+      setRemoteLoadError(null);
+
+      const base = resolveApiBaseUrl(serverApiBaseUrl);
+      const token = readAccessToken();
+
+      if (!base) {
+        setNoFetchReason("no_api_base");
+        setSheets([]);
+        setIsListLoading(false);
+        return;
+      }
+      if (!token) {
+        setNoFetchReason("no_token");
+        setSheets([]);
+        setIsListLoading(false);
+        return;
+      }
+
+      setNoFetchReason(null);
+
+      void (async () => {
+        try {
+          const dto = await fetchMyScores({ baseUrl: base, accessToken: token });
+          if (cancelled) {
+            return;
+          }
+          setSheets(mapMyScoresToSheetListItems(base, dto, token));
+        } catch (e) {
+          if (cancelled) {
+            return;
+          }
+          const msg = isHttpError(e) ? e.message : e instanceof Error ? e.message : "목록을 불러오지 못했습니다.";
+          setRemoteLoadError(msg);
+          setSheets([]);
+        } finally {
+          if (!cancelled) {
+            setIsListLoading(false);
+          }
+        }
+      })();
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [serverApiBaseUrl]);
+  }, [serverApiBaseUrl, eventRefreshTick]);
 
   return {
     sheets,
