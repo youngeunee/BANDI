@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import FastAPI, Header, HTTPException, status
 
 from bandi_api.job_store import create_job, get_job, redis_client
@@ -16,7 +18,7 @@ def health() -> dict[str, str]:
 @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
 def submit_job(
     request: JobRequest,
-    authorization: str | None = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
 ) -> dict[str, object]:
     # Authorization is accepted for Spring compatibility. Token validation can be
     # enabled at the gateway or deployment layer.

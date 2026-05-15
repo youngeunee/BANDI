@@ -216,6 +216,7 @@ class SheetSageRuntime:
                         beats_per_minute_hint=round(float(tempo_bpm)) if tempo_bpm is not None else None,
                         detect_melody=self._detect_melody,
                         detect_harmony=self._detect_harmony,
+                        melody_threshold=0.4,
                         status_change_callback=status_change_callback,
                     )
                     if measures_per_chunk != self._measures_per_chunk:

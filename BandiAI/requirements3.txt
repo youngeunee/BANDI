@@ -110,14 +110,13 @@ RapidFuzz==3.13.0
 redis==7.0.1
 referencing==0.36.2
 regex==2026.1.15
-REMI-z @ file:///mnt/c/Users/SSAFY/Desktop/nkw601/project/S14P31C103/BandiAI/bandi_score/arrangement/REMI-z
 requests==2.32.5
 resampy==0.4.2
 retrying==1.4.2
 rpds-py==0.27.1
 safetensors==0.7.0
 scikit-learn==1.6.1
-scipy==1.10.1
+scipy==1.13.1
 six==1.17.0
 sortedcontainers==2.4.0
 soundfile==0.13.1
