@@ -271,7 +271,12 @@ def _run_piano(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         piano_model=config.ARRANGEMENT_PIANO_MODEL,
         device=config.ARRANGEMENT_DEVICE,
     )
-    postprocess_piano_midi(str(raw_midi), str(playable_midi))
+    chord_midi = job_dir / "midi" / "quantized" / f"{stem_dir.name}_guitar_chords.mid"
+    postprocess_piano_midi(
+        str(raw_midi),
+        str(playable_midi),
+        chord_midi=str(chord_midi) if chord_midi.is_file() else None,
+    )
     return {"piano_raw_midi": raw_midi, "piano_midi": playable_midi}
 
 
