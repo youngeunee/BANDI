@@ -1,9 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(python3 *)",
-      "Bash(python *)",
-      "Bash(C:\\\\Users\\\\SSAFY\\\\miniforge3\\\\envs\\\\bandi\\\\python.exe -c \"import pretty_midi; print\\('ok'\\)\")"
-    ]
-  }
-}

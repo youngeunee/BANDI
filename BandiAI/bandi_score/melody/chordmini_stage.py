@@ -197,6 +197,63 @@ def _correct_segment_octave(
     return result
 
 
+def _correct_octave_with_pyin(
+    note_events: List[Dict[str, Any]],
+    audio_path: Path,
+    *,
+    hop_length: int = 512,
+    voiced_prob_threshold: float = 0.5,
+    min_pitch: int = 40,
+    max_pitch: int = 96,
+) -> List[Dict[str, Any]]:
+    """pYIN으로 측정한 실제 f0를 이용해 SheetSage의 옥타브 오류를 보정한다."""
+    import librosa
+    import numpy as np
+
+    y, sr = librosa.load(str(audio_path), sr=None, mono=True)
+    f0, _, voiced_probs = librosa.pyin(
+        y,
+        fmin=float(librosa.note_to_hz("C2")),
+        fmax=float(librosa.note_to_hz("C7")),
+        sr=sr,
+        hop_length=hop_length,
+    )
+    times = librosa.frames_to_time(np.arange(len(f0)), sr=sr, hop_length=hop_length)
+
+    result = [dict(e) for e in note_events]
+    for event in result:
+        onset = float(event.get("onset", 0.0))
+        offset = float(event.get("offset", onset + 0.1))
+        sheetsage_pitch = int(event["pitch"])
+
+        mask = (times >= onset) & (times < offset) & (voiced_probs >= voiced_prob_threshold)
+        if not np.any(mask):
+            continue
+
+        f0_segment = f0[mask]
+        f0_segment = f0_segment[~np.isnan(f0_segment)]
+        if len(f0_segment) == 0:
+            continue
+
+        pyin_pitch = int(round(float(librosa.hz_to_midi(float(np.median(f0_segment))))))
+        pyin_pitch = int(np.clip(pyin_pitch, 0, 127))
+
+        sheetsage_class = sheetsage_pitch % 12
+        pyin_class = pyin_pitch % 12
+
+        if sheetsage_class == pyin_class:
+            # pitch class 일치 → pYIN의 옥타브 그대로 사용
+            if min_pitch <= pyin_pitch <= max_pitch:
+                event["pitch"] = pyin_pitch
+        else:
+            # pitch class 불일치 → SheetSage의 pitch class 유지하되 가장 가까운 옥타브로
+            candidates = [sheetsage_class + 12 * o for o in range(11) if min_pitch <= sheetsage_class + 12 * o <= max_pitch]
+            if candidates:
+                event["pitch"] = min(candidates, key=lambda p: abs(p - pyin_pitch))
+
+    return result
+
+
 def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bpm: float = 120.0) -> Path:
     ensure_dir(output_mid.parent)
     pm = pretty_midi.PrettyMIDI(initial_tempo=float(tempo_bpm))
@@ -245,6 +302,7 @@ def process_melody(
         if correct_octave:
             note_events = _correct_octave_continuity(note_events)
             note_events = _correct_segment_octave(note_events)
+            note_events = _correct_octave_with_pyin(note_events, input_audio)
         tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
