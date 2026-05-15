@@ -69,6 +69,8 @@ def _analyze_rhythm(source_audio: Path, stem_dir: Path) -> dict[str, Any]:
     from bandi_score.tempo.presets import resolve_drums_bpm
 
     drums_wav = stem_dir / "drums.wav"
+    # drums.wav preferred: isolated drum stem gives cleaner beat phase than full mix
+    beat_source = drums_wav if drums_wav.is_file() else source_audio
     bpm_source = "madmom"
     beat_times: list[float] = []
     detected_bpm: float | None = None
@@ -78,14 +80,16 @@ def _analyze_rhythm(source_audio: Path, stem_dir: Path) -> dict[str, Any]:
         from madmom.features.tempo import TempoEstimationProcessor
         from madmom.features.beats import DBNBeatTrackingProcessor, RNNBeatProcessor
 
-        act = RNNBeatProcessor()(str(source_audio))
+        act = RNNBeatProcessor()(str(beat_source))
         tempi = TempoEstimationProcessor(fps=100)(act)
         detected_bpm = float(tempi[0][0])
         beat_times = [float(t) for t in DBNBeatTrackingProcessor(fps=100)(act)]
         beat_grid_bpm = _bpm_from_beat_times(beat_times)
         bpm, bpm_adjustment = _choose_consistent_bpm(detected_bpm, beat_grid_bpm)
         if bpm_adjustment != "tempo_estimate":
-            bpm_source = "madmom_beat_grid"
+            bpm_source = "madmom_beat_grid_drums" if beat_source == drums_wav else "madmom_beat_grid"
+        else:
+            bpm_source = "madmom_drums" if beat_source == drums_wav else "madmom"
     except Exception:
         if not drums_wav.is_file():
             raise FileNotFoundError(f"drums.wav not found: {drums_wav}")
@@ -151,6 +155,9 @@ def _choose_consistent_bpm(detected_bpm: float, beat_grid_bpm: float | None) -> 
 def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
     from bandi_score.pipeline import run_score_pipeline
 
+    beat_times = analysis.get("beatTimes", [])
+    first_beat_sec = float(beat_times[0]) if beat_times else None
+
     result = run_score_pipeline(
         stem_dir=stem_dir,
         work_dir=job_dir,
@@ -158,6 +165,7 @@ def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         beat_division=int(analysis["beatDivision"]),
         melody_source=None,
         guitar_source=None,
+        first_beat_sec=first_beat_sec,
     )
     out = {key: Path(value) for key, value in result.items() if isinstance(value, Path)}
     if "drums_midi" in out:
@@ -328,9 +336,12 @@ def _merge_midis(midi_by_key: dict[str, Path], output_midi: Path, *, analysis: d
 
 
 def _resolve_grid_offset(drum_midi: Path | None, analysis: dict[str, Any], quarter_sec: float) -> tuple[float, str]:
-    # beatTimes[0] is the first detected musical beat, not the score's bar-zero.
-    # Using it as a MIDI grid offset shifts every part by an arbitrary fraction
-    # of a beat and makes merged arrangement input sound loose.
+    beat_times = analysis.get("beatTimes", [])
+    beat_division = int(analysis.get("beatDivision", config.BEAT_DIVISION))
+    step = quarter_sec / float(max(1, beat_division))
+    if beat_times and step > 0:
+        offset = float(beat_times[0]) % step
+        return offset, "beat_time_fractional"
     return 0.0, "bpm_zero"
 
 
