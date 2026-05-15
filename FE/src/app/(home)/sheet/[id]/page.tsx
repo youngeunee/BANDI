@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { getMockSheetByFilename } from "@/mock/list-mock-sheets";
-import { SheetViewerPage } from "@/views/sheet-viewer";
+import { getServerApiBaseUrl } from "@/shared/config/env";
+import { RemoteSheetViewerPage } from "@/views/sheet-viewer/RemoteSheetViewerPage";
 
 export const dynamic = "force-dynamic";
 
@@ -12,17 +12,15 @@ type PageProps = {
 
 export default async function SheetByIdPage({ params }: PageProps) {
   const { id } = await params;
-  const sheet = await getMockSheetByFilename(id);
-  if (!sheet) {
+  const decoded = decodeURIComponent(id);
+  if (!/^\d+$/.test(decoded)) {
     notFound();
   }
-  return <SheetViewerPage sheet={sheet} />;
+  return <RemoteSheetViewerPage sheetId={decoded} apiBaseUrl={getServerApiBaseUrl()} />;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  const sheet = await getMockSheetByFilename(id);
+export async function generateMetadata(): Promise<Metadata> {
   return {
-    title: sheet ? `${sheet.title} · 악보` : "악보",
+    title: "악보",
   };
 }

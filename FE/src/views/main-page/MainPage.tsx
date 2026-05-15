@@ -18,7 +18,8 @@ import {
   Upload,
 } from "lucide-react";
 
-import { sheetViewerPath, type SheetListItem } from "@/shared/model/mock-sheet-library";
+import { useMyScoresSheetList } from "@/features/my-scores/model/useMyScoresSheetList";
+import { sheetViewerPath } from "@/shared/model/mock-sheet-library";
 import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model/useSheetMusicGeneration";
 import { UploadSection } from "@/shared/ui/upload-section";
 
@@ -31,10 +32,12 @@ import {
 import styles from "./MainPage.module.css";
 
 export type MainPageProps = {
-  sheets: SheetListItem[];
+  /** 서버 `API_BASE_URL` / `BASE_URL` — 클라이언트에서 내 악보 API 호출 시 사용 */
+  apiBaseUrl?: string | null;
 };
 
-export function MainPage({ sheets }: MainPageProps) {
+export function MainPage({ apiBaseUrl }: MainPageProps) {
+  const { sheets, isListLoading, noFetchReason, remoteLoadError } = useMyScoresSheetList(apiBaseUrl);
   const router = useRouter();
   const dialogTitleId = useId();
   const { reset, isLoading, errorMessage, status, submitWithFile } =
@@ -229,7 +232,7 @@ export function MainPage({ sheets }: MainPageProps) {
           >
             <History size={22} strokeWidth={1.75} aria-hidden />
           </button>
-          {sheets.length > 0 ? (
+          {isListLoading || sheets.length === 0 ? null : (
             <button
               type="button"
               className={`${styles.iconBtn} ${selectMode ? styles.iconBtnActive : ""}`}
@@ -239,12 +242,18 @@ export function MainPage({ sheets }: MainPageProps) {
             >
               <Pencil size={22} strokeWidth={1.75} aria-hidden />
             </button>
-          ) : null}
+          )}
           <Link href="/login" className={styles.iconBtn} aria-label="계정 및 로그인">
             <Settings size={22} strokeWidth={1.75} aria-hidden />
           </Link>
         </div>
       </header>
+
+      {remoteLoadError ? (
+        <div className={styles.apiHint} role="alert">
+          {remoteLoadError}
+        </div>
+      ) : null}
 
       {selectMode && visibleSheets.length > 0 ? (
         <div className={styles.toolbar}>
@@ -270,7 +279,7 @@ export function MainPage({ sheets }: MainPageProps) {
         </div>
       ) : null}
 
-      {sheets.length > 0 && visibleSheets.length > 0 ? (
+      {!isListLoading && visibleSheets.length > 0 ? (
         <div className={styles.sortRow}>
           <div className={styles.sortRowInner}>
             <div
@@ -301,7 +310,7 @@ export function MainPage({ sheets }: MainPageProps) {
 
       <main className={styles.main}>
         <div id="sheet-library">
-        {activeTab === "search" ? (
+        {activeTab === "search" && !isListLoading && sheets.length > 0 ? (
           <div className={styles.searchBar}>
             <Search size={18} strokeWidth={2} aria-hidden />
             <input
@@ -316,13 +325,33 @@ export function MainPage({ sheets }: MainPageProps) {
           </div>
         ) : null}
 
-        {sheets.length === 0 ? (
+        {isListLoading ? (
           <div className={styles.emptyState}>
-            <p className={styles.emptyTitle}>표시할 PDF가 없습니다</p>
-            <p className={styles.emptyDesc}>
-              <code className={styles.emptyCode}>src/mock</code> 폴더에{" "}
-              <code className={styles.emptyCode}>.pdf</code> 파일을 넣으면 여기에 나타납니다.
+            <p className={styles.emptyTitle}>{SHEET_LIBRARY_COPY.listLoading}</p>
+          </div>
+        ) : noFetchReason === "no_api_base" ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>{SHEET_LIBRARY_COPY.emptyNoApiBaseTitle}</p>
+            <p className={styles.emptyDesc}>{SHEET_LIBRARY_COPY.emptyNoApiBaseDesc}</p>
+          </div>
+        ) : noFetchReason === "no_token" ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>{SHEET_LIBRARY_COPY.emptyNoTokenTitle}</p>
+            <p className={styles.emptyDesc}>{SHEET_LIBRARY_COPY.emptyNoTokenDesc}</p>
+            <p className={styles.emptyFabHint}>
+              <Link href="/login" className={styles.emptyInlineLink}>
+                로그인하러 가기
+              </Link>
             </p>
+          </div>
+        ) : remoteLoadError ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>목록을 불러오지 못했어요</p>
+            <p className={styles.emptyDesc}>위 안내를 확인하거나 잠시 후 다시 시도해 주세요.</p>
+          </div>
+        ) : sheets.length === 0 ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>{SHEET_LIBRARY_COPY.emptyRemoteTitle}</p>
             <p className={styles.emptyFabHint}>우측 하단 버튼에서 URL을 입력해 새 악보를 만들 수 있어요.</p>
           </div>
         ) : visibleSheets.length === 0 ? (

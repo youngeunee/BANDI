@@ -104,6 +104,17 @@
   color: var(--blue-bright);
 }
 
+.apiHint {
+  margin: 0;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid rgba(255, 159, 10, 0.22);
+  background: rgba(255, 159, 10, 0.1);
+  font-size: 0.72rem;
+  line-height: 1.45;
+  text-align: center;
+  color: #ff9f0a;
+}
+
 .toolbar {
   display: flex;
   align-items: center;
@@ -306,6 +317,17 @@
   font-size: 0.82rem;
   line-height: 1.45;
   color: var(--text-secondary);
+}
+
+.emptyInlineLink {
+  font-weight: 600;
+  color: var(--blue-bright);
+  text-decoration: none;
+}
+
+.emptyInlineLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .grid {

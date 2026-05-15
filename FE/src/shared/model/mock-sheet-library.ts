@@ -7,6 +7,8 @@ export type SheetListItem = {
   favorited?: boolean;
   typeLabel: string;
   assetUrl: string;
+  /** 백엔드 등 Bearer가 필요한 원격 PDF일 때 pdf.js에 전달 */
+  pdfHttpHeaders?: Record<string, string>;
 };
 
 export function sheetViewerPath(filename: string): string {
