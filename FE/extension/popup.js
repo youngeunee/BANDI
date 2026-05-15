@@ -1,5 +1,5 @@
 /** 웹 FE의 `BASE_URL`과 별개입니다. 운영 기본값이며, 옵션에서 바꿀 수 있습니다. */
-const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
+const DEFAULT_API_BASE_URL = "http://127.0.0.1:8080";
 const POLL_INTERVAL_MS = 3000;
 const SYNC_API_BASE_KEY = "apiBaseUrl";
 
@@ -223,6 +223,14 @@ async function fetchJobStatus(jobId) {
   return parseResponse(response);
 }
 
+async function createResultDownloadUrl(jobId, token) {
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  const response = await fetch(buildApiUrl(`/api/v1/jobs/${jobId}/result-url`), {
+    headers,
+  });
+  return parseResponse(response);
+}
+
 function resolveResultPdfUrl(payload) {
   const path =
     payload?.resultPdfUrl || `/api/v1/jobs/${payload?.id ?? currentJobId}/result.pdf`;
@@ -249,14 +257,31 @@ async function handleStatusPayload(payload) {
   const status = payload?.status || "PENDING";
   const message = payload?.errorMessage || undefined;
 
+
   if (status === "DONE") {
     stopPolling();
     currentResultPdfUrl = resolveResultPdfUrl(payload);
     renderJob(status);
     await chrome.storage.local.remove(["activeJobId", "activeJobUrl"]);
-    if (autoUploadSheet) {
-      renderJob(status, { message: "자동 업로드는 로그인 후 사용 가능하며, 서버 API 연동이 필요합니다." });
+
+    if (autoUploadSheet && !bandiAccessToken) {
+      startBandiOAuthTab();
+      autoUploadSheet = false;
+      autoUploadSheetToggle.checked = false;
+      await chrome.storage.sync.set({ autoUploadSheet: false });
+      renderJob(status, { message: "Login is required before auto upload. Please log in and run the job again." });
+      return;
     }
+
+    if (autoUploadSheet || autoDownloadPdf) {
+      const result = await createResultDownloadUrl(
+        currentJobId,
+        autoUploadSheet ? bandiAccessToken : null
+      );
+      currentResultPdfUrl = result?.downloadUrl || currentResultPdfUrl;
+      renderJob(status);
+    }
+
     if (autoDownloadPdf) {
       await downloadResultPdf();
     }
