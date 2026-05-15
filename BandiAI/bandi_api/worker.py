@@ -6,6 +6,7 @@ import time
 from bandi_api import config
 from bandi_api.job_store import get_job, redis_client, update_job
 from bandi_api.pipeline import run_pipeline
+from bandi_api.s3_upload import upload_job_result
 
 
 def process_one(job_id: str) -> None:
@@ -24,11 +25,14 @@ def process_one(job_id: str) -> None:
             update_job(client, job_id, status="PROCESSING", stage=stage)
 
         analysis, outputs = run_pipeline(job, stage_callback=on_stage)
+        update_job(client, job_id, status="PROCESSING", stage="UPLOADING_RESULT")
+        s3_url = upload_job_result(job_id, config.WORK_DIR / job_id, job)
         update_job(
             client,
             job_id,
             status="DONE",
             stage="DONE",
+            s3_url=s3_url,
             analysis=analysis,
             outputs=outputs,
         )

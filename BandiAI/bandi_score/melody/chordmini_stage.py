@@ -49,11 +49,11 @@ def _attach_lyrics(pm: pretty_midi.PrettyMIDI, words: List[Tuple[str, float]]) -
 def _correct_octave_continuity(
     note_events: List[Dict[str, Any]],
     *,
-    min_pitch: int = 48,
-    max_pitch: int = 84,
-    max_reasonable_jump: int = 9,
-    low_median_threshold: int = 52,
-    high_median_threshold: int = 81,
+    min_pitch: int = 40,
+    max_pitch: int = 96,
+    max_reasonable_jump: int = 12,
+    low_median_threshold: int = 48,
+    high_median_threshold: int = 84,
 ) -> List[Dict[str, Any]]:
     """Reduce octave errors while preserving the melodic pitch class."""
     indexed = list(enumerate(note_events))
@@ -142,6 +142,118 @@ def _correct_global_octave_range(
     return shifted
 
 
+def _correct_segment_octave(
+    note_events: List[Dict[str, Any]],
+    *,
+    segment_duration: float = 4.0,
+    octave_tolerance: int = 4,
+    min_pitch: int = 40,
+    max_pitch: int = 96,
+) -> List[Dict[str, Any]]:
+    """인접 구간 median과 비교해 통으로 한 옥타브 틀린 구간을 보정한다."""
+    if len(note_events) < 4:
+        return [dict(e) for e in note_events]
+
+    result = [dict(e) for e in note_events]
+    onsets = [float(e.get("onset", 0.0)) for e in result]
+    max_onset = max(onsets)
+
+    # 구간별로 인덱스와 median 미리 계산
+    segments: List[Tuple[List[int], float]] = []
+    seg_start = 0.0
+    while seg_start <= max_onset:
+        seg_end = seg_start + segment_duration
+        indices = [i for i, o in enumerate(onsets) if seg_start <= o < seg_end]
+        if indices:
+            seg_med = float(median([int(result[i]["pitch"]) for i in indices]))
+            segments.append((indices, seg_med))
+        seg_start = seg_end
+
+    if len(segments) < 2:
+        return result
+
+    for s_idx, (indices, seg_med) in enumerate(segments):
+        # 앞뒤 이웃 세그먼트 median 수집
+        neighbor_meds = []
+        if s_idx > 0:
+            neighbor_meds.append(segments[s_idx - 1][1])
+        if s_idx < len(segments) - 1:
+            neighbor_meds.append(segments[s_idx + 1][1])
+
+        if not neighbor_meds:
+            continue
+
+        neighbor_med = float(median(neighbor_meds))
+        diff = seg_med - neighbor_med
+
+        # 앞뒤 이웃 대비 ~12 semitone 어긋나면 한 옥타브 에러로 판단
+        if abs(abs(diff) - 12) <= octave_tolerance:
+            shift = -12 if diff > 0 else 12
+            for i in indices:
+                new_pitch = int(result[i]["pitch"]) + shift
+                if min_pitch <= new_pitch <= max_pitch:
+                    result[i]["pitch"] = new_pitch
+
+    return result
+
+
+def _correct_octave_with_pyin(
+    note_events: List[Dict[str, Any]],
+    audio_path: Path,
+    *,
+    hop_length: int = 512,
+    voiced_prob_threshold: float = 0.5,
+    min_pitch: int = 40,
+    max_pitch: int = 96,
+) -> List[Dict[str, Any]]:
+    """pYIN으로 측정한 실제 f0를 이용해 SheetSage의 옥타브 오류를 보정한다."""
+    import librosa
+    import numpy as np
+
+    y, sr = librosa.load(str(audio_path), sr=None, mono=True)
+    f0, _, voiced_probs = librosa.pyin(
+        y,
+        fmin=float(librosa.note_to_hz("C2")),
+        fmax=float(librosa.note_to_hz("C7")),
+        sr=sr,
+        hop_length=hop_length,
+    )
+    times = librosa.frames_to_time(np.arange(len(f0)), sr=sr, hop_length=hop_length)
+
+    result = [dict(e) for e in note_events]
+    for event in result:
+        onset = float(event.get("onset", 0.0))
+        offset = float(event.get("offset", onset + 0.1))
+        sheetsage_pitch = int(event["pitch"])
+
+        mask = (times >= onset) & (times < offset) & (voiced_probs >= voiced_prob_threshold)
+        if not np.any(mask):
+            continue
+
+        f0_segment = f0[mask]
+        f0_segment = f0_segment[~np.isnan(f0_segment)]
+        if len(f0_segment) == 0:
+            continue
+
+        pyin_pitch = int(round(float(librosa.hz_to_midi(float(np.median(f0_segment))))))
+        pyin_pitch = int(np.clip(pyin_pitch, 0, 127))
+
+        sheetsage_class = sheetsage_pitch % 12
+        pyin_class = pyin_pitch % 12
+
+        if sheetsage_class == pyin_class:
+            # pitch class 일치 → pYIN의 옥타브 그대로 사용
+            if min_pitch <= pyin_pitch <= max_pitch:
+                event["pitch"] = pyin_pitch
+        else:
+            # pitch class 불일치 → SheetSage의 pitch class 유지하되 가장 가까운 옥타브로
+            candidates = [sheetsage_class + 12 * o for o in range(11) if min_pitch <= sheetsage_class + 12 * o <= max_pitch]
+            if candidates:
+                event["pitch"] = min(candidates, key=lambda p: abs(p - pyin_pitch))
+
+    return result
+
+
 def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bpm: float = 120.0) -> Path:
     ensure_dir(output_mid.parent)
     pm = pretty_midi.PrettyMIDI(initial_tempo=float(tempo_bpm))
@@ -171,6 +283,7 @@ def process_melody(
     work_dir: Path,
     with_lyrics: bool = True,
     bpm: float | None = None,
+    correct_octave: bool = False,
 ) -> Path:
     if bpm is not None and bpm <= 0:
         raise ValueError("bpm must be a positive number")
@@ -186,7 +299,10 @@ def process_melody(
             tempo_bpm=float(bpm) if bpm is not None else None,
         )
         note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
-        note_events = _correct_octave_continuity(note_events)
+        if correct_octave:
+            note_events = _correct_octave_continuity(note_events)
+            note_events = _correct_segment_octave(note_events)
+            note_events = _correct_octave_with_pyin(note_events, input_audio)
         tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
@@ -210,6 +326,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--work-dir", type=Path, default=Path("./result"))
     parser.add_argument("--no-lyrics", action="store_true", help="Do not attach lyrics to MIDI")
     parser.add_argument("--bpm", type=float, default=None, help="Tempo BPM to use instead of SheetSage's detected tempo")
+    parser.add_argument("--correct-octave", action="store_true", help="Apply octave-continuity correction to melody notes")
     return parser.parse_args(argv)
 
 
@@ -225,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
             work_dir=args.work_dir,
             with_lyrics=not args.no_lyrics,
             bpm=args.bpm,
+            correct_octave=args.correct_octave,
         )
     except Exception as exc:
         import traceback

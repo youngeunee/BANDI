@@ -13,8 +13,10 @@ bandi_poc_output/
 others
 others/*
 /others/*
-.wav
-.mid
+*.wav
+*.mp3
+*.mid
+*.musicxml
 /results
 /results/*
 /outputs
@@ -28,4 +30,11 @@ __pycache__/
 *.pyc
 /bandi_poc_output/
 /bandi_poc_output/*
-.musicxml
+.claude
+.claude/*
+bandi_ai_output/
+result/
+_full_stems/
+_local_stems/
+original/
+.claude/

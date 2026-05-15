@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import Any, Optional
 
 import redis
 
@@ -48,7 +48,7 @@ def create_job(client: redis.Redis, request: JobRequest) -> dict[str, Any]:
     return payload
 
 
-def get_job(client: redis.Redis, job_id: str) -> dict[str, Any] | None:
+def get_job(client: redis.Redis, job_id: str) -> Optional[dict[str, Any]]:
     raw = client.get(_job_key(job_id))
     if raw is None:
         return None
@@ -61,12 +61,12 @@ def update_job(
     client: redis.Redis,
     job_id: str,
     *,
-    status: str | None = None,
-    stage: str | None = None,
-    s3_url: str | None = None,
-    error_message: str | None = None,
-    analysis: dict[str, Any] | None = None,
-    outputs: dict[str, str] | None = None,
+    status: Optional[str] = None,
+    stage: Optional[str] = None,
+    s3_url: Optional[str] = None,
+    error_message: Optional[str] = None,
+    analysis: Optional[dict[str, Any]] = None,
+    outputs: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     payload = get_job(client, job_id)
     if payload is None:

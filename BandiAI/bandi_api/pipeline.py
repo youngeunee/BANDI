@@ -182,6 +182,7 @@ def _run_vocal_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -
         work_dir=job_dir,
         with_lyrics=True,
         bpm=bpm,
+        correct_octave=True,
     )
     _move_path(generated_midi, midi_path)
     return {"raw_vocal_melody_midi": midi_path}

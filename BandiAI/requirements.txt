@@ -12,3 +12,5 @@ music21
 fastapi
 uvicorn[standard]
 redis
+boto3
+eval_type_backport
