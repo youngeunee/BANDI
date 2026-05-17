@@ -1,0 +1,233 @@
+/* 유튜브 플래그 (popup.css와 함께 주입) */
+:host {
+  position: fixed;
+  right: 0;
+  bottom: 88px;
+  z-index: 2147483647;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  color-scheme: dark;
+  pointer-events: none;
+}
+
+.flagRoot {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.flagDock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.flagTab {
+  pointer-events: auto;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0 0 3px;
+  border: 1px solid #2b2b2f;
+  border-right: none;
+  border-radius: 12px 0 0 12px;
+  cursor: pointer;
+  background: #111114;
+  box-shadow: -4px 6px 20px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    background 0.2s ease,
+    border-color 0.2s ease;
+  overflow: hidden;
+}
+
+.flagTab--main {
+  width: 48px;
+  height: 52px;
+  transform: translateX(calc(100% - 34px));
+}
+
+/* 악보 생성 중이 아니면 악기 탭 완전 숨김 */
+.flagTab--instrument {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  width: 48px;
+  height: 42px;
+}
+
+.flagDock--generating .flagTab--instrument {
+  display: flex !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: translateX(calc(100% - 32px));
+}
+
+.flagDock--generating .flagTab--instrument:hover,
+.flagDock--generating .flagTab--instrument:focus-visible {
+  transform: translateX(calc(100% - 40px));
+}
+
+.flagTab--main:hover,
+.flagTab--main:focus-visible {
+  transform: translateX(calc(100% - 42px));
+  background: #1b1b20;
+  outline: none;
+}
+
+.flagTab--active {
+  transform: translateX(0) !important;
+  border-color: #76d391 !important;
+}
+
+.flagTab--main.flagTab--active {
+  background: #1b1b20 !important;
+}
+
+.flagRoot.is-expanded .flagTab--active {
+  transform: translateX(0) !important;
+}
+
+.flagTab img {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.flagTabIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.flagTabIcon svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.flagTabTrack {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+.flagTabTrackBar {
+  height: 100%;
+  width: 0%;
+  background: #76d391;
+  transition: width 0.25s ease;
+}
+
+.flagTab[data-status="PENDING"] .flagTabTrackBar,
+.flagTab[data-status="DOWNLOADING"] .flagTabTrackBar {
+  background: #8aa0ff;
+}
+
+.flagTab[data-status="PROCESSING"] .flagTabTrackBar {
+  background: #76d391;
+}
+
+.flagTab[data-status="DONE"] .flagTabTrackBar {
+  background: #76d391;
+  width: 100% !important;
+}
+
+.flagTab[data-status="FAILED"] .flagTabTrackBar {
+  background: #f87171;
+}
+
+.flagTab[data-status="IDLE"] .flagTabTrack {
+  opacity: 0.35;
+}
+
+.flagPanel {
+  pointer-events: none;
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: 0;
+  display: none;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.flagPanel--main {
+  width: 372px;
+  max-width: min(372px, calc(100vw - 72px));
+}
+
+.flagPanel--instrument {
+  width: 280px;
+  max-width: min(280px, calc(100vw - 72px));
+}
+
+.flagRoot.is-expanded .flagPanel--visible {
+  display: block;
+  pointer-events: auto;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.flagPanel .shell {
+  border-radius: 18px;
+  box-shadow: -8px 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+.shell--instrument {
+  gap: 12px;
+  padding: 16px;
+}
+
+.instrumentTitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+  color: #f7f7f8;
+}
+
+.instrumentTitleAccent {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.instrumentMeta {
+  margin: 0;
+  font-size: 11px;
+  color: #a6a8b2;
+}
+
+.reloadNotice {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.1);
+  color: #f87171;
+  font-size: 11px;
+  line-height: 1.45;
+}
