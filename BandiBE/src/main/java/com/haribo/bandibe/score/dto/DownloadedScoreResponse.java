@@ -6,6 +6,9 @@ import java.time.LocalDateTime;
 public record DownloadedScoreResponse(
         Long id,
         Long jobId,
+        Long scoreResultId,
+        String partType,
+        String displayName,
         String fileName,
         String sourceUrl,
         String downloadUrl,
@@ -19,6 +22,9 @@ public record DownloadedScoreResponse(
         return new DownloadedScoreResponse(
                 score.getId(),
                 score.getMusicJob().getId(),
+                score.getScoreResult() == null ? null : score.getScoreResult().getId(),
+                score.getScoreResult() == null ? null : score.getScoreResult().getPartType(),
+                score.getScoreResult() == null ? null : score.getScoreResult().getDisplayName(),
                 score.getFileName(),
                 score.getSourceUrl(),
                 "/api/v1/me/scores/" + score.getId() + "/download",

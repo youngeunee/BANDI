@@ -4,6 +4,8 @@ import com.haribo.bandibe.job.domain.JobStatus;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.Valid;
+import java.util.List;
 
 public record JobStatusUpdateRequest(
         @NotNull(message = "status is required.")
@@ -19,6 +21,9 @@ public record JobStatusUpdateRequest(
         Long duration,
 
         @Size(max = 2000, message = "errorMessage must be 2000 characters or less.")
-        String errorMessage
+        String errorMessage,
+
+        @Valid
+        List<ScoreResultRequest> results
 ) {
 }

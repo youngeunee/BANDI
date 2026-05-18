@@ -2,6 +2,7 @@ package com.haribo.bandibe.score;
 
 import com.haribo.bandibe.auth.security.UserPrincipal;
 import com.haribo.bandibe.score.dto.DownloadedScoreResponse;
+import com.haribo.bandibe.score.dto.FavoriteScoreResponse;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
 import java.net.URI;
 import java.util.List;
@@ -43,7 +44,7 @@ public class ScoreController {
     }
 
     @PutMapping("/{scoreId}/favorite")
-    public DownloadedScoreResponse markFavorite(
+    public FavoriteScoreResponse markFavorite(
             @PathVariable Long scoreId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
@@ -51,11 +52,29 @@ public class ScoreController {
     }
 
     @DeleteMapping("/{scoreId}/favorite")
-    public DownloadedScoreResponse unmarkFavorite(
+    public FavoriteScoreResponse unmarkFavorite(
             @PathVariable Long scoreId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         return scoreDownloadHistoryService.unmarkFavorite(principal, scoreId);
+    }
+
+    @DeleteMapping("/{scoreId}")
+    public ResponseEntity<Void> delete(
+            @PathVariable Long scoreId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        scoreDownloadHistoryService.delete(principal, scoreId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/jobs/{jobId}")
+    public ResponseEntity<Void> deleteByJob(
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        scoreDownloadHistoryService.deleteByJob(principal, jobId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{scoreId}/download")

@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -100,6 +101,22 @@ public class GlobalExceptionHandler {
                         HttpStatus.PAYLOAD_TOO_LARGE.value(),
                         "FILE_SIZE_EXCEEDED",
                         "Uploaded file exceeds the maximum allowed size."
+                ));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiErrorResponse> handleResponseStatusException(ResponseStatusException exception) {
+        HttpStatus status = HttpStatus.resolve(exception.getStatusCode().value());
+        if (status == null) {
+            status = HttpStatus.INTERNAL_SERVER_ERROR;
+        }
+
+        return ResponseEntity.status(status)
+                .body(new ApiErrorResponse(
+                        OffsetDateTime.now(),
+                        status.value(),
+                        status.name(),
+                        exception.getReason() == null ? status.getReasonPhrase() : exception.getReason()
                 ));
     }
 }

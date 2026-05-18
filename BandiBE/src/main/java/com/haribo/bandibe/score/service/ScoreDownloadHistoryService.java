@@ -5,8 +5,10 @@ import com.haribo.bandibe.auth.repository.UserRepository;
 import com.haribo.bandibe.auth.security.UserPrincipal;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.domain.MusicJob;
+import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
 import com.haribo.bandibe.score.dto.DownloadedScoreResponse;
+import com.haribo.bandibe.score.dto.FavoriteScoreResponse;
 import com.haribo.bandibe.score.repository.UserDownloadedScoreRepository;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -47,6 +49,23 @@ public class ScoreDownloadHistoryService {
         userRepository.findById(userId).ifPresent(user -> saveIgnoringDuplicate(user, job, fileName, resultUrl, thumbnailUrl));
     }
 
+    @Transactional
+    public void saveScoreResultIfAuthenticated(UserPrincipal principal, ScoreResult scoreResult) {
+        if (principal == null) {
+            return;
+        }
+
+        Long userId = principal.getId();
+        UserDownloadedScore existingScore = userDownloadedScoreRepository.findByUser_IdAndScoreResult_Id(userId, scoreResult.getId())
+                .orElse(null);
+        if (existingScore != null) {
+            existingScore.updateTarget(scoreResult.getFileName(), scoreResult.getS3Url(), scoreResult.getThumbnailUrl());
+            return;
+        }
+
+        userRepository.findById(userId).ifPresent(user -> saveIgnoringDuplicate(user, scoreResult));
+    }
+
     @Transactional(readOnly = true)
     public List<DownloadedScoreResponse> findMine(UserPrincipal principal) {
         if (principal == null) {
@@ -70,17 +89,36 @@ public class ScoreDownloadHistoryService {
     }
 
     @Transactional
-    public DownloadedScoreResponse markFavorite(UserPrincipal principal, Long scoreId) {
+    public FavoriteScoreResponse markFavorite(UserPrincipal principal, Long scoreId) {
         UserDownloadedScore score = findOwnedScore(principal, scoreId);
         score.markFavorite();
-        return DownloadedScoreResponse.from(score);
+        return FavoriteScoreResponse.from(score);
     }
 
     @Transactional
-    public DownloadedScoreResponse unmarkFavorite(UserPrincipal principal, Long scoreId) {
+    public FavoriteScoreResponse unmarkFavorite(UserPrincipal principal, Long scoreId) {
         UserDownloadedScore score = findOwnedScore(principal, scoreId);
         score.unmarkFavorite();
-        return DownloadedScoreResponse.from(score);
+        return FavoriteScoreResponse.from(score);
+    }
+
+    @Transactional
+    public void delete(UserPrincipal principal, Long scoreId) {
+        UserDownloadedScore score = findOwnedScore(principal, scoreId);
+        userDownloadedScoreRepository.delete(score);
+    }
+
+    @Transactional
+    public void deleteByJob(UserPrincipal principal, Long jobId) {
+        if (principal == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login is required.");
+        }
+
+        List<UserDownloadedScore> scores = userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(principal.getId(), jobId);
+        if (scores.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Score not found.");
+        }
+        userDownloadedScoreRepository.deleteAll(scores);
     }
 
     @Transactional(readOnly = true)
@@ -111,6 +149,14 @@ public class ScoreDownloadHistoryService {
             userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, job, fileName, resultUrl, thumbnailUrl));
         } catch (DataIntegrityViolationException ignored) {
             // Another request may have saved the same user/job pair first.
+        }
+    }
+
+    private void saveIgnoringDuplicate(User user, ScoreResult scoreResult) {
+        try {
+            userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, scoreResult));
+        } catch (DataIntegrityViolationException ignored) {
+            // Another request may have saved the same score result first.
         }
     }
 }

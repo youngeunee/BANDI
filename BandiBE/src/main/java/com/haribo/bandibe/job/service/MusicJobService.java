@@ -2,16 +2,20 @@ package com.haribo.bandibe.job.service;
 
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
+import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
 import com.haribo.bandibe.job.dto.JobCreateResponse;
 import com.haribo.bandibe.job.dto.JobResponse;
 import com.haribo.bandibe.job.dto.JobStatusUpdateRequest;
+import com.haribo.bandibe.job.dto.ScoreResultRequest;
 import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
+import com.haribo.bandibe.job.repository.ScoreResultRepository;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -24,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class MusicJobService {
 
     private final MusicJobRepository musicJobRepository;
+    private final ScoreResultRepository scoreResultRepository;
     private final WorkerJobClient workerJobClient;
 
     @Transactional
@@ -41,7 +46,7 @@ public class MusicJobService {
     public JobResponse get(Long jobId) {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, false);
-        return JobResponse.from(job);
+        return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
     }
 
     @Transactional
@@ -72,7 +77,28 @@ public class MusicJobService {
                 normalizeNullable(request.errorMessage())
         );
 
-        return JobResponse.from(job);
+        replaceScoreResults(job, request.results());
+
+        return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
+    }
+
+    @Transactional(readOnly = true)
+    public ScoreResult getResult(Long jobId, Long resultId) {
+        MusicJob job = findJob(jobId);
+        if (job.getStatus() != JobStatus.DONE) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result PDF is not ready.");
+        }
+        return scoreResultRepository.findByIdAndMusicJob_Id(resultId, jobId)
+                .orElseThrow(() -> new JobException(HttpStatus.NOT_FOUND, "SCORE_RESULT_NOT_FOUND", "Score result not found."));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ScoreResult> getResults(Long jobId) {
+        MusicJob job = findJob(jobId);
+        if (job.getStatus() != JobStatus.DONE) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result PDF is not ready.");
+        }
+        return scoreResultRepository.findByMusicJob_IdOrderByIdAsc(jobId);
     }
 
     private MusicJob findJob(Long jobId) {
@@ -91,6 +117,7 @@ public class MusicJobService {
                         job.getDuration(),
                         normalizeNullable(workerStatus.errorMessage())
                 );
+                saveScoreResultsIfMissing(job, workerStatus.results());
             }
         } catch (JobException exception) {
             if (required) {
@@ -116,15 +143,63 @@ public class MusicJobService {
     private void validateStatusPayload(JobStatusUpdateRequest request) {
         String s3Url = normalizeNullable(request.s3Url());
         String thumbnailUrl = normalizeNullable(request.thumbnailUrl());
+        List<ScoreResultRequest> results = request.results() == null ? List.of() : request.results();
 
         if (request.status() == JobStatus.DONE) {
-            if (s3Url == null) {
-                throw new JobException(HttpStatus.BAD_REQUEST, "JOB_RESULT_REQUIRED", "s3Url is required when status is DONE.");
+            if (s3Url == null && results.isEmpty()) {
+                throw new JobException(HttpStatus.BAD_REQUEST, "JOB_RESULT_REQUIRED", "s3Url or results are required when status is DONE.");
             }
-            validateHttpUrl(s3Url, "INVALID_S3_URL", "s3Url must be a valid HTTP/HTTPS URL.");
+            if (s3Url != null) {
+                validateHttpUrl(s3Url, "INVALID_S3_URL", "s3Url must be a valid HTTP/HTTPS URL.");
+            }
         }
         if (thumbnailUrl != null) {
             validateHttpUrl(thumbnailUrl, "INVALID_THUMBNAIL_URL", "thumbnailUrl must be a valid HTTP/HTTPS URL.");
+        }
+        for (ScoreResultRequest result : results) {
+            validateScoreResult(result);
+        }
+    }
+
+    private void replaceScoreResults(MusicJob job, List<ScoreResultRequest> results) {
+        if (results == null) {
+            return;
+        }
+
+        scoreResultRepository.deleteByMusicJob_Id(job.getId());
+        results.stream()
+                .peek(this::validateScoreResult)
+                .map(result -> ScoreResult.create(
+                        job,
+                        normalizeNullable(result.partType()),
+                        normalizeNullable(result.displayName()),
+                        normalizeNullable(result.fileName()),
+                        normalizeNullable(result.s3Url()),
+                        normalizeNullable(result.thumbnailUrl())
+                ))
+                .forEach(scoreResultRepository::save);
+    }
+
+    private void saveScoreResultsIfMissing(MusicJob job, List<ScoreResultRequest> results) {
+        if (results == null || !scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()).isEmpty()) {
+            return;
+        }
+
+        replaceScoreResults(job, results);
+    }
+
+    private void validateScoreResult(ScoreResultRequest result) {
+        if (result == null) {
+            throw new JobException(HttpStatus.BAD_REQUEST, "INVALID_SCORE_RESULT", "score result must not be null.");
+        }
+        normalizeRequired(result.partType(), "INVALID_SCORE_RESULT", "partType is required.");
+        normalizeRequired(result.displayName(), "INVALID_SCORE_RESULT", "displayName is required.");
+        normalizeRequired(result.fileName(), "INVALID_SCORE_RESULT", "fileName is required.");
+        String resultS3Url = normalizeRequired(result.s3Url(), "INVALID_SCORE_RESULT", "s3Url is required.");
+        validateHttpUrl(resultS3Url, "INVALID_SCORE_RESULT_S3_URL", "score result s3Url must be a valid HTTP/HTTPS URL.");
+        String resultThumbnailUrl = normalizeNullable(result.thumbnailUrl());
+        if (resultThumbnailUrl != null) {
+            validateHttpUrl(resultThumbnailUrl, "INVALID_SCORE_RESULT_THUMBNAIL_URL", "score result thumbnailUrl must be a valid HTTP/HTTPS URL.");
         }
     }
 
@@ -137,6 +212,14 @@ public class MusicJobService {
             return null;
         }
         return value.trim();
+    }
+
+    private String normalizeRequired(String value, String code, String message) {
+        String normalized = normalizeNullable(value);
+        if (normalized == null) {
+            throw new JobException(HttpStatus.BAD_REQUEST, code, message);
+        }
+        return normalized;
     }
 
     private void validateHttpUrl(String url, String code, String message) {
