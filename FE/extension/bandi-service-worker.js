@@ -1,10 +1,16 @@
 /**
  * 알림(chrome.notifications) 미사용 — OS별 필수 필드 오류 방지.
  * 배지·툴팁만 사용합니다.
- * API 베이스는 chrome.storage.sync 의 apiBaseUrl (옵션 페이지) — 없으면 운영 기본값.
+ * job 상태 폴링은 이 서비스 워커만 수행하고 chrome.storage.local 에 기록합니다.
  */
+importScripts("bandi-job-coordinator.js");
+
+const C = BandiJobCoordinator;
 const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
 const SYNC_API_BASE_KEY = "apiBaseUrl";
+const POLL_INTERVAL_MS = 3000;
+const JOB_POLL_ALARM = "bandi-job-poll";
+const JOB_PDF_DOWNLOADED_ID_KEY = "bandiJobPdfDownloadedId";
 
 const YOUTUBE_DOCUMENT_PATTERNS = [
   "*://*.youtube.com/*",
@@ -14,7 +20,148 @@ const YOUTUBE_DOCUMENT_PATTERNS = [
   "*://youtu.be/*",
 ];
 
-const YOUTUBE_FLAG_FILE = "youtube-tab-flag.js";
+const YOUTUBE_FLAG_FILES = ["bandi-job-coordinator.js", "youtube-tab-flag.js"];
+
+let jobPollTimer = null;
+let pollFailureCount = 0;
+let pollFailureJobId = null;
+const MAX_POLL_FAILURES = 5;
+/** chrome.downloads id → jobId (PDF 완료 시 작업 UI 닫기) */
+const pendingPdfDownloadJobs = new Map();
+
+async function clearActiveJobAfterPdfDownload(jobId) {
+  const K = C.STORAGE_KEYS;
+  const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+  if (local[K.activeJobId] != null && String(local[K.activeJobId]) !== String(jobId)) {
+    return;
+  }
+  await chrome.storage.local.remove(C.JOB_LOCAL_KEYS);
+  stopJobPolling();
+  notify("Bandi", `PDF 다운로드 완료 (작업 ${jobId})`);
+}
+
+if (chrome.downloads?.onChanged) {
+  chrome.downloads.onChanged.addListener((delta) => {
+    const downloadId = delta.id;
+    if (downloadId == null) return;
+
+    const terminal = delta.state?.current;
+    if (terminal === "complete") {
+      const jobId = pendingPdfDownloadJobs.get(downloadId);
+      if (jobId != null) {
+        pendingPdfDownloadJobs.delete(downloadId);
+        void clearActiveJobAfterPdfDownload(jobId);
+      }
+      return;
+    }
+    if (terminal === "interrupted" || delta.error) {
+      pendingPdfDownloadJobs.delete(downloadId);
+    }
+  });
+}
+
+function stopJobPolling() {
+  if (jobPollTimer != null) {
+    clearInterval(jobPollTimer);
+    jobPollTimer = null;
+  }
+  void chrome.alarms.clear(JOB_POLL_ALARM);
+}
+
+function startJobPolling() {
+  stopJobPolling();
+  pollFailureCount = 0;
+  pollFailureJobId = null;
+  jobPollTimer = setInterval(() => {
+    void pollAndPersistActiveJob();
+  }, POLL_INTERVAL_MS);
+  void chrome.alarms.create(JOB_POLL_ALARM, { periodInMinutes: 0.5 });
+  void pollAndPersistActiveJob();
+}
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== JOB_POLL_ALARM) return;
+  void pollAndPersistActiveJob();
+});
+
+async function resumeJobPollingIfNeeded() {
+  const K = C.STORAGE_KEYS;
+  const local = await chrome.storage.local.get({
+    [K.activeJobId]: null,
+    [K.activeJobStatus]: null,
+  });
+  if (
+    local[K.activeJobId] &&
+    !C.TERMINAL_STATUSES.includes(C.normalizeStatus(local[K.activeJobStatus]))
+  ) {
+    startJobPolling();
+  }
+}
+
+async function pollAndPersistActiveJob() {
+  const K = C.STORAGE_KEYS;
+  const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+  const jobId = local[K.activeJobId];
+  if (jobId == null) {
+    stopJobPolling();
+    pollFailureCount = 0;
+    pollFailureJobId = null;
+    return null;
+  }
+  if (pollFailureJobId !== jobId) {
+    pollFailureJobId = jobId;
+    pollFailureCount = 0;
+  }
+  try {
+    const payload = await fetchJobStatusFromApi(jobId);
+    pollFailureCount = 0;
+    const status = C.normalizeStatus(payload?.status);
+    const tracks = C.tracksFromJobPayload(payload);
+    await chrome.storage.local.set({
+      [K.activeJobTracks]: tracks,
+      [K.activeJobStatus]: status,
+      [K.activeJobMessage]: payload?.errorMessage || null,
+      [K.activeJobResultPdfUrl]:
+        status === "DONE"
+          ? payload?.resultPdfUrl || `/api/v1/jobs/${jobId}/result.pdf`
+          : null,
+      [K.activeJobPollTick]: Date.now(),
+    });
+    if (C.TERMINAL_STATUSES.includes(status)) {
+      stopJobPolling();
+      if (status === "DONE") {
+        void maybeAutoDownloadJobResult(jobId, payload);
+      }
+    }
+    return payload;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    pollFailureCount += 1;
+    if (pollFailureCount >= MAX_POLL_FAILURES) {
+      await chrome.storage.local.set({
+        [K.activeJobStatus]: "FAILED",
+        [K.activeJobMessage]: `상태 조회에 반복 실패했습니다: ${msg}`,
+        [K.activeJobTracks]: C.tracksFromJobPayload({
+          status: "FAILED",
+          errorMessage: msg,
+        }),
+        [K.activeJobPollTick]: Date.now(),
+      });
+      stopJobPolling();
+    } else {
+      const prev = await chrome.storage.local.get({
+        [K.activeJobStatus]: "PENDING",
+        [K.activeJobMessage]: null,
+      });
+      await chrome.storage.local.set({
+        [K.activeJobStatus]: prev[K.activeJobStatus] || "PENDING",
+        [K.activeJobMessage]: `상태 확인 재시도 중 (${pollFailureCount}/${MAX_POLL_FAILURES}): ${msg}`,
+        [K.activeJobPollTick]: Date.now(),
+      });
+    }
+    throw error;
+  }
+}
 
 function isYoutubeUrl(url) {
   if (!url) return false;
@@ -43,7 +190,7 @@ async function injectYoutubeFlag(tabId) {
   try {
     await chrome.scripting.executeScript({
       target: { tabId },
-      files: [YOUTUBE_FLAG_FILE],
+      files: YOUTUBE_FLAG_FILES,
     });
   } catch (_) {
     // ignore (chrome://, restricted pages, etc.)
@@ -59,14 +206,32 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 chrome.runtime.onInstalled.addListener(async () => {
   await registerYoutubeContextMenu();
   await reloadYoutubeTabs();
+  void resumeJobPollingIfNeeded();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   void registerYoutubeContextMenu();
+  void resumeJobPollingIfNeeded();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  const K = C.STORAGE_KEYS;
+  if (changes[K.activeJobId]?.newValue != null) {
+    startJobPolling();
+  }
+  if (changes[K.activeJobId] && changes[K.activeJobId].newValue == null) {
+    stopJobPolling();
+  }
 });
 
 async function registerYoutubeContextMenu() {
-  await chrome.contextMenus.removeAll();
+  if (!chrome.contextMenus?.create) return;
+  try {
+    await chrome.contextMenus.removeAll();
+  } catch (_) {
+    // ignore
+  }
   chrome.contextMenus.create({
     id: "bandi-youtube-sheet",
     title: "Bandi로 악보만들기",
@@ -92,6 +257,11 @@ async function getResolvedApiBaseUrl() {
   return DEFAULT_API_BASE_URL;
 }
 
+async function readResponsePayload(response) {
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
 async function createJob(sourceUrl) {
   const base = await getResolvedApiBaseUrl();
   const response = await fetch(buildApiUrl(base, "/api/v1/jobs"), {
@@ -99,12 +269,90 @@ async function createJob(sourceUrl) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ url: sourceUrl }),
   });
-  const text = await response.text();
-  const payload = text ? JSON.parse(text) : null;
+  const payload = await readResponsePayload(response);
   if (!response.ok) {
     throw new Error(payload?.message || payload?.error || "요청에 실패했습니다.");
   }
   return payload;
+}
+
+async function fetchJobStatusFromApi(jobId) {
+  const base = await getResolvedApiBaseUrl();
+  const id = encodeURIComponent(String(jobId));
+  const response = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}`));
+  const payload = await readResponsePayload(response);
+  if (!response.ok) {
+    throw new Error(payload?.message || payload?.error || "상태 조회에 실패했습니다.");
+  }
+  return payload;
+}
+
+async function resolvePdfDownloadUrl(jobId, payload) {
+  const base = await getResolvedApiBaseUrl();
+  const fromPayload = payload?.resultPdfUrl;
+  if (typeof fromPayload === "string") {
+    if (/^https?:\/\//i.test(fromPayload)) return fromPayload;
+    if (fromPayload.startsWith("/")) return buildApiUrl(base, fromPayload);
+  }
+  return buildApiUrl(base, `/api/v1/jobs/${jobId}/result.pdf`);
+}
+
+async function downloadJobPdf(jobId, payload, options = {}) {
+  const force = Boolean(options.force);
+  const settings = await chrome.storage.sync.get({ autoDownloadPdf: true });
+  if (!settings.autoDownloadPdf && !force) {
+    return { ok: false, skipped: true, reason: "auto_download_off" };
+  }
+
+  const guard = await chrome.storage.local.get({ [JOB_PDF_DOWNLOADED_ID_KEY]: null });
+  if (!force && guard[JOB_PDF_DOWNLOADED_ID_KEY] === jobId) {
+    return { ok: true, skipped: true, reason: "already_downloaded" };
+  }
+
+  const downloadUrl = await resolvePdfDownloadUrl(jobId, payload);
+  const downloadId = await new Promise((resolve, reject) => {
+    chrome.downloads.download(
+      {
+        url: downloadUrl,
+        filename: `bandi-분석-결과-${jobId}.pdf`,
+        saveAs: false,
+      },
+      (id) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          reject(new Error(err.message));
+          return;
+        }
+        if (id == null) {
+          reject(new Error("다운로드 ID를 받지 못했습니다."));
+          return;
+        }
+        resolve(id);
+      },
+    );
+  });
+
+  await chrome.storage.local.set({ [JOB_PDF_DOWNLOADED_ID_KEY]: jobId });
+  pendingPdfDownloadJobs.set(downloadId, jobId);
+  let host = await getResolvedApiBaseUrl();
+  try {
+    host = new URL(host).host;
+  } catch (_) {
+    // keep string
+  }
+  notify("Bandi", `PDF 다운로드 시작 (작업 ${jobId} · ${host})`);
+  return { ok: true, downloadId, downloadUrl };
+}
+
+async function maybeAutoDownloadJobResult(jobId, payload) {
+  try {
+    return await downloadJobPdf(jobId, payload, { force: false });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn("[Bandi] auto download failed", msg);
+    notify("Bandi", `PDF 자동 다운로드 실패: ${msg}`);
+    return { ok: false, error: msg };
+  }
 }
 
 function notify(title, message) {
@@ -119,18 +367,60 @@ function notify(title, message) {
   void Promise.all([p1, p2, p3]).catch(() => {});
 }
 
-async function runCreateJobFromUrl(url) {
-  const trimmed = (url || "").trim();
+async function runCreateJobFromUrl(url, options = {}) {
+  const trimmed = C.normalizeJobUrl((url || "").trim());
   if (!trimmed) {
     const err = new Error("가져올 수 있는 URL이 없습니다.");
     notify("Bandi", err.message);
     throw err;
   }
+
+  const K = C.STORAGE_KEYS;
+  const existing = await chrome.storage.local.get({
+    [K.activeJobId]: null,
+    [K.activeJobStatus]: null,
+    [K.activeJobTracks]: null,
+  });
+  if (
+    !options.replace &&
+    existing[K.activeJobId] &&
+    C.isJobInProgress(
+      C.normalizeStatus(existing[K.activeJobStatus]),
+      existing[K.activeJobTracks],
+    )
+  ) {
+    const err = new Error(
+      `이미 진행 중인 작업이 있습니다 (작업 ${existing[K.activeJobId]}). 완료·실패 후 다시 시도하세요.`,
+    );
+    notify("Bandi", err.message);
+    throw err;
+  }
+
   const payload = await createJob(trimmed);
   const jobId = payload?.jobId ?? null;
   if (jobId) {
-    await chrome.storage.local.set({ activeJobId: jobId, activeJobUrl: trimmed });
-    notify("Bandi", `작업이 시작되었습니다. 확장 팝업에서 진행 상황을 확인할 수 있습니다. (${jobId})`);
+    const K = C.STORAGE_KEYS;
+    const base = await getResolvedApiBaseUrl();
+    let apiHost = base;
+    try {
+      apiHost = new URL(base).host;
+    } catch (_) {
+      // keep base
+    }
+    await chrome.storage.local.set({
+      [K.activeJobId]: jobId,
+      [K.activeJobUrl]: trimmed,
+      [K.activeJobTracks]: C.buildInitialJobTracks(),
+      [K.activeJobStatus]: "PENDING",
+      [K.activeJobMessage]: null,
+      [K.activeJobResultPdfUrl]: null,
+      [K.activeJobStartedAt]: Date.now(),
+      [JOB_PDF_DOWNLOADED_ID_KEY]: null,
+    });
+    pollFailureCount = 0;
+    pollFailureJobId = jobId;
+    startJobPolling();
+    notify("Bandi", `작업 시작 (${jobId}) · API ${apiHost}`);
     return { jobId };
   }
   const err = new Error("작업 응답에 jobId가 없습니다.");
@@ -138,10 +428,216 @@ async function runCreateJobFromUrl(url) {
   throw err;
 }
 
+const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
+const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
+const BACKEND_USER_META_KEY = "bandiBackendUserMeta";
+const OAUTH_BRIDGE_FILE = "oauth-bridge.html";
+
+function parseOAuthCallbackUrl(responseUrl) {
+  const u = new URL(responseUrl);
+  let accessToken = u.searchParams.get("accessToken");
+  let email = u.searchParams.get("email");
+  let userId = u.searchParams.get("userId");
+  if (!accessToken && u.hash) {
+    const hash = new URLSearchParams(u.hash.replace(/^#/, ""));
+    accessToken = hash.get("accessToken");
+    email = email || hash.get("email");
+    userId = userId || hash.get("userId");
+  }
+  return { accessToken, email, userId };
+}
+
+async function persistOAuthResult(responseUrl) {
+  const { accessToken, email, userId } = parseOAuthCallbackUrl(responseUrl);
+  if (!accessToken) {
+    throw new Error("응답에 accessToken이 없습니다. 서버·GCP OAuth 설정을 확인하세요.");
+  }
+  const payload = { [BANDI_ACCESS_TOKEN_KEY]: accessToken };
+  if (email || userId) {
+    payload[BACKEND_USER_META_KEY] = {
+      email: email || undefined,
+      userId: userId || undefined,
+    };
+  }
+  await chrome.storage.local.set(payload);
+  try {
+    await chrome.storage.local.remove([LEGACY_GOOGLE_TOKEN_KEY]);
+  } catch (_) {
+    // ignore
+  }
+}
+
+async function openOAuthBridgePage() {
+  const url = chrome.runtime.getURL(OAUTH_BRIDGE_FILE);
+  const existing = await chrome.tabs.query({ url: `${url}*` });
+  if (existing[0]?.id != null) {
+    await chrome.tabs.update(existing[0].id, { active: true });
+    return;
+  }
+  await chrome.tabs.create({ url, active: true });
+}
+
+/** 유튜브·팝업 패널에서 호출 — 별도 탭 없이 Google 로그인 팝업만 띄움 */
+async function runGoogleOAuthInBackground() {
+  if (!chrome.identity?.launchWebAuthFlow || !chrome.identity?.getRedirectURL) {
+    await openOAuthBridgePage();
+    return { ok: true, openedTab: true };
+  }
+
+  const base = await getResolvedApiBaseUrl();
+  const redirectUri = chrome.identity.getRedirectURL();
+  const startUrl = `${base}/api/v1/login/google?redirect_uri=${encodeURIComponent(redirectUri)}`;
+
+  const responseUrl = await new Promise((resolve, reject) => {
+    chrome.identity.launchWebAuthFlow({ url: startUrl, interactive: true }, (url) => {
+      const last = chrome.runtime.lastError;
+      if (last?.message) {
+        reject(new Error(last.message));
+        return;
+      }
+      if (!url || typeof url !== "string") {
+        reject(new Error("로그인이 취소되었습니다."));
+        return;
+      }
+      resolve(url);
+    });
+  });
+
+  await persistOAuthResult(responseUrl);
+
+  void chrome.action.setBadgeText({ text: "" });
+  void chrome.action.setTitle({ title: "Bandi" });
+  return { ok: true };
+}
+
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === "BANDI_PING") {
     sendResponse({ ok: true });
     return false;
+  }
+  if (message?.type === "BANDI_FETCH_AUTH_ME") {
+    void (async () => {
+      try {
+        const token = String(message.token ?? "").trim();
+        if (!token) {
+          sendResponse({ ok: false, error: "토큰이 없습니다." });
+          return;
+        }
+        const base = await getResolvedApiBaseUrl();
+        const res = await fetch(`${base}/api/v1/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+          sendResponse({ ok: false, error: `auth/me HTTP ${res.status}` });
+          return;
+        }
+        const data = await res.json();
+        const email = typeof data?.email === "string" ? data.email : null;
+        const userId = data?.userId ?? data?.id ?? null;
+        if (email || userId) {
+          await chrome.storage.local.set({
+            [BACKEND_USER_META_KEY]: {
+              email: email || undefined,
+              userId: userId != null ? String(userId) : undefined,
+            },
+          });
+        }
+        sendResponse({ ok: true, email });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_OPEN_OAUTH") {
+    void (async () => {
+      try {
+        const result = await runGoogleOAuthInBackground();
+        sendResponse(result);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_SYNC_WEB_TOKEN") {
+    void (async () => {
+      try {
+        const token = String(message.token ?? "").trim();
+        if (token.length > 0) {
+          await chrome.storage.local.set({ [BANDI_ACCESS_TOKEN_KEY]: token });
+        }
+        sendResponse({ ok: true });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_DOWNLOAD_JOB_PDF") {
+    void (async () => {
+      try {
+        const K = C.STORAGE_KEYS;
+        const local = await chrome.storage.local.get({
+          [K.activeJobId]: null,
+          [K.activeJobResultPdfUrl]: null,
+        });
+        const jobId = message.jobId ?? local[K.activeJobId];
+        if (jobId == null) {
+          sendResponse({ ok: false, error: "jobId가 없습니다." });
+          return;
+        }
+        const payload = {
+          resultPdfUrl: local[K.activeJobResultPdfUrl] || `/api/v1/jobs/${jobId}/result.pdf`,
+        };
+        const result = await downloadJobPdf(jobId, payload, {
+          force: Boolean(message.force),
+        });
+        sendResponse(result);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_CLEAR_ACTIVE_JOB") {
+    void (async () => {
+      try {
+        await chrome.storage.local.remove(C.JOB_LOCAL_KEYS);
+        stopJobPolling();
+        sendResponse({ ok: true });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_FETCH_JOB_STATUS" || message?.type === "BANDI_FORCE_POLL_JOB") {
+    void (async () => {
+      try {
+        if (message?.type === "BANDI_FETCH_JOB_STATUS") {
+          const jobId = message.jobId;
+          if (jobId == null || String(jobId).length === 0) {
+            sendResponse({ ok: false, error: "jobId가 없습니다." });
+            return;
+          }
+          const K = C.STORAGE_KEYS;
+          await chrome.storage.local.set({ [K.activeJobId]: jobId });
+          startJobPolling();
+        }
+        const payload = await pollAndPersistActiveJob();
+        sendResponse({ ok: true, payload });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
   }
   if (message?.type !== "BANDI_CREATE_JOB") {
     return false;
@@ -160,5 +656,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const url = (info.linkUrl || tab?.url || "").trim();
-  runCreateJobFromUrl(url);
+  void runCreateJobFromUrl(url).catch((error) => {
+    const msg = error instanceof Error ? error.message : String(error);
+    notify("Bandi", msg);
+  });
 });

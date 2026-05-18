@@ -39,24 +39,26 @@
   flex-shrink: 0;
   margin: 0;
   padding: 0 0 3px;
-  border: 1px solid #2b2b2f;
+  border: 1px solid #2e2e34;
   border-right: none;
   border-radius: 12px 0 0 12px;
   cursor: pointer;
-  background: #111114;
-  box-shadow: -4px 6px 20px rgba(0, 0, 0, 0.35);
+  background: #18181c;
   transition:
     transform 0.2s ease,
-    box-shadow 0.2s ease,
     background 0.2s ease,
     border-color 0.2s ease;
   overflow: hidden;
 }
 
 .flagTab--main {
-  width: 48px;
-  height: 52px;
-  transform: translateX(calc(100% - 34px));
+  width: auto;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 7px 9px 7px 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  transform: translateX(calc(100% - 36px));
 }
 
 /* 악보 생성 중이 아니면 악기 탭 완전 숨김 */
@@ -64,8 +66,14 @@
   display: none !important;
   visibility: hidden !important;
   pointer-events: none !important;
-  width: 48px;
-  height: 42px;
+  width: 44px;
+  height: 38px;
+  padding: 4px 6px 7px;
+  box-sizing: border-box;
+  overflow: visible;
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.1);
+  opacity: 0.88;
 }
 
 .flagDock--generating .flagTab--instrument {
@@ -77,49 +85,85 @@
 
 .flagDock--generating .flagTab--instrument:hover,
 .flagDock--generating .flagTab--instrument:focus-visible {
-  transform: translateX(calc(100% - 40px));
+  background: #ffffff;
+  opacity: 0.94;
+  transform: translateX(calc(100% - 38px));
 }
 
 .flagTab--main:hover,
 .flagTab--main:focus-visible {
-  transform: translateX(calc(100% - 42px));
-  background: #1b1b20;
+  transform: translateX(calc(100% - 46px));
+  background: #222228;
   outline: none;
 }
 
 .flagTab--active {
   transform: translateX(0) !important;
-  border-color: #76d391 !important;
+  border-color: #6b7280 !important;
+}
+
+.flagTab--instrument.flagTab--active {
+  background: #ffffff !important;
+  border-color: rgba(0, 0, 0, 0.14) !important;
+  opacity: 0.96 !important;
 }
 
 .flagTab--main.flagTab--active {
-  background: #1b1b20 !important;
+  background: #222228 !important;
 }
 
 .flagRoot.is-expanded .flagTab--active {
   transform: translateX(0) !important;
 }
 
-.flagTab img {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+/* Bandi 로고 PNG — 패딩 안에서 가로 비율 유지 */
+.flagTabMainLogo {
+  display: block;
+  width: 54px;
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: center;
+  border-radius: 0;
   pointer-events: none;
+}
+
+.flagTabMainLogo.flagTabMainLogo--fallback {
+  width: 34px;
+  height: 34px;
 }
 
 .flagTabIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   pointer-events: none;
 }
 
-.flagTabIcon svg {
-  width: 22px;
-  height: 22px;
+.flagTab--instrument .flagTabIcon {
+  width: 18px;
+  height: 18px;
+  background: transparent;
+}
+
+.flagTabIcon svg,
+.flagTabIconImg {
+  width: 16px;
+  height: 16px;
   display: block;
+  object-fit: contain;
+  opacity: 1;
+  filter: none;
+}
+
+.instrumentTitleIcon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  object-fit: contain;
+  opacity: 1;
 }
 
 .flagTabTrack {
@@ -127,38 +171,106 @@
   left: 0;
   right: 0;
   bottom: 0;
-  height: 3px;
-  background: rgba(0, 0, 0, 0.2);
+  height: 2px;
+  background: rgba(0, 0, 0, 0.25);
   pointer-events: none;
 }
 
 .flagTabTrackBar {
   height: 100%;
   width: 0%;
-  background: #76d391;
-  transition: width 0.25s ease;
+  background: #9ca3af;
+  transition: width 0.55s ease;
 }
 
 .flagTab[data-status="PENDING"] .flagTabTrackBar,
 .flagTab[data-status="DOWNLOADING"] .flagTabTrackBar {
-  background: #8aa0ff;
+  background: #6b7280;
 }
 
 .flagTab[data-status="PROCESSING"] .flagTabTrackBar {
-  background: #76d391;
+  background: #a1a1aa;
 }
 
 .flagTab[data-status="DONE"] .flagTabTrackBar {
-  background: #76d391;
+  background: #d4d4d8;
   width: 100% !important;
 }
 
 .flagTab[data-status="FAILED"] .flagTabTrackBar {
-  background: #f87171;
+  background: #71717a;
 }
 
 .flagTab[data-status="IDLE"] .flagTabTrack {
   opacity: 0.35;
+}
+
+/* 진행 중 — 위아래만 (scale 없음) */
+.flagTab--instrument.flagTab--working .flagTabIconImg {
+  animation: var(--pulse-anim, bandi-bob-a) var(--pulse-dur, 1.1s) ease-in-out infinite;
+  animation-delay: var(--pulse-delay, 0s);
+}
+
+@keyframes bandi-bob-a {
+  0%,
+  100% {
+    transform: translateY(2px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes bandi-bob-b {
+  0%,
+  100% {
+    transform: translateY(1px);
+  }
+  45% {
+    transform: translateY(-2px);
+  }
+  75% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes bandi-bob-c {
+  0%,
+  100% {
+    transform: translateY(2.5px);
+  }
+  30% {
+    transform: translateY(-1px);
+  }
+  60% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes bandi-bob-d {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  40% {
+    transform: translateY(-2.5px);
+  }
+  70% {
+    transform: translateY(1.5px);
+  }
+}
+
+@keyframes bandi-bob-e {
+  0%,
+  100% {
+    transform: translateY(1.5px);
+  }
+  35% {
+    transform: translateY(-2px);
+  }
+  65% {
+    transform: translateY(-3px);
+  }
 }
 
 .flagPanel {
@@ -191,7 +303,35 @@
 
 .flagPanel .shell {
   border-radius: 18px;
-  box-shadow: -8px 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* 작업 패널 하단 버튼이 우측 플래그 탭에 가려지지 않도록 */
+.flagPanel--main .shell {
+  padding-right: 18px;
+}
+
+.flagPanel .jobPanel,
+.flagPanel .jobActions,
+.flagPanel .jobActions .linkButton {
+  position: relative;
+  z-index: 20;
+  pointer-events: auto;
+}
+
+.flagPanel .jobActions {
+  margin-top: 4px;
+  padding-top: 2px;
+}
+
+.flagPanel .jobActions .linkButton {
+  min-height: 28px;
+  padding: 4px 8px;
+  margin-left: 4px;
+}
+
+.flagPanel .jobActions .linkButton:disabled {
+  opacity: 0.45;
+  cursor: wait;
 }
 
 .shell--instrument {
@@ -200,19 +340,13 @@
 }
 
 .instrumentTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-size: 15px;
   font-weight: 750;
   color: #f7f7f8;
-}
-
-.instrumentTitleAccent {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-  border-radius: 999px;
-  vertical-align: middle;
 }
 
 .instrumentMeta {
@@ -225,9 +359,9 @@
   margin: 0 0 10px;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(248, 113, 113, 0.45);
-  background: rgba(248, 113, 113, 0.1);
-  color: #f87171;
+  border: 1px solid rgba(113, 113, 122, 0.45);
+  background: rgba(39, 39, 42, 0.6);
+  color: #a1a1aa;
   font-size: 11px;
   line-height: 1.45;
 }

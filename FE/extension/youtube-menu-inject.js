@@ -105,18 +105,32 @@
   }
 
   function getWatchUrl() {
+    let raw = "";
     try {
       const top = window.top;
       if (top && top !== window && top.location?.href) {
         const h = top.location.href;
-        if (h && (h.includes("youtube.com") || h.includes("youtu.be"))) return h.split("#")[0];
+        if (h && (h.includes("youtube.com") || h.includes("youtu.be"))) raw = h.split("#")[0];
       }
     } catch (_) {
       /* cross-origin top */
     }
-    const c = document.querySelector('link[rel="canonical"]')?.href?.trim();
-    if (c) return c;
-    return location.href.split("#")[0];
+    if (!raw) {
+      const c = document.querySelector('link[rel="canonical"]')?.href?.trim();
+      raw = c || location.href.split("#")[0];
+    }
+    if (typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.normalizeJobUrl) {
+      return BandiJobCoordinator.normalizeJobUrl(raw);
+    }
+    try {
+      const u = new URL(raw);
+      if (u.searchParams.has("list")) u.searchParams.delete("list");
+      let out = u.href.split("#")[0];
+      if (out.endsWith("?")) out = out.slice(0, -1);
+      return out;
+    } catch (_) {
+      return raw;
+    }
   }
 
   function injectPaperListbox(listbox) {
@@ -141,8 +155,11 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, () => {
-          void chrome.runtime.lastError;
+        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, (response) => {
+          const err = chrome.runtime.lastError;
+          if (err || !response?.ok) {
+            console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+          }
         });
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
@@ -178,8 +195,11 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, () => {
-          void chrome.runtime.lastError;
+        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, (response) => {
+          const err = chrome.runtime.lastError;
+          if (err || !response?.ok) {
+            console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+          }
         });
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
