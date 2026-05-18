@@ -24,6 +24,7 @@
 :host:has(.flagRing:hover),
 :host:has(.flagRing.flagRing--hover),
 :host:has(.flagRingItem:hover),
+:host:has(.flagRingHubCore:hover),
 :host:has(.flagRingHub:hover),
 :host:has(.flagRing.flagRing--expanded) {
   --ring-shift: -28px;
@@ -75,6 +76,7 @@
 .flagRing:hover::before,
 .flagRing.flagRing--hover::before,
 .flagRing:has(.flagRingItem:hover)::before,
+.flagRing:has(.flagRingHubCore:hover)::before,
 .flagRing:has(.flagRingHub:hover)::before {
   opacity: 1;
 }
@@ -83,15 +85,67 @@
   opacity: 0;
 }
 
-/* ── Bandi 허브 (의사 요소 없음 — 잔상 방지) ── */
-.flagRingHub {
+/* ── Bandi 허브 뇌부: 진행 링 + 버튼이 한 컨테이너에서 같이 이동 ── */
+.flagRingHubCore {
   --progress: 0;
   --progress-color: #9ca3af;
+  --ring-hub-ring: 5px;
   position: absolute;
   left: auto;
-  right: var(--ring-pad);
-  bottom: calc(var(--ring-center-y) - var(--ring-hub) / 2);
+  right: calc(var(--hub-core-right, var(--ring-pad)) - var(--ring-hub-ring));
+  bottom: calc(var(--hub-core-bottom, 0px) - var(--ring-hub-ring));
   z-index: 10;
+  width: calc(var(--ring-hub) + var(--ring-hub-ring) * 2);
+  height: calc(var(--ring-hub) + var(--ring-hub-ring) * 2);
+  margin: 0;
+  padding: 0;
+  pointer-events: auto;
+  overflow: visible;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flagRingHubProgress {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.flagRingHubProgress::before,
+.flagRingHubProgress::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.flagRingHubProgress::before {
+  inset: 0;
+  background: conic-gradient(
+    from -90deg,
+    var(--progress-color) calc(var(--progress) * 3.6deg),
+    rgba(255, 255, 255, 0.2) 0
+  );
+  opacity: 0;
+}
+
+.flagRingHubProgress::after {
+  inset: var(--ring-hub-ring);
+  background: #18181c;
+}
+
+.flagRingHubCore.flagRingHubCore--progress .flagRingHubProgress::before {
+  opacity: 1;
+}
+
+.flagRingHub {
+  position: absolute;
+  left: var(--ring-hub-ring);
+  top: var(--ring-hub-ring);
+  z-index: 1;
   width: var(--ring-hub);
   height: var(--ring-hub);
   margin: 0;
@@ -108,6 +162,7 @@
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   transition: border-color 0.2s ease;
+  pointer-events: auto;
 }
 
 .flagRingHub:hover,
@@ -152,6 +207,7 @@
 .flagRing.flagRing--expanded:hover .flagRingArc,
 .flagRing.flagRing--expanded.flagRing--hover .flagRingArc,
 .flagRing.flagRing--expanded:has(.flagRingItem:hover) .flagRingArc,
+.flagRing.flagRing--expanded:has(.flagRingHubCore:hover) .flagRingArc,
 .flagRing.flagRing--expanded:has(.flagRingHub:hover) .flagRingArc {
   opacity: 0;
   pointer-events: none;
@@ -190,7 +246,7 @@
   transition-delay: var(--ring-stagger, 0s), var(--ring-stagger, 0s), 0s;
 }
 
-.flagRing:not(:hover):not(.flagRing--hover):not(:has(.flagRingItem:hover)):not(:has(.flagRingHub:hover))
+.flagRing:not(:hover):not(.flagRing--hover):not(:has(.flagRingItem:hover)):not(:has(.flagRingHubCore:hover)):not(:has(.flagRingHub:hover))
   .flagRingItem {
   opacity: 0;
   pointer-events: none;
@@ -200,6 +256,7 @@
 .flagRing:hover .flagRingItem,
 .flagRing.flagRing--hover .flagRingItem,
 .flagRing:has(.flagRingItem:hover) .flagRingItem,
+.flagRing:has(.flagRingHubCore:hover) .flagRingItem,
 .flagRing:has(.flagRingHub:hover) .flagRingItem {
   opacity: 1;
   pointer-events: auto;
@@ -236,10 +293,12 @@
 .flagRing:hover .flagRingItem::before,
 .flagRing.flagRing--hover .flagRingItem::before,
 .flagRing:has(.flagRingItem:hover) .flagRingItem::before,
+.flagRing:has(.flagRingHubCore:hover) .flagRingItem::before,
 .flagRing:has(.flagRingHub:hover) .flagRingItem::before,
 .flagRing:hover .flagRingItem::after,
 .flagRing.flagRing--hover .flagRingItem::after,
 .flagRing:has(.flagRingItem:hover) .flagRingItem::after,
+.flagRing:has(.flagRingHubCore:hover) .flagRingItem::after,
 .flagRing:has(.flagRingHub:hover) .flagRingItem::after {
   opacity: 1;
 }
@@ -319,7 +378,8 @@
   .flagRing,
   .flagRingItem,
   .flagRingItem::before,
-  .flagRingItem::after {
+  .flagRingItem::after,
+  .flagRingHubProgress::before {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
   }

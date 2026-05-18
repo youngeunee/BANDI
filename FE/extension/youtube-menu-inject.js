@@ -153,9 +153,13 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const title = readYoutubeVideoTitle();
+        const url = getWatchUrl();
+        const title =
+          typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.resolveYoutubeTitleForJobUrl
+            ? BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url)
+            : readYoutubeVideoTitle();
         chrome.runtime.sendMessage(
-          { type: "BANDI_CREATE_JOB", url: getWatchUrl(), title: title || undefined },
+          { type: "BANDI_CREATE_JOB", url, title: title || undefined },
           (response) => {
           const err = chrome.runtime.lastError;
           if (err || !response?.ok) {
@@ -197,9 +201,13 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const title = readYoutubeVideoTitle();
+        const url = getWatchUrl();
+        const title =
+          typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.resolveYoutubeTitleForJobUrl
+            ? BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url)
+            : readYoutubeVideoTitle();
         chrome.runtime.sendMessage(
-          { type: "BANDI_CREATE_JOB", url: getWatchUrl(), title: title || undefined },
+          { type: "BANDI_CREATE_JOB", url, title: title || undefined },
           (response) => {
           const err = chrome.runtime.lastError;
           if (err || !response?.ok) {

@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.56";
+  const SCRIPT_VERSION = "0.10.58";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -139,6 +139,8 @@
   let flagRoot = null;
   let flagRing = null;
   let flagRingArc = null;
+  /** 진행 링 + 허브 버튼을 한 덩어리로 이동시키는 뇌부 컨테이너 */
+  let hubCoreEl = null;
   let mainTabBtn = null;
   let mainPanelWrap = null;
   let instrumentPanelWrap = null;
@@ -200,7 +202,10 @@
     try {
       chrome.runtime.sendMessage({ type: "BANDI_PING" }, (res) => {
         const err = chrome.runtime.lastError;
-        if (err?.message?.includes("invalidated") || err?.message?.includes("Extension context")) {
+        if (
+          err?.message?.includes("invalidated") ||
+          err?.message?.includes("Extension context")
+        ) {
           callback(false);
           return;
         }
@@ -216,11 +221,16 @@
   }
 
   /** URL 입력란을 현재 유튜브 페이지 주소와 맞춤 (작업 URL storage 값으로 덮지 않음) */
-  function syncSourceUrlFromPage() {
+  function syncSourceUrlFromPage(hrefOverride) {
     if (!sourceUrlInput) return;
-    const href = BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
+    const href = BandiJobCoordinator.normalizeJobUrl(
+      typeof hrefOverride === "string" && hrefOverride.length > 0
+        ? hrefOverride
+        : getWatchUrl(),
+    );
     lastHref = href;
     sourceUrlInput.value = href;
+    BandiJobCoordinator.rememberYouTubePageTitle();
   }
 
   function showReloadNotice(visible) {
@@ -272,7 +282,11 @@
   function sendExtensionMessage(type, payload = {}) {
     return new Promise((resolve, reject) => {
       if (!isExtensionAlive()) {
-        reject(new Error("확장 프로그램 연결이 끊어졌습니다. chrome://extensions 에서 Bandi를 새로고침하세요."));
+        reject(
+          new Error(
+            "확장 프로그램 연결이 끊어졌습니다. chrome://extensions 에서 Bandi를 새로고침하세요.",
+          ),
+        );
         return;
       }
       try {
@@ -307,7 +321,9 @@
         const res = await sendExtensionMessage("BANDI_OPEN_OAUTH");
         if (!res.ok) {
           throw new Error(
-            typeof res.error === "string" ? res.error : "로그인에 실패했습니다.",
+            typeof res.error === "string"
+              ? res.error
+              : "로그인에 실패했습니다.",
           );
         }
         if (res.openedTab) {
@@ -373,11 +389,11 @@
     flagRing.style.setProperty("--ring-center-x", `${cx}px`);
     flagRing.style.setProperty("--ring-center-y", `${cy}px`);
 
-    if (mainTabBtn) {
-      mainTabBtn.style.left = "auto";
-      mainTabBtn.style.right = `${pad}px`;
-      mainTabBtn.style.bottom = `${(cy - hubSize / 2).toFixed(1)}px`;
-    }
+    flagRing.style.setProperty("--hub-core-right", `${pad}px`);
+    flagRing.style.setProperty(
+      "--hub-core-bottom",
+      `${(cy - hubSize / 2).toFixed(1)}px`,
+    );
 
     const centerLeft = cx - itemSize / 2;
     const centerBottom = cy - itemSize / 2;
@@ -397,7 +413,10 @@
       el.btn.style.setProperty("--ring-tx", `${x.toFixed(2)}px`);
       el.btn.style.setProperty("--ring-ty", `${(-y).toFixed(2)}px`);
       el.btn.style.setProperty("--ring-i", String(index));
-      el.btn.style.setProperty("--ring-stagger", `${(index * 0.045).toFixed(3)}s`);
+      el.btn.style.setProperty(
+        "--ring-stagger",
+        `${(index * 0.045).toFixed(3)}s`,
+      );
     }
   }
 
@@ -424,6 +443,9 @@
       if (!btn) continue;
       btn.addEventListener("mouseenter", () => setRingHover(true));
     }
+    if (hubCoreEl) {
+      hubCoreEl.addEventListener("mouseenter", () => setRingHover(true));
+    }
     if (typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(() => layoutRingItems());
       ro.observe(flagRing);
@@ -437,7 +459,10 @@
       flagRing.classList.toggle("flagRing--generating", show);
     }
     if (flagRingArc) {
-      flagRingArc.setAttribute("aria-hidden", panelOpen || !show ? "true" : "false");
+      flagRingArc.setAttribute(
+        "aria-hidden",
+        panelOpen || !show ? "true" : "false",
+      );
     }
     for (const inst of INSTRUMENTS) {
       const el = instrumentTabEls[inst.id];
@@ -479,11 +504,16 @@
   }
 
   function getTrackView(instId, status) {
-    return BandiJobCoordinator.getTrackView(instId, status, getJobProgressContext());
+    return BandiJobCoordinator.getTrackView(
+      instId,
+      status,
+      getJobProgressContext(),
+    );
   }
 
   function refreshInProgressBars() {
-    if (!BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates)) return;
+    if (!BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates))
+      return;
     renderAllInstrumentTabs();
     if (progressBar && currentJobStatus) {
       const view = BandiJobCoordinator.getJobView(currentJobStatus, {
@@ -513,7 +543,8 @@
     if (normalized === "DONE") return "#52525b";
     if (normalized === "FAILED") return "#a1a1aa";
     if (normalized === "PROCESSING") return "#71717a";
-    if (normalized === "PENDING" || normalized === "DOWNLOADING") return "#9ca3af";
+    if (normalized === "PENDING" || normalized === "DOWNLOADING")
+      return "#9ca3af";
     return "#d4d4d8";
   }
 
@@ -526,7 +557,10 @@
     el.btn.dataset.status = state.status;
     el.btn.classList.toggle("flagRingItem--working", working);
     el.btn.style.setProperty("--progress", String(view.progress));
-    el.btn.style.setProperty("--progress-color", progressColorForStatus(state.status));
+    el.btn.style.setProperty(
+      "--progress-color",
+      progressColorForStatus(state.status),
+    );
     if (el.trackBar) {
       el.trackBar.style.width = `${view.progress}%`;
     }
@@ -538,16 +572,23 @@
         ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
         : view.text;
     }
-    el.btn.classList.toggle("flagRingItem--active", panelOpen && activeTabId === inst.id);
-    el.btn.setAttribute("aria-expanded", panelOpen && activeTabId === inst.id ? "true" : "false");
+    el.btn.classList.toggle(
+      "flagRingItem--active",
+      panelOpen && activeTabId === inst.id,
+    );
+    el.btn.setAttribute(
+      "aria-expanded",
+      panelOpen && activeTabId === inst.id ? "true" : "false",
+    );
   }
 
   function updateHubAverageProgress() {
-    if (!mainTabBtn) return;
+    if (!hubCoreEl) return;
     const show = isGeneratingSheet();
     if (!show) {
-      mainTabBtn.style.setProperty("--progress", "0");
-      mainTabBtn.style.removeProperty("--progress-color");
+      hubCoreEl.style.setProperty("--progress", "0");
+      hubCoreEl.classList.remove("flagRingHubCore--progress");
+      hubCoreEl.style.removeProperty("--progress-color");
       return;
     }
     let sum = 0;
@@ -556,11 +597,12 @@
       sum += getTrackView(inst.id, state.status).progress;
     }
     const avg = Math.round(sum / INSTRUMENTS.length);
-    mainTabBtn.style.setProperty("--progress", String(avg));
-    mainTabBtn.style.setProperty(
+    hubCoreEl.style.setProperty("--progress", String(avg));
+    hubCoreEl.style.setProperty(
       "--progress-color",
       progressColorForStatus(currentJobStatus || "PENDING"),
     );
+    hubCoreEl.classList.add("flagRingHubCore--progress");
   }
 
   function renderAllInstrumentTabs() {
@@ -569,8 +611,14 @@
       renderInstrumentTab(inst);
     }
     if (mainTabBtn) {
-      mainTabBtn.classList.toggle("flagRingHub--active", panelOpen && activeTabId === "main");
-      mainTabBtn.setAttribute("aria-expanded", panelOpen && activeTabId === "main" ? "true" : "false");
+      mainTabBtn.classList.toggle(
+        "flagRingHub--active",
+        panelOpen && activeTabId === "main",
+      );
+      mainTabBtn.setAttribute(
+        "aria-expanded",
+        panelOpen && activeTabId === "main" ? "true" : "false",
+      );
     }
     updateHubAverageProgress();
     updateInstrumentTabsVisibility();
@@ -592,14 +640,20 @@
     instrumentTitleEl.append(titleIcon, titleLabel);
     instrumentMetaEl.textContent =
       currentJobId != null
-        ? BandiJobCoordinator.formatJobDisplayLabel(currentJobId, currentJobTitle)
+        ? BandiJobCoordinator.formatJobDisplayLabel(
+            currentJobId,
+            currentJobTitle,
+          )
         : "작업 없음";
     instrumentProgressBar.style.width = `${view.progress}%`;
     instrumentStatusText.textContent = state.errorMessage
       ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
       : view.text;
     if (instrumentPanelWrap) {
-      instrumentPanelWrap.classList.toggle("isError", state.status === "FAILED");
+      instrumentPanelWrap.classList.toggle(
+        "isError",
+        state.status === "FAILED",
+      );
     }
   }
 
@@ -787,7 +841,9 @@
     let elapsedSec = details.elapsedSec;
     if (
       elapsedSec == null &&
-      BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(BandiJobCoordinator.normalizeStatus(status))
+      BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(
+        BandiJobCoordinator.normalizeStatus(status),
+      )
     ) {
       elapsedSec = await jobElapsedSec();
     }
@@ -804,7 +860,10 @@
     jobMeta.textContent =
       currentJobId == null
         ? "작업 -"
-        : BandiJobCoordinator.formatJobDisplayLabel(currentJobId, currentJobTitle);
+        : BandiJobCoordinator.formatJobDisplayLabel(
+            currentJobId,
+            currentJobTitle,
+          );
     progressBar.style.width = `${view.progress}%`;
     statusText.textContent = view.text;
   }
@@ -841,16 +900,27 @@
     currentJobStatus = local[K.activeJobStatus] || "PENDING";
     const message = local[K.activeJobMessage] || undefined;
     jobStartedAtMs =
-      typeof local[K.activeJobStartedAt] === "number" ? local[K.activeJobStartedAt] : null;
+      typeof local[K.activeJobStartedAt] === "number"
+        ? local[K.activeJobStartedAt]
+        : null;
     lastJobPollTick =
-      typeof local[K.activeJobPollTick] === "number" ? local[K.activeJobPollTick] : null;
-    generationUiActive = BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates);
+      typeof local[K.activeJobPollTick] === "number"
+        ? local[K.activeJobPollTick]
+        : null;
+    generationUiActive = BandiJobCoordinator.isJobInProgress(
+      currentJobStatus,
+      trackStates,
+    );
 
     if (jobPanel) {
       jobPanel.hidden = false;
       const elapsedSec =
-        typeof local[K.activeJobStartedAt] === "number" && local[K.activeJobStartedAt] > 0
-          ? Math.max(0, Math.floor((Date.now() - local[K.activeJobStartedAt]) / 1000))
+        typeof local[K.activeJobStartedAt] === "number" &&
+        local[K.activeJobStartedAt] > 0
+          ? Math.max(
+              0,
+              Math.floor((Date.now() - local[K.activeJobStartedAt]) / 1000),
+            )
           : undefined;
       await renderJob(currentJobStatus, { message, elapsedSec });
     }
@@ -864,7 +934,8 @@
       generationUiActive = false;
       updateInstrumentTabsVisibility();
       await renderJob(currentJobStatus, {
-        message: "악보가 준비되었습니다. 자동 다운로드는 확장 백그라운드에서 진행됩니다.",
+        message:
+          "악보가 준비되었습니다. 자동 다운로드는 확장 백그라운드에서 진행됩니다.",
       });
     }
 
@@ -890,11 +961,13 @@
       [LEGACY_GOOGLE_TOKEN_KEY]: null,
     });
     const primary =
-      typeof local[BANDI_ACCESS_TOKEN_KEY] === "string" && local[BANDI_ACCESS_TOKEN_KEY].length > 0
+      typeof local[BANDI_ACCESS_TOKEN_KEY] === "string" &&
+      local[BANDI_ACCESS_TOKEN_KEY].length > 0
         ? local[BANDI_ACCESS_TOKEN_KEY]
         : null;
     const legacy =
-      typeof local[LEGACY_GOOGLE_TOKEN_KEY] === "string" && local[LEGACY_GOOGLE_TOKEN_KEY].length > 0
+      typeof local[LEGACY_GOOGLE_TOKEN_KEY] === "string" &&
+      local[LEGACY_GOOGLE_TOKEN_KEY].length > 0
         ? local[LEGACY_GOOGLE_TOKEN_KEY]
         : null;
     bandiAccessToken = primary || legacy;
@@ -944,7 +1017,12 @@
   async function readStoredUserEmail() {
     const metaStored = await storageLocalGet({ [BACKEND_USER_META_KEY]: null });
     const meta = metaStored[BACKEND_USER_META_KEY];
-    if (meta && typeof meta === "object" && typeof meta.email === "string" && meta.email.length > 0) {
+    if (
+      meta &&
+      typeof meta === "object" &&
+      typeof meta.email === "string" &&
+      meta.email.length > 0
+    ) {
       return meta.email;
     }
     return null;
@@ -1032,7 +1110,11 @@
       return;
     }
 
-    const sourceUrl = BandiJobCoordinator.normalizeJobUrl(sourceUrlInput.value.trim());
+    syncSourceUrlFromPage();
+    const sourceUrl = BandiJobCoordinator.resolveYoutubeJobUrl(
+      sourceUrlInput.value.trim(),
+      getWatchUrl(),
+    );
     sourceUrlInput.value = sourceUrl;
     if (!sourceUrl) {
       jobPanel.hidden = false;
@@ -1050,6 +1132,9 @@
 
     submitting = true;
     setSubmitDisabled(true);
+    currentJobId = null;
+    currentJobTitle =
+      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl) || null;
     currentJobStatus = "PENDING";
     generationUiActive = true;
     jobStartedAtMs = Date.now();
@@ -1063,34 +1148,45 @@
     startProgressAnimation();
     void renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
 
-    const videoTitle = BandiJobCoordinator.readYoutubeVideoTitle();
+    const videoTitle =
+      currentJobTitle ||
+      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl);
     chrome.runtime.sendMessage(
-      { type: "BANDI_CREATE_JOB", url: sourceUrl, title: videoTitle || undefined },
+      {
+        type: "BANDI_CREATE_JOB",
+        url: sourceUrl,
+        title: videoTitle || undefined,
+      },
       (response) => {
-      submitting = false;
-      setSubmitDisabled(false);
-      const err = chrome.runtime.lastError;
-      if (err?.message?.includes("invalidated") || err?.message?.includes("Extension context")) {
-        showReloadNotice(true);
-        return;
-      }
+        submitting = false;
+        setSubmitDisabled(false);
+        const err = chrome.runtime.lastError;
+        if (
+          err?.message?.includes("invalidated") ||
+          err?.message?.includes("Extension context")
+        ) {
+          showReloadNotice(true);
+          return;
+        }
 
-      if (!response?.ok) {
-        finishSheetGeneration();
-        void renderJob("FAILED", { message: response?.error || "요청에 실패했습니다." });
-        return;
-      }
+        if (!response?.ok) {
+          finishSheetGeneration();
+          void renderJob("FAILED", {
+            message: response?.error || "요청에 실패했습니다.",
+          });
+          return;
+        }
 
-      currentJobId = response.jobId ?? null;
-      if (currentJobId == null) {
-        finishSheetGeneration();
-        void renderJob("PENDING", {
-          message: "작업이 시작되었습니다. 확장 팝업에서 진행을 확인하세요.",
-        });
-        return;
-      }
+        currentJobId = response.jobId ?? null;
+        if (currentJobId == null) {
+          finishSheetGeneration();
+          void renderJob("PENDING", {
+            message: "작업이 시작되었습니다. 확장 팝업에서 진행을 확인하세요.",
+          });
+          return;
+        }
 
-      void syncJobStateFromStorage();
+        void syncJobStateFromStorage();
       },
     );
   }
@@ -1345,7 +1441,12 @@
     downloadPdfBtn.className = "linkButton";
     downloadPdfBtn.textContent = "결과 다운로드";
     downloadPdfBtn.hidden = true;
-    jobActions.append(cancelJobBtn, refreshStatusBtn, downloadPdfBtn, dismissJobBtn);
+    jobActions.append(
+      cancelJobBtn,
+      refreshStatusBtn,
+      downloadPdfBtn,
+      dismissJobBtn,
+    );
     jobPanel.append(jobHeader, progressTrack, statusText, jobActions);
 
     shell.append(reloadNoticeEl, header, urlPanel, settingsPanel, jobPanel);
@@ -1391,6 +1492,11 @@
       flagRingArc.appendChild(btn);
     }
 
+    hubCoreEl = document.createElement("div");
+    hubCoreEl.className = "flagRingHubCore";
+    const hubProgressEl = document.createElement("div");
+    hubProgressEl.className = "flagRingHubProgress";
+    hubProgressEl.setAttribute("aria-hidden", "true");
     mainTabBtn = document.createElement("button");
     mainTabBtn.type = "button";
     mainTabBtn.className = "flagRingHub";
@@ -1406,7 +1512,8 @@
       e.stopPropagation();
       openTab("main");
     });
-    flagRing.append(flagRingArc, mainTabBtn);
+    hubCoreEl.append(hubProgressEl, mainTabBtn);
+    flagRing.append(flagRingArc, hubCoreEl);
     layoutRingItems();
     bindRingHover();
 
@@ -1530,7 +1637,9 @@
         }
         if (
           areaName === "sync" &&
-          (changes[SYNC_API_BASE_KEY] || changes.autoDownloadPdf || changes.autoUploadSheet)
+          (changes[SYNC_API_BASE_KEY] ||
+            changes.autoDownloadPdf ||
+            changes.autoUploadSheet)
         ) {
           void refreshPanelState();
           return;
@@ -1562,7 +1671,7 @@
         ? BandiJobCoordinator.normalizeJobUrl(nextHref)
         : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
     if (href === lastHref) return;
-    syncSourceUrlFromPage();
+    syncSourceUrlFromPage(href);
   }
 
   function watchNavigation() {
@@ -1585,7 +1694,9 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => void init(), { once: true });
+    document.addEventListener("DOMContentLoaded", () => void init(), {
+      once: true,
+    });
   } else {
     void init();
   }
