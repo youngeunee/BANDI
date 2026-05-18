@@ -210,6 +210,99 @@
     }
   }
 
+  /** SPA 이동 시에도 location.href 우선 (canonical은 갱신이 늦을 수 있음) */
+  function getYouTubePageUrl() {
+    let href = "";
+    try {
+      href = window.location.href.split("#")[0];
+    } catch {
+      return "";
+    }
+    try {
+      const topHref = window.top?.location?.href?.split("#")[0];
+      if (
+        topHref &&
+        (topHref.includes("youtube.com") || topHref.includes("youtu.be"))
+      ) {
+        href = topHref;
+      }
+    } catch {
+      /* cross-origin top */
+    }
+    return normalizeJobUrl(href);
+  }
+
+  /** 유튜브 SPA·history 변경 감지 */
+  function watchYouTubePageNavigation(onNavigate) {
+    if (typeof onNavigate !== "function") return () => {};
+    const win = typeof window !== "undefined" ? window : null;
+    if (!win) return () => {};
+
+    const notify = () => {
+      try {
+        onNavigate(getYouTubePageUrl());
+      } catch {
+        /* ignore */
+      }
+    };
+
+    win.addEventListener("yt-navigate-finish", notify, true);
+    win.addEventListener("yt-navigate-start", notify, true);
+    win.addEventListener("yt-page-data-updated", notify, true);
+    win.addEventListener("popstate", notify);
+    win.addEventListener("hashchange", notify);
+
+    const patchHistory = (method) => {
+      const original = history[method];
+      if (typeof original !== "function") return;
+      history[method] = function patched(...args) {
+        const result = original.apply(this, args);
+        win.setTimeout(notify, 0);
+        return result;
+      };
+    };
+    patchHistory("pushState");
+    patchHistory("replaceState");
+
+    let canonicalObserver = null;
+    const attachCanonicalObserver = () => {
+      const canonical = document.querySelector('link[rel="canonical"]');
+      if (!canonical || typeof MutationObserver === "undefined") return;
+      if (canonical.dataset.bandiCanonicalWatch === "1") return;
+      canonical.dataset.bandiCanonicalWatch = "1";
+      canonicalObserver?.disconnect();
+      canonicalObserver = new MutationObserver(notify);
+      canonicalObserver.observe(canonical, { attributes: true, attributeFilter: ["href"] });
+    };
+    attachCanonicalObserver();
+
+    let headObserver = null;
+    if (typeof MutationObserver !== "undefined" && document.head) {
+      headObserver = new MutationObserver(() => {
+        attachCanonicalObserver();
+      });
+      headObserver.observe(document.head, { childList: true, subtree: true });
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") notify();
+    });
+
+    const intervalId = win.setInterval(notify, 500);
+    notify();
+
+    return () => {
+      win.removeEventListener("yt-navigate-finish", notify, true);
+      win.removeEventListener("yt-navigate-start", notify, true);
+      win.removeEventListener("yt-page-data-updated", notify, true);
+      win.removeEventListener("popstate", notify);
+      win.removeEventListener("hashchange", notify);
+      win.clearInterval(intervalId);
+      canonicalObserver?.disconnect();
+      headObserver?.disconnect();
+    };
+  }
+
   function getJobView(status, details = {}) {
     const normalized = normalizeStatus(status);
     const view = STATUS_VIEW[normalized] || {
@@ -299,6 +392,8 @@
     formatJobMessage,
     normalizeJobUrl,
     isAcceptableJobUrl,
+    getYouTubePageUrl,
+    watchYouTubePageNavigation,
   };
 
   global.BandiJobCoordinator = api;

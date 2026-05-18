@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.41";
+  const SCRIPT_VERSION = "0.10.42";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -210,20 +210,7 @@
   }
 
   function getWatchUrl() {
-    try {
-      const top = window.top;
-      if (top && top !== window && top.location?.href) {
-        const h = top.location.href;
-        if (h && (h.includes("youtube.com") || h.includes("youtu.be"))) {
-          return h.split("#")[0];
-        }
-      }
-    } catch (_) {
-      /* cross-origin */
-    }
-    const c = document.querySelector('link[rel="canonical"]')?.href?.trim();
-    if (c) return c;
-    return location.href.split("#")[0];
+    return BandiJobCoordinator.getYouTubePageUrl();
   }
 
   /** URL 입력란을 현재 유튜브 페이지 주소와 맞춤 (작업 URL storage 값으로 덮지 않음) */
@@ -389,6 +376,8 @@
       mainTabBtn.style.bottom = `${(cy - hubSize / 2).toFixed(1)}px`;
     }
 
+    const centerLeft = cx - itemSize / 2;
+    const centerBottom = cy - itemSize / 2;
     const total = INSTRUMENTS.length;
     for (let index = 0; index < total; index += 1) {
       const inst = INSTRUMENTS[index];
@@ -399,9 +388,13 @@
       const rad = (deg * Math.PI) / 180;
       const x = Math.cos(rad) * radius;
       const y = Math.sin(rad) * radius;
-      el.btn.style.left = `${(cx + x - itemSize / 2).toFixed(1)}px`;
-      el.btn.style.bottom = `${(cy + y - itemSize / 2).toFixed(1)}px`;
+      el.btn.style.left = `${centerLeft.toFixed(1)}px`;
+      el.btn.style.bottom = `${centerBottom.toFixed(1)}px`;
       el.btn.style.right = "auto";
+      el.btn.style.setProperty("--ring-tx", `${x.toFixed(2)}px`);
+      el.btn.style.setProperty("--ring-ty", `${(-y).toFixed(2)}px`);
+      el.btn.style.setProperty("--ring-i", String(index));
+      el.btn.style.setProperty("--ring-stagger", `${(index * 0.045).toFixed(3)}s`);
     }
   }
 
@@ -1359,7 +1352,7 @@
       const label = document.createElement("span");
       label.className = "flagRingLabel";
       label.textContent = inst.label;
-      hint.append(statusHint, label);
+      hint.append(label, statusHint);
       const track = document.createElement("div");
       track.className = "flagRingItemTrack";
       track.setAttribute("aria-hidden", "true");
@@ -1540,20 +1533,26 @@
     }
   }
 
-  function onNavigate() {
-    const href = BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
+  function onNavigate(nextHref) {
+    const href =
+      typeof nextHref === "string" && nextHref.length > 0
+        ? BandiJobCoordinator.normalizeJobUrl(nextHref)
+        : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
     if (href === lastHref) return;
     syncSourceUrlFromPage();
   }
 
   function watchNavigation() {
-    window.addEventListener("yt-navigate-finish", onNavigate, true);
-    window.addEventListener("yt-navigate-start", onNavigate, true);
-    window.addEventListener("popstate", onNavigate);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") onNavigate();
-    });
-    setInterval(onNavigate, 800);
+    BandiJobCoordinator.watchYouTubePageNavigation(onNavigate);
+    try {
+      chrome.runtime.onMessage.addListener((message) => {
+        if (message?.type === "BANDI_PAGE_URL_CHANGED") {
+          onNavigate(message.url);
+        }
+      });
+    } catch {
+      // ignore
+    }
   }
 
   async function init() {

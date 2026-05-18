@@ -314,6 +314,9 @@ async function injectYoutubeFlag(tabId) {
 }
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url && isYoutubeUrl(info.url)) {
+    chrome.tabs.sendMessage(tabId, { type: "BANDI_PAGE_URL_CHANGED", url: info.url }).catch(() => {});
+  }
   if (info.status !== "complete") return;
   if (!isYoutubeUrl(tab.url)) return;
   void injectYoutubeFlag(tabId);

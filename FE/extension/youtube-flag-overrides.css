@@ -24,7 +24,7 @@
   overflow: visible;
 }
 
-/* ── 액션링 컨테이너 ── */
+/* ── 액션링 컨테이너 (패널보다 아래) ── */
 .flagRing {
   --ring-hub: 58px;
   --ring-item: 40px;
@@ -33,7 +33,9 @@
   --ring-center-y: calc(var(--ring-pad) + var(--ring-radius));
   --ring-slide-rest: 0px;
   --ring-slide-open: -28px;
+  --ring-spread: 0;
   position: relative;
+  z-index: 1;
   width: calc(var(--ring-pad) * 2 + var(--ring-radius) + var(--ring-hub));
   height: calc(var(--ring-pad) * 2 + var(--ring-radius) * 2 + var(--ring-item));
   min-width: 0;
@@ -52,6 +54,7 @@
 .flagRing.flagRing--generating,
 .flagRing.flagRing--expanded {
   transform: translateX(var(--ring-slide-open));
+  --ring-spread: 1;
 }
 
 /* 반원 가이드 — 밴디 허브(원 중심)를 기준으로 왼쪽 호 */
@@ -136,24 +139,14 @@
   height: 34px;
 }
 
-/* ── 반원 악기 링 ── */
+/* ── 반원 악기 링 (허브 중심에서 반지름으로 펼침) ── */
 .flagRingArc {
   position: absolute;
   inset: 0;
   z-index: 2;
-  opacity: 0;
-  pointer-events: none;
-  overflow: visible;
-  transition: opacity 0.2s ease;
-}
-
-.flagRing:hover .flagRingArc,
-.flagRing.flagRing--hover .flagRingArc,
-.flagRing:has(.flagRingItem:hover) .flagRingArc,
-.flagRing:has(.flagRingHub:hover) .flagRingArc,
-.flagRing.flagRing--generating .flagRingArc {
   opacity: 1;
   pointer-events: none;
+  overflow: visible;
 }
 
 /* 패널(요청 탭) 열림 — 호버 악기 링 숨김 */
@@ -169,6 +162,10 @@
 .flagRingItem {
   --progress: 0;
   --progress-color: #9ca3af;
+  --ring-tx: 0px;
+  --ring-ty: 0px;
+  --ring-stagger: 0s;
+  --ring-item-scale: calc(0.5 + 0.5 * var(--ring-spread));
   position: absolute;
   width: var(--ring-item);
   height: var(--ring-item);
@@ -183,12 +180,28 @@
   align-items: center;
   justify-content: center;
   overflow: visible;
-  pointer-events: auto;
+  pointer-events: none;
+  opacity: var(--ring-spread);
+  transform: translate(
+      calc(var(--ring-tx) * var(--ring-spread)),
+      calc(var(--ring-ty) * var(--ring-spread))
+    )
+    scale(var(--ring-item-scale));
   transition:
-    transform 0.18s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
     background 0.18s ease,
     border-color 0.18s ease,
     box-shadow 0.18s ease;
+  transition-delay: var(--ring-stagger, 0s);
+}
+
+.flagRing:hover .flagRingItem,
+.flagRing.flagRing--hover .flagRingItem,
+.flagRing:has(.flagRingItem:hover) .flagRingItem,
+.flagRing:has(.flagRingHub:hover) .flagRingItem,
+.flagRing.flagRing--generating .flagRingItem {
+  pointer-events: auto;
 }
 
 /* 진행률 링 (conic-gradient) */
@@ -218,7 +231,7 @@
 
 .flagRingItem:hover,
 .flagRingItem:focus-visible {
-  transform: scale(1.06);
+  --ring-item-scale: calc((0.5 + 0.5 * var(--ring-spread)) * 1.06);
   border-color: rgba(255, 255, 255, 0.75);
   background: rgba(255, 255, 255, 0.9);
   outline: none;
@@ -294,7 +307,18 @@
 .flagRingItem:hover .flagRingHint,
 .flagRingItem:focus-visible .flagRingHint,
 .flagRingItem--active .flagRingHint {
-  opacity: 1;
+  opacity: var(--ring-spread);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flagRing {
+    --ring-spread: 1;
+  }
+
+  .flagRingItem {
+    transition-duration: 0.01ms;
+    transition-delay: 0s;
+  }
 }
 
 .flagRingItemTrack {
@@ -374,7 +398,7 @@
   }
 }
 
-/* ── 패널 ── */
+/* ── 패널 (열릴 때 링·허브보다 위) ── */
 .flagPanel {
   --flag-panel-offset: -64px;
   --flag-panel-lift: 80px;
@@ -382,6 +406,7 @@
   position: absolute;
   right: calc(100% + var(--flag-panel-offset));
   bottom: var(--flag-panel-lift);
+  z-index: 10;
   display: none;
   opacity: 0;
   transform: translateY(8px);

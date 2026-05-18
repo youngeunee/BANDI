@@ -40,7 +40,7 @@
         "https://music.youtube.com/*",
         "https://youtu.be/*"
       ],
-      "js": ["bandi-job-coordinator.js", "youtube-menu-inject.js"],
+      "js": ["bandi-job-coordinator.js", "youtube-menu-inject.js", "youtube-tab-flag.js"],
       "run_at": "document_idle",
       "all_frames": false
     }

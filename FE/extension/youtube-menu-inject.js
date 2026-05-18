@@ -125,32 +125,10 @@
   }
 
   function getWatchUrl() {
-    let raw = "";
-    try {
-      const top = window.top;
-      if (top && top !== window && top.location?.href) {
-        const h = top.location.href;
-        if (h && (h.includes("youtube.com") || h.includes("youtu.be"))) raw = h.split("#")[0];
-      }
-    } catch (_) {
-      /* cross-origin top */
+    if (typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.getYouTubePageUrl) {
+      return BandiJobCoordinator.getYouTubePageUrl();
     }
-    if (!raw) {
-      const c = document.querySelector('link[rel="canonical"]')?.href?.trim();
-      raw = c || location.href.split("#")[0];
-    }
-    if (typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.normalizeJobUrl) {
-      return BandiJobCoordinator.normalizeJobUrl(raw);
-    }
-    try {
-      const u = new URL(raw);
-      if (u.searchParams.has("list")) u.searchParams.delete("list");
-      let out = u.href.split("#")[0];
-      if (out.endsWith("?")) out = out.slice(0, -1);
-      return out;
-    } catch (_) {
-      return raw;
-    }
+    return location.href.split("#")[0];
   }
 
   function injectPaperListbox(listbox) {
