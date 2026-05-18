@@ -34,7 +34,10 @@ def _quantize_frame_to_quarter(
 ) -> float:
     sec = float(librosa.frames_to_time(int(frame), sr=sr, hop_length=_HOP))
     q = sec / quarter_sec
-    return (round((q - phase_q) / grid_step) * grid_step) + phase_q
+    # phase_q shifts the rounding boundary to snap notes to the correct slot,
+    # but the result is 0-aligned (no + phase_q) so positions are clean
+    # multiples of grid_step that music21 can express without tuplets.
+    return round((q - phase_q) / grid_step) * grid_step
 
 
 def _kick_bar_phase_vote(
