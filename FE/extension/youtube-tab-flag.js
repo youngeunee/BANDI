@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.53";
+  const SCRIPT_VERSION = "0.10.55";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -34,9 +34,11 @@
     return;
   }
 
-  const staleHost = document.getElementById(HOST_ID);
-  if (staleHost?.dataset.scriptVersion === SCRIPT_VERSION) return;
-  if (staleHost) staleHost.remove();
+  const flagHosts = document.querySelectorAll(`#${HOST_ID}`);
+  if (flagHosts.length === 1 && flagHosts[0].dataset.scriptVersion === SCRIPT_VERSION) {
+    return;
+  }
+  flagHosts.forEach((node) => node.remove());
 
   window.addEventListener("unhandledrejection", (event) => {
     const msg = String(event.reason?.message ?? event.reason ?? "");
@@ -351,8 +353,9 @@
     /* 반원 중심(=밴디 허브) 기준 왼쪽 호: 위 → 왼 → 아래 */
     const startDeg = 92;
     const endDeg = 268;
+    const bleed = 14;
     const ringW = pad * 2 + radius + hubSize;
-    const ringH = pad * 2 + radius * 2 + itemSize;
+    const ringH = pad * 2 + radius * 2 + itemSize + bleed;
     const cx = ringW - pad - hubSize / 2;
     const cy = pad + radius;
 
