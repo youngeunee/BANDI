@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -286,6 +288,17 @@ def _run_piano(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         chord_midi=str(chord_midi) if chord_midi.is_file() else None,
     )
     return {"piano_raw_midi": raw_midi, "piano_midi": playable_midi}
+
+
+def _with_retry(fn, *args, max_attempts: int = 3, delay: float = 2.0, **kwargs):
+    for attempt in range(max_attempts):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            if attempt == max_attempts - 1:
+                raise
+            print(f"[bandi-ai] retrying {fn.__name__} attempt={attempt + 1}/{max_attempts} error={exc}", flush=True)
+            time.sleep(delay)
 
 
 def _move_path(src: Path, dst: Path) -> Path:
@@ -682,17 +695,16 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
 
     outputs: dict[str, Path] = {"source_mp3": source_mp3}
 
-    stage("TRANSCRIBING_DRUMS")
-    outputs.update(_run_drums(stem_dir, job_dir, analysis))
-
-    stage("TRANSCRIBING_VOCAL_MELODY")
-    outputs.update(_run_vocal_melody(stem_dir, job_dir, analysis))
-
-    stage("TRANSCRIBING_GUITAR")
-    outputs.update(_run_guitar(stem_dir, job_dir, analysis, outputs))
-
-    stage("TRANSCRIBING_BASS")
-    outputs.update(_run_bass(stem_dir, job_dir, analysis))
+    stage("TRANSCRIBING_PARTS")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        f_drums = executor.submit(_with_retry, _run_drums, stem_dir, job_dir, analysis)
+        f_vocal = executor.submit(_with_retry, _run_vocal_melody, stem_dir, job_dir, analysis)
+        f_guitar = executor.submit(_with_retry, _run_guitar, stem_dir, job_dir, analysis, dict(outputs))
+        f_bass = executor.submit(_with_retry, _run_bass, stem_dir, job_dir, analysis)
+        outputs.update(f_drums.result())
+        outputs.update(f_vocal.result())
+        outputs.update(f_guitar.result())
+        outputs.update(f_bass.result())
 
     stage("QUANTIZING_PARTS_TO_GRID")
     outputs.update(_quantize_parts_to_grid(stem_dir, job_dir, analysis, outputs))
