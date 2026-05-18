@@ -314,6 +314,14 @@ button:disabled {
   font-weight: 700;
 }
 
+.linkButton--danger {
+  color: var(--danger);
+}
+
+.linkButton--danger:hover:not(:disabled) {
+  color: #fca5a5;
+}
+
 .isError #jobLabel,
 .isError .statusText {
   color: var(--danger);

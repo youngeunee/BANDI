@@ -1,8 +1,10 @@
 package com.haribo.bandibe.job.service;
 
+import com.haribo.bandibe.job.ai.AiJobClient;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
+import com.haribo.bandibe.job.dto.AiJobStatusResponse;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
 import com.haribo.bandibe.job.dto.JobCreateResponse;
 import com.haribo.bandibe.job.dto.JobResponse;
@@ -12,16 +14,19 @@ import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
+import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 @RequiredArgsConstructor
 @Service
@@ -30,6 +35,7 @@ public class MusicJobService {
     private final MusicJobRepository musicJobRepository;
     private final ScoreResultRepository scoreResultRepository;
     private final WorkerJobClient workerJobClient;
+    private final AiJobClient aiJobClient;
 
     @Transactional
     public JobCreateResponse create(JobCreateRequest request) {
@@ -59,7 +65,12 @@ public class MusicJobService {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, true);
         if (job.getStatus() != JobStatus.DONE) {
-            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result PDF is not ready.");
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result is not ready.");
+        }
+        if (!StringUtils.hasText(job.getS3Url())
+                && !JobOutputsCodec.hasOutputs(job.getOutputsJson())
+                && scoreResultRepository.findByMusicJob_IdOrderByIdAsc(jobId).isEmpty()) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result URL is not ready.");
         }
         return job;
     }
@@ -74,7 +85,8 @@ public class MusicJobService {
                 normalizeNullable(request.s3Url()),
                 normalizeNullable(request.thumbnailUrl()),
                 request.duration(),
-                normalizeNullable(request.errorMessage())
+                normalizeNullable(request.errorMessage()),
+                null
         );
 
         replaceScoreResults(job, request.results());
@@ -109,21 +121,112 @@ public class MusicJobService {
     private void synchronizeWorkerStatus(MusicJob job, boolean required) {
         try {
             WorkerJobStatusResponse workerStatus = workerJobClient.getStatus(job.getId());
-            if (workerStatus != null && workerStatus.status() != null) {
-                job.updateStatus(
-                        workerStatus.status(),
-                        normalizeNullable(workerStatus.s3Url()),
-                        normalizeNullable(workerStatus.thumbnailUrl()),
-                        job.getDuration(),
-                        normalizeNullable(workerStatus.errorMessage())
-                );
-                saveScoreResultsIfMissing(job, workerStatus.results());
+            if (workerStatus == null || workerStatus.status() == null) {
+                return;
             }
+
+            if (aiJobClient.isEnabled()) {
+                reconcileWithAiPipeline(job, workerStatus);
+                return;
+            }
+
+            applyWorkerStatus(job, workerStatus);
+            saveScoreResultsIfMissing(job, workerStatus.scoreResults());
         } catch (JobException exception) {
             if (required) {
                 throw exception;
             }
         }
+    }
+
+    private void applyWorkerStatus(MusicJob job, WorkerJobStatusResponse workerStatus) {
+        job.updateStatus(
+                workerStatus.status(),
+                normalizeNullable(workerStatus.s3Url()),
+                normalizeNullable(workerStatus.thumbnailUrl()),
+                job.getDuration(),
+                normalizeNullable(workerStatus.errorMessage()),
+                normalizeNullable(workerStatus.title())
+        );
+    }
+
+    private void reconcileWithAiPipeline(MusicJob job, WorkerJobStatusResponse workerStatus) {
+        JobStatus workerState = workerStatus.status();
+        String thumbnailUrl = normalizeNullable(workerStatus.thumbnailUrl());
+        String workerError = normalizeNullable(workerStatus.errorMessage());
+        String videoTitle = normalizeNullable(workerStatus.title());
+
+        if (workerState == JobStatus.FAILED) {
+            job.updateStatus(JobStatus.FAILED, null, thumbnailUrl, job.getDuration(), workerError, videoTitle);
+            return;
+        }
+
+        if (workerState != JobStatus.DONE) {
+            job.updateStatus(workerState, null, thumbnailUrl, job.getDuration(), workerError, videoTitle);
+            return;
+        }
+
+        String mp3Url = normalizeNullable(workerStatus.s3Url());
+        if (mp3Url == null) {
+            throw new JobException(HttpStatus.BAD_GATEWAY, "WORKER_RESULT_REQUIRED", "Worker completed without an MP3 result URL.");
+        }
+
+        AiJobStatusResponse aiStatus = aiJobClient.ensureSubmitted(job.getId(), mp3Url);
+        if (aiStatus == null || (aiStatus.status() == null && !StringUtils.hasText(aiStatus.s3Url()) && !hasAiOutputs(aiStatus))) {
+            aiStatus = aiJobClient.getStatus(job.getId());
+        }
+        applyAiStatus(job, aiStatus, thumbnailUrl, videoTitle);
+    }
+
+    private boolean hasAiOutputs(AiJobStatusResponse aiStatus) {
+        return aiStatus != null && aiStatus.outputs() != null && !aiStatus.outputs().isEmpty();
+    }
+
+    private void applyAiStatus(
+            MusicJob job,
+            AiJobStatusResponse aiStatus,
+            String thumbnailUrl,
+            String videoTitle
+    ) {
+        if (aiStatus == null) {
+            job.updateStatus(JobStatus.PROCESSING, null, thumbnailUrl, job.getDuration(), null, videoTitle);
+            return;
+        }
+
+        Map<String, String> outputs = aiStatus.outputs() == null ? Map.of() : aiStatus.outputs();
+        String outputsJson = JobOutputsCodec.serialize(outputs);
+        String resultUrl = JobOutputsCodec.resolvePrimaryResultUrl(aiStatus.s3Url(), outputs);
+        JobStatus aiState = aiStatus.status();
+        if (aiState == null && (resultUrl != null || StringUtils.hasText(outputsJson))) {
+            aiState = JobStatus.DONE;
+        }
+        if (aiState == null) {
+            job.updateStatus(JobStatus.PROCESSING, null, thumbnailUrl, job.getDuration(), null, videoTitle);
+            return;
+        }
+
+        if (aiState == JobStatus.DONE) {
+            if (resultUrl == null && !StringUtils.hasText(outputsJson)) {
+                throw new JobException(HttpStatus.BAD_GATEWAY, "AI_RESULT_REQUIRED", "AI completed without a result URL.");
+            }
+            job.updateStatus(JobStatus.DONE, resultUrl, thumbnailUrl, job.getDuration(), null, videoTitle);
+            job.updateOutputs(outputsJson);
+            return;
+        }
+
+        if (aiState == JobStatus.FAILED) {
+            job.updateStatus(
+                    JobStatus.FAILED,
+                    null,
+                    thumbnailUrl,
+                    job.getDuration(),
+                    normalizeNullable(aiStatus.errorMessage()),
+                    videoTitle
+            );
+            return;
+        }
+
+        job.updateStatus(JobStatus.PROCESSING, null, thumbnailUrl, job.getDuration(), null, videoTitle);
     }
 
     private void submitToWorkerAfterCommit(Long jobId, String url) {

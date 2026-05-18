@@ -2,28 +2,36 @@ package com.haribo.bandibe.job;
 
 import com.haribo.bandibe.auth.security.UserPrincipal;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
+import com.haribo.bandibe.job.ai.AiJobClient;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
 import com.haribo.bandibe.job.dto.JobCreateResponse;
 import com.haribo.bandibe.job.dto.JobResponse;
+import com.haribo.bandibe.job.dto.JobResultDownloadItem;
+import com.haribo.bandibe.job.dto.JobResultDownloadsResponse;
 import com.haribo.bandibe.job.dto.JobStatusUpdateRequest;
 import com.haribo.bandibe.job.dto.PresignedDownloadResponse;
 import com.haribo.bandibe.job.dto.ScoreResultDownloadResponse;
 import com.haribo.bandibe.job.dto.ScoreResultRequest;
 import com.haribo.bandibe.job.service.MusicJobService;
+import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
 import jakarta.validation.Valid;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,6 +49,7 @@ public class JobController {
     private final ScoreDownloadHistoryService scoreDownloadHistoryService;
     private final S3PresignedFileService s3PresignedFileService;
     private final ResourcePatternResolver resourcePatternResolver;
+    private final AiJobClient aiJobClient;
 
     @PostMapping
     public ResponseEntity<JobCreateResponse> create(@Valid @RequestBody JobCreateRequest request) {
@@ -59,9 +68,9 @@ public class JobController {
     ) {
         MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
 
-        String fileName = "bandi-analysis-result-" + jobId + ".pdf";
-        String resultUrl = requireLegacyResultUrl(job);
-        String downloadUrl = s3PresignedFileService.createPresignedGetUrl(resultUrl, fileName, true);
+        String resultUrl = resolvePrimaryResultUrl(job);
+        String fileName = resolveResultFileName(jobId, resultUrl);
+        String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
 
         scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, resultUrl, null);
 
@@ -77,13 +86,30 @@ public class JobController {
     ) {
         MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
 
-        String fileName = "bandi-analysis-result-" + jobId + ".pdf";
-        String resultUrl = requireLegacyResultUrl(job);
-        String downloadUrl = s3PresignedFileService.createPresignedGetUrl(resultUrl, fileName, true);
+        String resultUrl = resolvePrimaryResultUrl(job);
+        String fileName = resolveResultFileName(jobId, resultUrl);
+        String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
 
         scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, resultUrl, null);
 
         return ResponseEntity.ok(new PresignedDownloadResponse(downloadUrl));
+    }
+
+    @GetMapping("/{jobId}/result-downloads")
+    public ResponseEntity<JobResultDownloadsResponse> listResultDownloads(
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
+        List<JobResultDownloadItem> files = buildResultDownloadItems(jobId, job);
+
+        if (!files.isEmpty()) {
+            String primaryUrl = resolvePrimaryObjectUrl(job);
+            String primaryFileName = files.get(0).fileName();
+            scoreDownloadHistoryService.saveIfAuthenticated(principal, job, primaryFileName, primaryUrl, null);
+        }
+
+        return ResponseEntity.ok(new JobResultDownloadsResponse(files));
     }
 
     @GetMapping("/{jobId}/results/{resultId}/result-url")
@@ -93,7 +119,7 @@ public class JobController {
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         ScoreResult scoreResult = musicJobService.getResult(jobId, resultId);
-        String downloadUrl = s3PresignedFileService.createPresignedGetUrl(
+        String downloadUrl = s3PresignedFileService.resolveGetUrl(
                 scoreResult.getS3Url(),
                 scoreResult.getFileName(),
                 true
@@ -111,7 +137,7 @@ public class JobController {
     ) {
         List<ScoreResultDownloadResponse> responses = musicJobService.getResults(jobId).stream()
                 .map(scoreResult -> {
-                    String downloadUrl = s3PresignedFileService.createPresignedGetUrl(
+                    String downloadUrl = s3PresignedFileService.resolveGetUrl(
                             scoreResult.getS3Url(),
                             scoreResult.getFileName(),
                             true
@@ -195,14 +221,115 @@ public class JobController {
         )));
     }
 
-    private String requireLegacyResultUrl(MusicJob job) {
-        if (job.getS3Url() == null || job.getS3Url().isBlank()) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Single result PDF is not available. Use score results endpoints."
+    private List<JobResultDownloadItem> buildResultDownloadItems(Long jobId, MusicJob job) {
+        List<JobResultDownloadItem> files = new ArrayList<>();
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+
+        if (!outputs.isEmpty()) {
+            for (Map.Entry<String, String> entry : outputs.entrySet()) {
+                String objectUrl = entry.getValue();
+                if (!StringUtils.hasText(objectUrl)) {
+                    continue;
+                }
+                String fileName = resolveOutputFileName(jobId, entry.getKey(), objectUrl);
+                String downloadUrl = s3PresignedFileService.resolveGetUrl(objectUrl.trim(), fileName, true);
+                files.add(new JobResultDownloadItem(entry.getKey(), downloadUrl, fileName));
+            }
+            return files;
+        }
+
+        for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
+            String downloadUrl = s3PresignedFileService.resolveGetUrl(
+                    scoreResult.getS3Url(),
+                    scoreResult.getFileName(),
+                    true
             );
+            files.add(new JobResultDownloadItem(
+                    scoreResult.getPartType(),
+                    downloadUrl,
+                    scoreResult.getFileName()
+            ));
+        }
+
+        if (files.isEmpty() && StringUtils.hasText(job.getS3Url()) && !isMp3Result(job.getS3Url())) {
+            String resultUrl = job.getS3Url().trim();
+            String fileName = resolveResultFileName(jobId, resultUrl);
+            String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
+            files.add(new JobResultDownloadItem("result", downloadUrl, fileName));
+        }
+
+        return files;
+    }
+
+    private String resolvePrimaryObjectUrl(MusicJob job) {
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        if (!outputs.isEmpty()) {
+            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
+            if (StringUtils.hasText(primary)) {
+                return primary;
+            }
+        }
+        if (StringUtils.hasText(job.getS3Url()) && !isMp3Result(job.getS3Url())) {
+            return job.getS3Url().trim();
+        }
+        List<ScoreResult> scoreResults = musicJobService.getResults(job.getId());
+        if (!scoreResults.isEmpty()) {
+            return scoreResults.get(0).getS3Url();
         }
         return job.getS3Url();
+    }
+
+    private String resolvePrimaryResultUrl(MusicJob job) {
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        if (!outputs.isEmpty()) {
+            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
+            if (StringUtils.hasText(primary)) {
+                return primary;
+            }
+        }
+
+        if (StringUtils.hasText(job.getS3Url()) && !isMp3Result(job.getS3Url())) {
+            return job.getS3Url().trim();
+        }
+
+        List<ScoreResult> scoreResults = musicJobService.getResults(job.getId());
+        if (!scoreResults.isEmpty()) {
+            return scoreResults.get(0).getS3Url();
+        }
+
+        if (!aiJobClient.isEnabled()) {
+            return uploadTestPdf(job.getId(), resolveResultFileName(job.getId(), null));
+        }
+
+        throw new org.springframework.web.server.ResponseStatusException(
+                HttpStatus.NOT_FOUND,
+                "Single result is not available. Use result-downloads or score results endpoints."
+        );
+    }
+
+    private String resolveResultFileName(Long jobId, String resultUrl) {
+        if (StringUtils.hasText(resultUrl)) {
+            String lower = resultUrl.toLowerCase(Locale.ROOT);
+            if (lower.contains(".zip")) {
+                return "bandi-analysis-result-" + jobId + ".zip";
+            }
+            if (lower.contains(".musicxml") || lower.contains(".mxl")) {
+                return "bandi-analysis-result-" + jobId + ".musicxml";
+            }
+        }
+        return "bandi-analysis-result-" + jobId + ".pdf";
+    }
+
+    private boolean isMp3Result(String resultUrl) {
+        return resultUrl.toLowerCase(Locale.ROOT).contains(".mp3");
+    }
+
+    private String uploadTestPdf(Long jobId, String fileName) {
+        return s3PresignedFileService.uploadClasspathResource(
+                "pdf/test.pdf",
+                "bandi/uploads/scores/" + jobId + "/" + fileName,
+                "application/pdf"
+        );
     }
 
     private ScoreResultRequest uploadTestScoreResult(Long jobId, String resourceFileName) {
@@ -236,5 +363,20 @@ public class JobController {
             case "DRUM" -> "Drum";
             default -> partType;
         };
+    }
+
+    private String resolveOutputFileName(Long jobId, String outputKey, String objectUrl) {
+        String safeKey = outputKey == null ? "result" : outputKey.replaceAll("[^a-zA-Z0-9._-]+", "_");
+        String lower = objectUrl == null ? "" : objectUrl.toLowerCase(Locale.ROOT);
+        if (lower.contains(".musicxml") || lower.contains(".mxl")) {
+            return "bandi-" + jobId + "-" + safeKey + ".musicxml";
+        }
+        if (lower.contains(".zip")) {
+            return "bandi-" + jobId + "-" + safeKey + ".zip";
+        }
+        if (lower.contains(".pdf")) {
+            return "bandi-" + jobId + "-" + safeKey + ".pdf";
+        }
+        return "bandi-" + jobId + "-" + safeKey;
     }
 }

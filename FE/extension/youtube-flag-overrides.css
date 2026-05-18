@@ -334,6 +334,14 @@
   cursor: wait;
 }
 
+.flagPanel .jobActions .linkButton--danger {
+  color: #f87171;
+}
+
+.flagPanel .jobActions .linkButton--danger:hover:not(:disabled) {
+  color: #fca5a5;
+}
+
 .shell--instrument {
   gap: 12px;
   padding: 16px;
