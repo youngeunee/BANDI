@@ -344,10 +344,14 @@ def _resolve_grid_offset(drum_midi: Path | None, analysis: dict[str, Any], quart
     beat_times = analysis.get("beatTimes", [])
     beat_division = int(analysis.get("beatDivision", config.BEAT_DIVISION))
     step = quarter_sec / float(max(1, beat_division))
-    if beat_times and step > 0:
-        offset = float(beat_times[0]) % step
-        return offset, "beat_time_fractional"
-    return 0.0, "bpm_zero"
+    if not beat_times or step <= 0:
+        return 0.0, "bpm_zero"
+    # beat_times[i] % step should all approximate the same phase offset.
+    # Median over all beats is far more robust than beat_times[0] alone,
+    # which may be a late-detected onset or include pre-roll jitter.
+    offsets = sorted(float(t) % step for t in beat_times)
+    offset = offsets[len(offsets) // 2]
+    return offset, "beat_grid_phase_median"
 
 
 def _infer_drum_grid_offset(drum_midi: Path | None, quarter_sec: float) -> float | None:
@@ -412,7 +416,10 @@ def _snap_instrument_notes(
 def _snap_time(value: float, *, step: float, offset: float) -> float:
     if step <= 0:
         return value
-    return round((value - offset) / step) * step + offset
+    # offset shifts the rounding boundary to pick the correct grid slot,
+    # but the result is kept 0-aligned (no + offset) so MusicXML converters
+    # see clean multiples of step rather than offset-shifted positions.
+    return round((value - offset) / step) * step
 
 
 def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
