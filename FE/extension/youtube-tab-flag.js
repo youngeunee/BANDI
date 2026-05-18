@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.23";
+  const SCRIPT_VERSION = "0.10.41";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -20,7 +20,7 @@
     btn.type = "button";
     btn.textContent = "Bandi — 페이지 새로고침";
     btn.style.cssText =
-      "position:fixed;right:0;bottom:88px;z-index:2147483647;padding:10px 14px;" +
+      "position:fixed;right:-26px;bottom:68px;z-index:2147483647;padding:10px 14px;" +
       "border:1px solid #e5e7eb;border-radius:12px;background:#fff;font:600 13px system-ui;cursor:pointer;" +
       "box-shadow:-4px 6px 20px rgba(0,0,0,.15);";
     btn.addEventListener("click", () => location.reload());
@@ -135,7 +135,8 @@
 
   let hostEl = null;
   let flagRoot = null;
-  let flagDock = null;
+  let flagRing = null;
+  let flagRingArc = null;
   let mainTabBtn = null;
   let mainPanelWrap = null;
   let instrumentPanelWrap = null;
@@ -363,17 +364,90 @@
     return generationUiActive;
   }
 
+  function layoutRingItems() {
+    if (!flagRing) return;
+    const hubSize = 58;
+    const itemSize = 40;
+    const radius = 88;
+    const pad = 10;
+    /* 반원 중심(=밴디 허브) 기준 왼쪽 호: 위 → 왼 → 아래 */
+    const startDeg = 92;
+    const endDeg = 268;
+    const ringW = pad * 2 + radius + hubSize;
+    const ringH = pad * 2 + radius * 2 + itemSize;
+    const cx = ringW - pad - hubSize / 2;
+    const cy = pad + radius;
+
+    flagRing.style.width = `${ringW}px`;
+    flagRing.style.height = `${ringH}px`;
+    flagRing.style.setProperty("--ring-center-x", `${cx}px`);
+    flagRing.style.setProperty("--ring-center-y", `${cy}px`);
+
+    if (mainTabBtn) {
+      mainTabBtn.style.left = "auto";
+      mainTabBtn.style.right = `${pad}px`;
+      mainTabBtn.style.bottom = `${(cy - hubSize / 2).toFixed(1)}px`;
+    }
+
+    const total = INSTRUMENTS.length;
+    for (let index = 0; index < total; index += 1) {
+      const inst = INSTRUMENTS[index];
+      const el = instrumentTabEls[inst.id];
+      if (!el?.btn) continue;
+      const t = total <= 1 ? 0.5 : index / (total - 1);
+      const deg = startDeg + (endDeg - startDeg) * t;
+      const rad = (deg * Math.PI) / 180;
+      const x = Math.cos(rad) * radius;
+      const y = Math.sin(rad) * radius;
+      el.btn.style.left = `${(cx + x - itemSize / 2).toFixed(1)}px`;
+      el.btn.style.bottom = `${(cy + y - itemSize / 2).toFixed(1)}px`;
+      el.btn.style.right = "auto";
+    }
+  }
+
+  function setRingHover(active) {
+    if (!flagRing) return;
+    flagRing.classList.toggle("flagRing--hover", active);
+  }
+
+  function syncRingHoverFromPointer() {
+    if (!flagRing) return;
+    setRingHover(flagRing.matches(":hover"));
+  }
+
+  function bindRingHover() {
+    if (!flagRing) return;
+    flagRing.addEventListener("mouseenter", () => setRingHover(true));
+    flagRing.addEventListener("mouseleave", (e) => {
+      const next = e.relatedTarget;
+      if (next && flagRing.contains(next)) return;
+      requestAnimationFrame(syncRingHoverFromPointer);
+    });
+    for (const inst of INSTRUMENTS) {
+      const btn = instrumentTabEls[inst.id]?.btn;
+      if (!btn) continue;
+      btn.addEventListener("mouseenter", () => setRingHover(true));
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(() => layoutRingItems());
+      ro.observe(flagRing);
+    }
+    window.addEventListener("resize", layoutRingItems);
+  }
+
   function updateInstrumentTabsVisibility() {
     const show = isGeneratingSheet();
-    if (flagDock) {
-      flagDock.classList.toggle("flagDock--generating", show);
+    if (flagRing) {
+      flagRing.classList.toggle("flagRing--generating", show);
+    }
+    if (flagRingArc) {
+      flagRingArc.setAttribute("aria-hidden", panelOpen || !show ? "true" : "false");
     }
     for (const inst of INSTRUMENTS) {
       const el = instrumentTabEls[inst.id];
       if (!el?.btn) continue;
-      el.btn.hidden = !show;
-      el.btn.tabIndex = show ? 0 : -1;
-      el.btn.setAttribute("aria-hidden", show ? "false" : "true");
+      el.btn.tabIndex = 0;
+      el.btn.setAttribute("aria-hidden", "false");
     }
     if (!show && panelOpen && activeTabId && activeTabId !== "main") {
       closePanel();
@@ -438,6 +512,15 @@
     }
   }
 
+  function progressColorForStatus(status) {
+    const normalized = BandiJobCoordinator.normalizeStatus(status);
+    if (normalized === "DONE") return "#52525b";
+    if (normalized === "FAILED") return "#a1a1aa";
+    if (normalized === "PROCESSING") return "#71717a";
+    if (normalized === "PENDING" || normalized === "DOWNLOADING") return "#9ca3af";
+    return "#d4d4d8";
+  }
+
   function renderInstrumentTab(inst) {
     const el = instrumentTabEls[inst.id];
     if (!el) return;
@@ -445,19 +528,32 @@
     const view = getTrackView(inst.id, state.status);
     const working = IN_PROGRESS_STATUSES.includes(state.status);
     el.btn.dataset.status = state.status;
-    el.btn.classList.toggle("flagTab--working", working);
+    el.btn.classList.toggle("flagRingItem--working", working);
     applyInstrumentAnimStyle(el.btn, inst.id);
-    el.trackBar.style.width = `${view.progress}%`;
-    el.btn.classList.toggle("flagTab--active", panelOpen && activeTabId === inst.id);
+    el.btn.style.setProperty("--progress", String(view.progress));
+    el.btn.style.setProperty("--progress-color", progressColorForStatus(state.status));
+    if (el.trackBar) {
+      el.trackBar.style.width = `${view.progress}%`;
+    }
+    if (el.label) {
+      el.label.textContent = inst.label;
+    }
+    if (el.statusHint) {
+      el.statusHint.textContent = state.errorMessage
+        ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
+        : view.text;
+    }
+    el.btn.classList.toggle("flagRingItem--active", panelOpen && activeTabId === inst.id);
     el.btn.setAttribute("aria-expanded", panelOpen && activeTabId === inst.id ? "true" : "false");
   }
 
   function renderAllInstrumentTabs() {
+    layoutRingItems();
     for (const inst of INSTRUMENTS) {
       renderInstrumentTab(inst);
     }
     if (mainTabBtn) {
-      mainTabBtn.classList.toggle("flagTab--active", panelOpen && activeTabId === "main");
+      mainTabBtn.classList.toggle("flagRingHub--active", panelOpen && activeTabId === "main");
       mainTabBtn.setAttribute("aria-expanded", panelOpen && activeTabId === "main" ? "true" : "false");
     }
     updateInstrumentTabsVisibility();
@@ -494,6 +590,13 @@
     if (!hostEl || !flagRoot) return;
     hostEl.dataset.expanded = panelOpen ? "1" : "0";
     flagRoot.classList.toggle("is-expanded", panelOpen);
+    if (flagRing) {
+      flagRing.classList.toggle("flagRing--expanded", panelOpen);
+    }
+    if (panelOpen) {
+      setRingHover(false);
+    }
+    updateInstrumentTabsVisibility();
 
     if (mainPanelWrap) {
       mainPanelWrap.classList.toggle(
@@ -1022,7 +1125,7 @@
       "error",
       () => {
         img.src = ICON_URL;
-        img.classList.add("flagTabMainLogo--fallback");
+        img.classList.add("flagRingHubLogo--fallback");
       },
       { once: true },
     );
@@ -1232,42 +1335,54 @@
     shell.append(reloadNoticeEl, header, urlPanel, settingsPanel, jobPanel);
     mainPanelWrap.appendChild(shell);
 
-    flagDock = document.createElement("div");
-    flagDock.className = "flagDock";
+    flagRing = document.createElement("div");
+    flagRing.className = "flagRing";
 
-    for (let i = INSTRUMENTS.length - 1; i >= 0; i -= 1) {
-      const inst = INSTRUMENTS[i];
+    flagRingArc = document.createElement("div");
+    flagRingArc.className = "flagRingArc";
+    flagRingArc.setAttribute("aria-hidden", "true");
+
+    for (const inst of INSTRUMENTS) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "flagTab flagTab--instrument";
+      btn.className = "flagRingItem";
       btn.setAttribute("aria-label", `${inst.label} 진행 상황`);
       btn.setAttribute("aria-expanded", "false");
       applyInstrumentTabStyle(btn, inst);
       const icon = createInstrumentIcon(inst);
       applyInstrumentAnimStyle(btn, inst.id);
+      const hint = document.createElement("div");
+      hint.className = "flagRingHint";
+      const statusHint = document.createElement("span");
+      statusHint.className = "flagRingStatus";
+      statusHint.textContent = "대기";
+      const label = document.createElement("span");
+      label.className = "flagRingLabel";
+      label.textContent = inst.label;
+      hint.append(statusHint, label);
       const track = document.createElement("div");
-      track.className = "flagTabTrack";
+      track.className = "flagRingItemTrack";
+      track.setAttribute("aria-hidden", "true");
       const trackBar = document.createElement("div");
-      trackBar.className = "flagTabTrackBar";
+      trackBar.className = "flagRingItemTrackBar";
       track.appendChild(trackBar);
-      btn.append(icon, track);
+      btn.append(icon, track, hint);
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         openTab(inst.id);
       });
-      btn.hidden = true;
-      instrumentTabEls[inst.id] = { btn, trackBar };
-      flagDock.appendChild(btn);
+      instrumentTabEls[inst.id] = { btn, trackBar, label, statusHint };
+      flagRingArc.appendChild(btn);
     }
 
     mainTabBtn = document.createElement("button");
     mainTabBtn.type = "button";
-    mainTabBtn.className = "flagTab flagTab--main";
+    mainTabBtn.className = "flagRingHub";
     mainTabBtn.setAttribute("aria-label", "Bandi");
     mainTabBtn.setAttribute("aria-expanded", "false");
     const tabImg = document.createElement("img");
-    tabImg.className = "flagTabMainLogo";
+    tabImg.className = "flagRingHubLogo";
     tabImg.alt = "Bandi";
     bindLogo(tabImg);
     mainTabBtn.appendChild(tabImg);
@@ -1276,9 +1391,11 @@
       e.stopPropagation();
       openTab("main");
     });
-    flagDock.appendChild(mainTabBtn);
+    flagRing.append(flagRingArc, mainTabBtn);
+    layoutRingItems();
+    bindRingHover();
 
-    flagRoot.append(mainPanelWrap, instrumentPanelWrap, flagDock);
+    flagRoot.append(mainPanelWrap, instrumentPanelWrap, flagRing);
     shadow.appendChild(flagRoot);
     mountHost();
 
