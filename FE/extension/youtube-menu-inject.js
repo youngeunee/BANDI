@@ -104,6 +104,26 @@
     return findYtpContextMenu() || findPaperListboxMenu();
   }
 
+  function readYoutubeVideoTitle() {
+    try {
+      const og = document.querySelector('meta[property="og:title"]');
+      if (og?.content) {
+        return String(og.content).replace(/\s*-\s*YouTube\s*$/i, "").trim();
+      }
+      const heading = document.querySelector(
+        "h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string.ytd-watch-metadata",
+      );
+      if (heading?.textContent) {
+        return heading.textContent.trim();
+      }
+      return String(document.title || "")
+        .replace(/\s*-\s*YouTube\s*$/i, "")
+        .trim();
+    } catch {
+      return "";
+    }
+  }
+
   function getWatchUrl() {
     let raw = "";
     try {
@@ -155,12 +175,16 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, (response) => {
+        const title = readYoutubeVideoTitle();
+        chrome.runtime.sendMessage(
+          { type: "BANDI_CREATE_JOB", url: getWatchUrl(), title: title || undefined },
+          (response) => {
           const err = chrome.runtime.lastError;
           if (err || !response?.ok) {
             console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
           }
-        });
+          },
+        );
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
       true,
@@ -195,12 +219,16 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: getWatchUrl() }, (response) => {
+        const title = readYoutubeVideoTitle();
+        chrome.runtime.sendMessage(
+          { type: "BANDI_CREATE_JOB", url: getWatchUrl(), title: title || undefined },
+          (response) => {
           const err = chrome.runtime.lastError;
           if (err || !response?.ok) {
             console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
           }
-        });
+          },
+        );
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
       true,

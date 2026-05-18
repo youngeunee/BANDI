@@ -77,11 +77,12 @@ class JobRequest(BaseModel):
     url: HttpUrl
 
 
-def save_job(job_id, status, url=None, s3_url=None, thumbnail_url=None, error=None):
+def save_job(job_id, status, url=None, s3_url=None, thumbnail_url=None, error=None, title=None):
     current = jobs.get(job_id, {})
     jobs[job_id] = {
         "jobId": job_id,
         "url": url or current.get("url"),
+        "title": title if title is not None else current.get("title"),
         "status": status,
         "s3Url": s3_url,
         "thumbnailUrl": thumbnail_url,
@@ -119,8 +120,8 @@ def run_ytdlp(args, *, capture_output=False):
     return result
 
 
-def update_job(job_id, status, s3_url=None, thumbnail_url=None, error=None):
-    save_job(job_id, status, s3_url=s3_url, thumbnail_url=thumbnail_url, error=error)
+def update_job(job_id, status, s3_url=None, thumbnail_url=None, error=None, title=None):
+    save_job(job_id, status, s3_url=s3_url, thumbnail_url=thumbnail_url, error=error, title=title)
     print(f"[STATUS] job_id={job_id} status={status} s3_url={s3_url} thumbnail_url={thumbnail_url} error={error}")
 
 
@@ -211,12 +212,13 @@ def process_job(job_id, url):
         print(f"[START] job_id={job_id}")
 
         info = get_video_info(url)
+        video_title = str(info.get("title") or "").strip() or None
         valid, error = validate_video(info)
         if not valid:
-            update_job(job_id, "FAILED", error=error)
+            update_job(job_id, "FAILED", error=error, title=video_title)
             return
 
-        update_job(job_id, "DOWNLOADING")
+        update_job(job_id, "DOWNLOADING", title=video_title)
 
         file_id = str(uuid.uuid4())
         output_base = os.path.join(TMP_DIR, file_id)

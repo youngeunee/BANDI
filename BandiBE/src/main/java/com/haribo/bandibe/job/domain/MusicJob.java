@@ -29,6 +29,9 @@ public class MusicJob {
     @Column(nullable = false, length = 2048)
     private String url;
 
+    @Column(length = 512)
+    private String title;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private JobStatus status;
@@ -43,6 +46,10 @@ public class MusicJob {
 
     @Lob
     private String errorMessage;
+
+    /** AI 악보 결과 outputs JSON (track key → S3 URL) */
+    @Lob
+    private String outputsJson;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -59,12 +66,28 @@ public class MusicJob {
         return new MusicJob(url);
     }
 
-    public void updateStatus(JobStatus status, String s3Url, String thumbnailUrl, Long duration, String errorMessage) {
+    public void updateStatus(
+            JobStatus status,
+            String s3Url,
+            String thumbnailUrl,
+            Long duration,
+            String errorMessage,
+            String title
+    ) {
         this.status = status;
         this.s3Url = s3Url;
         this.thumbnailUrl = thumbnailUrl;
         this.duration = duration;
         this.errorMessage = errorMessage;
+        if (title != null && !title.isBlank()) {
+            this.title = title.trim();
+        }
+    }
+
+    public void updateOutputs(String outputsJson) {
+        if (outputsJson != null && !outputsJson.isBlank()) {
+            this.outputsJson = outputsJson;
+        }
     }
 
     @PrePersist

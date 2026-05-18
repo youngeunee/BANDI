@@ -105,7 +105,7 @@ class ScoreDownloadHistoryServiceTest {
     private MusicJob doneJob() {
         MusicJob job = MusicJob.pending("https://example.com/music.mp3");
         ReflectionTestUtils.setField(job, "id", 10L);
-        job.updateStatus(JobStatus.DONE, "https://example.com/result.pdf", "https://example.com/thumbnail.png", 1000L, null);
+        job.updateStatus(JobStatus.DONE, "https://example.com/result.pdf", "https://example.com/thumbnail.png", 1000L, null, null);
         return job;
     }
 }

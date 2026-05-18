@@ -3,14 +3,18 @@ package com.haribo.bandibe.job.dto;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
+import com.haribo.bandibe.job.support.JobOutputsCodec;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 public record JobResponse(
         Long id,
         String url,
+        String title,
         JobStatus status,
         String s3Url,
+        Map<String, String> outputs,
         String thumbnailUrl,
         String resultPdfUrl,
         String thumbnailImageUrl,
@@ -29,11 +33,17 @@ public record JobResponse(
         return new JobResponse(
                 job.getId(),
                 job.getUrl(),
+                job.getTitle(),
                 job.getStatus(),
                 job.getS3Url(),
+                JobOutputsCodec.deserialize(job.getOutputsJson()),
                 job.getThumbnailUrl(),
-                job.getStatus() == JobStatus.DONE && job.getS3Url() != null && !job.getS3Url().isBlank() ? "/api/v1/jobs/" + job.getId() + "/result.pdf" : null,
-                job.getStatus() == JobStatus.DONE && job.getThumbnailUrl() != null ? "/api/v1/jobs/" + job.getId() + "/thumbnail" : null,
+                job.getStatus() == JobStatus.DONE && job.getS3Url() != null && !job.getS3Url().isBlank()
+                        ? "/api/v1/jobs/" + job.getId() + "/result.pdf"
+                        : null,
+                job.getStatus() == JobStatus.DONE && job.getThumbnailUrl() != null
+                        ? "/api/v1/jobs/" + job.getId() + "/thumbnail"
+                        : null,
                 results.stream().map(ScoreResultResponse::from).toList(),
                 job.getDuration(),
                 job.getErrorMessage(),

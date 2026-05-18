@@ -7,7 +7,6 @@
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
   const SCRIPT_VERSION = "0.10.23";
-  const JOB_POLL_RELAY_MS = 3000;
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -162,11 +161,13 @@
   let progressBar = null;
   let statusText = null;
   let refreshStatusBtn = null;
+  let cancelJobBtn = null;
   let dismissJobBtn = null;
   let downloadPdfBtn = null;
   let panelOpen = false;
   let submitting = false;
   let currentJobId = null;
+  let currentJobTitle = null;
   let currentJobStatus = null;
   let generationUiActive = false;
   let apiBaseUrl = DEFAULT_API_BASE_URL;
@@ -175,36 +176,9 @@
   let bandiAccessToken = null;
   let lastHref = "";
   let oauthPollTimer = null;
-  let jobPollRelayTimer = null;
   let jobStartedAtMs = null;
   let lastJobPollTick = null;
   let progressAnimTimer = null;
-
-  function stopJobPollRelay() {
-    if (jobPollRelayTimer != null) {
-      clearInterval(jobPollRelayTimer);
-      jobPollRelayTimer = null;
-    }
-  }
-
-  function startJobPollRelay() {
-    if (jobPollRelayTimer != null) return;
-    const tick = () => {
-      if (!isExtensionAlive()) {
-        stopJobPollRelay();
-        return;
-      }
-      try {
-        chrome.runtime.sendMessage({ type: "BANDI_FORCE_POLL_JOB" }, () => {
-          void chrome.runtime.lastError;
-        });
-      } catch {
-        stopJobPollRelay();
-      }
-    };
-    tick();
-    jobPollRelayTimer = setInterval(tick, JOB_POLL_RELAY_MS);
-  }
 
   function isExtensionAlive() {
     try {
@@ -307,11 +281,24 @@
 
   function sendExtensionMessage(type, payload = {}) {
     return new Promise((resolve, reject) => {
+      if (!isExtensionAlive()) {
+        reject(new Error("확장 프로그램 연결이 끊어졌습니다. chrome://extensions 에서 Bandi를 새로고침하세요."));
+        return;
+      }
       try {
         chrome.runtime.sendMessage({ type, ...payload }, (res) => {
           const err = chrome.runtime.lastError;
           if (err) {
-            reject(new Error(err.message));
+            const msg = err.message || String(err);
+            if (/message port closed|receiving end does not exist/i.test(msg)) {
+              reject(
+                new Error(
+                  "확장 프로그램과 통신이 끊어졌습니다. chrome://extensions 에서 Bandi를 새로고침한 뒤 다시 시도하세요.",
+                ),
+              );
+              return;
+            }
+            reject(new Error(msg));
             return;
           }
           resolve(res ?? {});
@@ -491,7 +478,9 @@
     titleLabel.textContent = inst.label;
     instrumentTitleEl.append(titleIcon, titleLabel);
     instrumentMetaEl.textContent =
-      currentJobId != null ? `작업 ${currentJobId}` : "작업 없음";
+      currentJobId != null
+        ? BandiJobCoordinator.formatJobDisplayLabel(currentJobId, currentJobTitle)
+        : "작업 없음";
     instrumentProgressBar.style.width = `${view.progress}%`;
     instrumentStatusText.textContent = state.errorMessage
       ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
@@ -570,6 +559,46 @@
     if (downloadPdfBtn) downloadPdfBtn.hidden = normalized !== "DONE";
   }
 
+  function updateCancelJobButton(status) {
+    if (!cancelJobBtn) return;
+    const normalized = BandiJobCoordinator.normalizeStatus(status);
+    cancelJobBtn.hidden =
+      currentJobId == null ||
+      BandiJobCoordinator.TERMINAL_STATUSES.includes(normalized) ||
+      !BandiJobCoordinator.isJobInProgress(normalized, trackStates);
+  }
+
+  async function cancelActiveJob() {
+    const K = BandiJobCoordinator.STORAGE_KEYS;
+    const stored = await storageLocalGet({ [K.activeJobId]: null });
+    const jobId = currentJobId ?? stored[K.activeJobId];
+    if (jobId == null || cancelJobBtn?.disabled) return;
+
+    stopProgressAnimation();
+    cancelJobBtn.disabled = true;
+    const prevLabel = cancelJobBtn.textContent;
+    cancelJobBtn.textContent = "중단 중…";
+    try {
+      const res = await sendExtensionMessage("BANDI_CANCEL_JOB");
+      if (!res?.ok) {
+        await renderJob(currentJobStatus || "FAILED", {
+          message: res?.error || "작업 중단에 실패했습니다.",
+        });
+        return;
+      }
+      currentJobId = jobId;
+      generationUiActive = false;
+      updateInstrumentTabsVisibility();
+      await syncJobStateFromStorage();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      await renderJob(currentJobStatus || "FAILED", { message: msg });
+    } finally {
+      cancelJobBtn.textContent = prevLabel;
+      cancelJobBtn.disabled = currentJobId == null;
+    }
+  }
+
   async function requestJobPdfDownload(force = false) {
     if (currentJobId == null) return null;
     try {
@@ -587,9 +616,9 @@
   async function clearActiveJobLocally() {
     await storageLocalRemove(BandiJobCoordinator.JOB_LOCAL_KEYS);
     finishSheetGeneration();
-    stopJobPollRelay();
     if (jobPanel) jobPanel.hidden = true;
     updateDismissJobButton("IDLE");
+    updateCancelJobButton("IDLE");
     syncSourceUrlFromPage();
     setSubmitDisabled(false);
   }
@@ -648,10 +677,14 @@
       pollTick: lastJobPollTick,
     });
     updateDismissJobButton(status);
+    updateCancelJobButton(status);
     jobPanel.hidden = false;
     jobPanel.classList.toggle("isError", status === "FAILED");
     jobLabel.textContent = view.label;
-    jobMeta.textContent = currentJobId == null ? "작업 -" : `작업 ${currentJobId}`;
+    jobMeta.textContent =
+      currentJobId == null
+        ? "작업 -"
+        : BandiJobCoordinator.formatJobDisplayLabel(currentJobId, currentJobTitle);
     progressBar.style.width = `${view.progress}%`;
     statusText.textContent = view.text;
   }
@@ -665,6 +698,7 @@
       [K.activeJobStatus]: null,
       [K.activeJobMessage]: null,
       [K.activeJobStartedAt]: null,
+      [K.activeJobTitle]: null,
       [K.activeJobPollTick]: null,
     });
 
@@ -679,6 +713,7 @@
     }
 
     currentJobId = local[K.activeJobId];
+    currentJobTitle = local[K.activeJobTitle] || null;
     trackStates =
       local[K.activeJobTracks] && typeof local[K.activeJobTracks] === "object"
         ? local[K.activeJobTracks]
@@ -705,34 +740,17 @@
     if (currentJobStatus === "FAILED") {
       generationUiActive = false;
       updateInstrumentTabsVisibility();
-      stopJobPollRelay();
     } else if (currentJobStatus === "DONE") {
       generationUiActive = false;
       updateInstrumentTabsVisibility();
-      if (autoDownloadPdf) {
-        const dl = await requestJobPdfDownload(false);
-        if (dl?.ok && !dl.skipped) {
-          await renderJob(currentJobStatus, {
-            message: "PDF 다운로드 중…",
-          });
-        } else if (dl?.skipped && dl.reason === "already_downloaded") {
-          if (jobPanel) jobPanel.hidden = true;
-          finishSheetGeneration();
-        } else if (dl?.error) {
-          await renderJob(currentJobStatus, { message: `PDF 다운로드 실패: ${dl.error}` });
-        } else {
-          await renderJob(currentJobStatus, {
-            message: "악보가 준비되었습니다. PDF 다운로드 버튼을 눌러 주세요.",
-          });
-        }
-      }
+      await renderJob(currentJobStatus, {
+        message: "악보가 준비되었습니다. 자동 다운로드는 확장 백그라운드에서 진행됩니다.",
+      });
     }
 
     if (BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates)) {
-      startJobPollRelay();
       startProgressAnimation();
     } else {
-      stopJobPollRelay();
       stopProgressAnimation();
     }
 
@@ -925,7 +943,10 @@
     startProgressAnimation();
     void renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
 
-    chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: sourceUrl }, (response) => {
+    const videoTitle = BandiJobCoordinator.readYoutubeVideoTitle();
+    chrome.runtime.sendMessage(
+      { type: "BANDI_CREATE_JOB", url: sourceUrl, title: videoTitle || undefined },
+      (response) => {
       submitting = false;
       setSubmitDisabled(false);
       const err = chrome.runtime.lastError;
@@ -950,7 +971,8 @@
       }
 
       void syncJobStateFromStorage();
-    });
+      },
+    );
   }
 
   async function injectStyles(shadow) {
@@ -1189,6 +1211,11 @@
     refreshStatusBtn.type = "button";
     refreshStatusBtn.className = "linkButton";
     refreshStatusBtn.textContent = "새로고침";
+    cancelJobBtn = document.createElement("button");
+    cancelJobBtn.type = "button";
+    cancelJobBtn.className = "linkButton linkButton--danger";
+    cancelJobBtn.textContent = "작업 중단";
+    cancelJobBtn.hidden = true;
     dismissJobBtn = document.createElement("button");
     dismissJobBtn.type = "button";
     dismissJobBtn.className = "linkButton";
@@ -1197,9 +1224,9 @@
     downloadPdfBtn = document.createElement("button");
     downloadPdfBtn.type = "button";
     downloadPdfBtn.className = "linkButton";
-    downloadPdfBtn.textContent = "PDF 다운로드";
+    downloadPdfBtn.textContent = "결과 다운로드";
     downloadPdfBtn.hidden = true;
-    jobActions.append(refreshStatusBtn, downloadPdfBtn, dismissJobBtn);
+    jobActions.append(cancelJobBtn, refreshStatusBtn, downloadPdfBtn, dismissJobBtn);
     jobPanel.append(jobHeader, progressTrack, statusText, jobActions);
 
     shell.append(reloadNoticeEl, header, urlPanel, settingsPanel, jobPanel);
@@ -1264,6 +1291,12 @@
 
     submitJobBtn.addEventListener("click", () => {
       void submitJob();
+    });
+
+    cancelJobBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      void cancelActiveJob();
     });
 
     dismissJobBtn.addEventListener("click", (e) => {
@@ -1377,7 +1410,9 @@
             changes[K.activeJobUrl] ||
             changes[K.activeJobStatus] ||
             changes[K.activeJobMessage] ||
-            changes[K.activeJobPollTick]
+            changes[K.activeJobCancelled] ||
+            changes[K.activeJobPollTick] ||
+            changes[K.activeJobTitle]
           ) {
             void syncJobStateFromStorage();
           }

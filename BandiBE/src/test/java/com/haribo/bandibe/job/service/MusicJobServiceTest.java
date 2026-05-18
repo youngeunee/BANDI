@@ -1,8 +1,10 @@
 package com.haribo.bandibe.job.service;
 
+import com.haribo.bandibe.job.ai.AiJobClient;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
+import com.haribo.bandibe.job.dto.AiJobStatusResponse;
 import com.haribo.bandibe.job.dto.JobStatusUpdateRequest;
 import com.haribo.bandibe.job.dto.ScoreResultRequest;
 import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
@@ -21,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +32,7 @@ class MusicJobServiceTest {
     private MusicJobRepository musicJobRepository;
     private ScoreResultRepository scoreResultRepository;
     private WorkerJobClient workerJobClient;
+    private AiJobClient aiJobClient;
     private MusicJobService musicJobService;
 
     @BeforeEach
@@ -36,18 +40,131 @@ class MusicJobServiceTest {
         musicJobRepository = mock(MusicJobRepository.class);
         scoreResultRepository = mock(ScoreResultRepository.class);
         workerJobClient = mock(WorkerJobClient.class);
-        musicJobService = new MusicJobService(musicJobRepository, scoreResultRepository, workerJobClient);
+        aiJobClient = mock(AiJobClient.class);
+        musicJobService = new MusicJobService(musicJobRepository, scoreResultRepository, workerJobClient, aiJobClient);
     }
 
     @Test
-    void verifyResultPdfAvailableAllowsWorkerDoneJob() {
+    void verifyResultPdfAvailableAllowsWorkerDoneJobWhenAiDisabled() {
         MusicJob job = MusicJob.pending("https://example.com/music");
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
+        when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
+        when(aiJobClient.isEnabled()).thenReturn(false);
         when(workerJobClient.getStatus(1L))
-                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DONE, "https://example.com/result.mp3", "https://example.com/thumbnail.png", null, null));
+                .thenReturn(new WorkerJobStatusResponse(
+                        "1",
+                        "https://example.com/music",
+                        "Sample Video",
+                        JobStatus.DONE,
+                        "https://example.com/result.mp3",
+                        "https://example.com/thumbnail.png",
+                        null,
+                        null
+                ));
 
         assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
+        verify(aiJobClient, never()).ensureSubmitted(1L, "https://example.com/result.mp3");
+    }
+
+    @Test
+    void verifyResultPdfAvailableWaitsForAiDoneWhenAiEnabled() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 1L);
+        when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
+        when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
+        when(aiJobClient.isEnabled()).thenReturn(true);
+        when(workerJobClient.getStatus(1L))
+                .thenReturn(new WorkerJobStatusResponse(
+                        "1",
+                        "https://example.com/music",
+                        "Sample Video",
+                        JobStatus.DONE,
+                        "https://example.com/result.mp3",
+                        null,
+                        null,
+                        null
+                ));
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+                .thenReturn(new AiJobStatusResponse(
+                        "1",
+                        "https://example.com/result.mp3",
+                        JobStatus.PROCESSING,
+                        "SEPARATING_STEMS",
+                        null,
+                        null,
+                        null
+                ));
+
+        assertThatThrownBy(() -> musicJobService.verifyResultPdfAvailable(1L))
+                .isInstanceOf(JobException.class)
+                .hasMessageContaining("not ready");
+    }
+
+    @Test
+    void verifyResultPdfAvailableAllowsAiDoneJob() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 1L);
+        when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
+        when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
+        when(aiJobClient.isEnabled()).thenReturn(true);
+        when(workerJobClient.getStatus(1L))
+                .thenReturn(new WorkerJobStatusResponse(
+                        "1",
+                        "https://example.com/music",
+                        "Sample Video",
+                        JobStatus.DONE,
+                        "https://example.com/result.mp3",
+                        null,
+                        null,
+                        null
+                ));
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+                .thenReturn(new AiJobStatusResponse(
+                        "1",
+                        "https://example.com/result.mp3",
+                        JobStatus.DONE,
+                        "DONE",
+                        "https://example.com/full_score.musicxml",
+                        null,
+                        null
+                ));
+
+        assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
+        verify(aiJobClient).ensureSubmitted(1L, "https://example.com/result.mp3");
+    }
+
+    @Test
+    void verifyResultPdfAvailableUsesS3UrlFromAiPostResponse() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 1L);
+        when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
+        when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
+        when(aiJobClient.isEnabled()).thenReturn(true);
+        when(workerJobClient.getStatus(1L))
+                .thenReturn(new WorkerJobStatusResponse(
+                        "1",
+                        "https://example.com/music",
+                        "Sample Video",
+                        JobStatus.DONE,
+                        "https://example.com/result.mp3",
+                        null,
+                        null,
+                        null
+                ));
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+                .thenReturn(new AiJobStatusResponse(
+                        "1",
+                        "https://example.com/result.mp3",
+                        null,
+                        null,
+                        "https://example.com/result.zip",
+                        null,
+                        null
+                ));
+
+        assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
+        verify(aiJobClient, never()).getStatus(1L);
     }
 
     @Test
@@ -55,8 +172,18 @@ class MusicJobServiceTest {
         MusicJob job = MusicJob.pending("https://example.com/music");
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
+        when(aiJobClient.isEnabled()).thenReturn(false);
         when(workerJobClient.getStatus(1L))
-                .thenReturn(new WorkerJobStatusResponse("1", "https://example.com/music", JobStatus.DOWNLOADING, null, null, null, null));
+                .thenReturn(new WorkerJobStatusResponse(
+                        "1",
+                        "https://example.com/music",
+                        "Sample Video",
+                        JobStatus.DOWNLOADING,
+                        null,
+                        null,
+                        null,
+                        null
+                ));
 
         assertThatThrownBy(() -> musicJobService.verifyResultPdfAvailable(1L))
                 .isInstanceOf(JobException.class)

@@ -18,12 +18,14 @@ const jobLabel = document.getElementById("jobLabel");
 const jobMeta = document.getElementById("jobMeta");
 const progressBar = document.getElementById("progressBar");
 const statusText = document.getElementById("statusText");
+const cancelJobButton = document.getElementById("cancelJob");
 const refreshStatusButton = document.getElementById("refreshStatus");
 const dismissJobButton = document.getElementById("dismissJob");
 const downloadPdfButton = document.getElementById("downloadPdf");
 
 let apiBaseUrl = DEFAULT_API_BASE_URL;
 let currentJobId = null;
+let currentJobTitle = null;
 let currentResultPdfUrl = null;
 let isDownloading = false;
 let jobDoneHandledForId = null;
@@ -33,26 +35,7 @@ let autoUploadSheet = false;
 let bandiAccessToken = null;
 let oauthPollTimer = null;
 let submittingJob = false;
-const JOB_POLL_RELAY_MS = 3000;
-let jobPollRelayTimer = null;
-
-function stopJobPollRelay() {
-  if (jobPollRelayTimer != null) {
-    clearInterval(jobPollRelayTimer);
-    jobPollRelayTimer = null;
-  }
-}
-
-function startJobPollRelay() {
-  if (jobPollRelayTimer != null) return;
-  const tick = () => {
-    chrome.runtime.sendMessage({ type: "BANDI_FORCE_POLL_JOB" }, () => {
-      void chrome.runtime.lastError;
-    });
-  };
-  tick();
-  jobPollRelayTimer = setInterval(tick, JOB_POLL_RELAY_MS);
-}
+/** job 상태 폴링은 서비스 워커(bandi-service-worker.js)만 수행. UI는 storage.onChanged 로 갱신. */
 
 const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
 const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
@@ -106,6 +89,9 @@ function setControlsDisabled(disabled) {
   submitJobButton.disabled = disabled;
   useCurrentTabButton.disabled = disabled;
   refreshStatusButton.disabled = disabled || currentJobId == null;
+  if (cancelJobButton) {
+    cancelJobButton.disabled = disabled && submittingJob;
+  }
 }
 
 function updateDismissJobButton(status) {
@@ -114,28 +100,74 @@ function updateDismissJobButton(status) {
   dismissJobButton.hidden = !C.TERMINAL_STATUSES.includes(normalized);
 }
 
+function updateCancelJobButton(status, tracks) {
+  if (!cancelJobButton) return;
+  const normalized = C.normalizeStatus(status);
+  cancelJobButton.hidden =
+    currentJobId == null ||
+    C.TERMINAL_STATUSES.includes(normalized) ||
+    !C.isJobInProgress(normalized, tracks);
+}
+
 function renderJob(status, details = {}) {
   const view = C.getJobView(status, details);
 
   jobPanel.hidden = false;
   jobPanel.classList.toggle("isError", status === "FAILED");
   jobLabel.textContent = view.label;
-  jobMeta.textContent = currentJobId == null ? "작업 -" : `작업 ${currentJobId}`;
+  jobMeta.textContent =
+    currentJobId == null ? "작업 -" : C.formatJobDisplayLabel(currentJobId, currentJobTitle);
   progressBar.style.width = `${view.progress}%`;
   statusText.textContent = view.text;
   downloadPdfButton.hidden = !currentResultPdfUrl;
   updateDismissJobButton(status);
+  updateCancelJobButton(status, details.tracks);
 }
 
 async function clearActiveJobLocally() {
   await chrome.storage.local.remove(C.JOB_LOCAL_KEYS);
-  stopJobPollRelay();
   currentJobId = null;
+  currentJobTitle = null;
   currentResultPdfUrl = null;
   jobDoneHandledForId = null;
   jobPanel.hidden = true;
   setControlsDisabled(false);
   updateDismissJobButton("IDLE");
+  updateCancelJobButton("IDLE");
+}
+
+async function cancelActiveJob() {
+  if (cancelJobButton?.disabled && submittingJob) return;
+  const stored = await chrome.storage.local.get({ [K.activeJobId]: null });
+  const jobId = currentJobId ?? stored[K.activeJobId];
+  if (jobId == null) return;
+
+  cancelJobButton.disabled = true;
+  const prevLabel = cancelJobButton.textContent;
+  cancelJobButton.textContent = "중단 중…";
+  try {
+    const res = await new Promise((resolve) => {
+      chrome.runtime.sendMessage({ type: "BANDI_CANCEL_JOB" }, (response) => {
+        const err = chrome.runtime.lastError;
+        if (err) {
+          resolve({ ok: false, error: err.message });
+          return;
+        }
+        resolve(response);
+      });
+    });
+    if (!res?.ok) {
+      renderJob("FAILED", {
+        message: res?.error || "작업 중단에 실패했습니다.",
+      });
+      return;
+    }
+    currentJobId = jobId;
+    await syncJobStateFromStorage();
+  } finally {
+    cancelJobButton.textContent = prevLabel;
+    cancelJobButton.disabled = submittingJob;
+  }
 }
 
 async function dismissActiveJob() {
@@ -166,6 +198,8 @@ async function syncJobStateFromStorage() {
     [K.activeJobMessage]: null,
     [K.activeJobResultPdfUrl]: null,
     [K.activeJobStartedAt]: null,
+    [K.activeJobTitle]: null,
+    [K.activeJobTracks]: null,
     [K.activeJobPollTick]: null,
   });
 
@@ -174,6 +208,7 @@ async function syncJobStateFromStorage() {
       return;
     }
     currentJobId = null;
+    currentJobTitle = null;
     currentResultPdfUrl = null;
     jobDoneHandledForId = null;
     jobPanel.hidden = true;
@@ -182,11 +217,16 @@ async function syncJobStateFromStorage() {
   }
 
   currentJobId = local[K.activeJobId];
+  currentJobTitle = local[K.activeJobTitle] || null;
   if (typeof local[K.activeJobUrl] === "string" && local[K.activeJobUrl].length > 0) {
     sourceUrlInput.value = local[K.activeJobUrl];
   }
 
   const status = local[K.activeJobStatus] || "PENDING";
+  const tracks =
+    local[K.activeJobTracks] && typeof local[K.activeJobTracks] === "object"
+      ? local[K.activeJobTracks]
+      : null;
   const message = local[K.activeJobMessage] || undefined;
   const elapsedSec =
     typeof local[K.activeJobStartedAt] === "number" && local[K.activeJobStartedAt] > 0
@@ -195,11 +235,12 @@ async function syncJobStateFromStorage() {
   const pollTick =
     typeof local[K.activeJobPollTick] === "number" ? local[K.activeJobPollTick] : undefined;
   jobPanel.hidden = false;
-  renderJob(status, { message, elapsedSec, pollTick });
+  renderJob(status, { message, elapsedSec, pollTick, tracks });
 
   if (status === "DONE") {
-    currentResultPdfUrl = resolveStoredPdfUrl(local[K.activeJobResultPdfUrl]);
-    downloadPdfButton.hidden = !currentResultPdfUrl;
+    const storedPath = local[K.activeJobResultPdfUrl];
+    currentResultPdfUrl = resolveStoredPdfUrl(storedPath);
+    downloadPdfButton.hidden = false;
     if (jobDoneHandledForId !== currentJobId) {
       jobDoneHandledForId = currentJobId;
       void handleJobDoneFromStorage(local);
@@ -210,12 +251,6 @@ async function syncJobStateFromStorage() {
   }
 
   setControlsDisabled(false);
-
-  if (C.isJobInProgress(status, null)) {
-    startJobPollRelay();
-  } else {
-    stopJobPollRelay();
-  }
 }
 
 async function handleJobDoneFromStorage(local) {
@@ -249,17 +284,6 @@ async function handleJobDoneFromStorage(local) {
     }
   }
 
-  if (autoDownloadPdf) {
-    renderJob("DONE", { message: "PDF 다운로드 중…" });
-    await new Promise((resolve) => {
-      chrome.runtime.sendMessage(
-        { type: "BANDI_DOWNLOAD_JOB_PDF", jobId: currentJobId, force: false },
-        () => resolve(),
-      );
-    });
-    return;
-  }
-
   jobDoneHandledForId = currentJobId;
 }
 
@@ -277,6 +301,37 @@ async function parseResponse(response) {
 async function getActiveTabUrl() {
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   return tabs[0]?.url || "";
+}
+
+async function readTitleFromActiveYoutubeTab() {
+  try {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs[0];
+    if (!tab?.id || !tab.url || !C.isAcceptableJobUrl(tab.url)) {
+      return "";
+    }
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const og = document.querySelector('meta[property="og:title"]');
+        if (og?.content) {
+          return String(og.content).replace(/\s*-\s*YouTube\s*$/i, "").trim();
+        }
+        const heading = document.querySelector(
+          "h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string.ytd-watch-metadata",
+        );
+        if (heading?.textContent) {
+          return heading.textContent.trim();
+        }
+        return String(document.title || "")
+          .replace(/\s*-\s*YouTube\s*$/i, "")
+          .trim();
+      },
+    });
+    return typeof result === "string" ? result : "";
+  } catch {
+    return "";
+  }
 }
 
 async function readStoredUserEmail() {
@@ -436,22 +491,51 @@ async function createResultDownloadUrl(jobId, token) {
   return parseResponse(response);
 }
 
+function inferResultFilename(jobId, hintUrl) {
+  const hint = String(hintUrl || "").toLowerCase();
+  if (hint.includes(".zip")) return `bandi-분석-결과-${jobId}.zip`;
+  if (hint.includes(".musicxml") || hint.includes(".mxl")) {
+    return `bandi-분석-결과-${jobId}.musicxml`;
+  }
+  return `bandi-분석-결과-${jobId}.pdf`;
+}
+
 function resolveResultPdfUrl(payload) {
+  if (typeof payload?.s3Url === "string" && /^https?:\/\//i.test(payload.s3Url)) {
+    return payload.s3Url;
+  }
   const path =
     payload?.resultPdfUrl || `/api/v1/jobs/${payload?.id ?? currentJobId}/result.pdf`;
   if (/^https?:\/\//.test(path)) return path;
   return buildApiUrl(path);
 }
 
+async function resolveResultDownloadUrl(jobId, payload) {
+  if (typeof payload?.s3Url === "string" && /^https?:\/\//i.test(payload.s3Url)) {
+    return payload.s3Url;
+  }
+  try {
+    const token = bandiAccessToken || undefined;
+    const result = await createResultDownloadUrl(jobId, token);
+    if (typeof result?.downloadUrl === "string" && result.downloadUrl.length > 0) {
+      return result.downloadUrl;
+    }
+  } catch {
+    // fallback
+  }
+  return resolveResultPdfUrl(payload);
+}
+
 async function downloadResultPdf() {
-  if (!currentResultPdfUrl || isDownloading) return;
+  if (!currentJobId || isDownloading) return;
 
   isDownloading = true;
   try {
-    await chrome.downloads.download({
-      url: currentResultPdfUrl,
-      filename: `bandi-분석-결과-${currentJobId}.pdf`,
-      saveAs: false,
+    await new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: "BANDI_DOWNLOAD_JOB_PDF", jobId: currentJobId, force: true },
+        () => resolve(),
+      );
     });
   } finally {
     isDownloading = false;
@@ -479,7 +563,10 @@ async function submitJob() {
   jobDoneHandledForId = null;
   renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
 
-  chrome.runtime.sendMessage({ type: "BANDI_CREATE_JOB", url: sourceUrl }, (response) => {
+  const videoTitle = await readTitleFromActiveYoutubeTab();
+  chrome.runtime.sendMessage(
+    { type: "BANDI_CREATE_JOB", url: sourceUrl, title: videoTitle || undefined },
+    (response) => {
     submittingJob = false;
     const err = chrome.runtime.lastError;
     if (err || !response?.ok) {
@@ -490,7 +577,8 @@ async function submitJob() {
       return;
     }
     void syncJobStateFromStorage();
-  });
+    },
+  );
 }
 
 function renderOAuthClientHint() {
@@ -555,6 +643,10 @@ refreshStatusButton.addEventListener("click", () => {
   })();
 });
 
+cancelJobButton?.addEventListener("click", () => {
+  void cancelActiveJob();
+});
+
 dismissJobButton.addEventListener("click", () => {
   void dismissActiveJob();
 });
@@ -588,7 +680,6 @@ googleLogoutButton.addEventListener("click", async () => {
 
 window.addEventListener("beforeunload", () => {
   stopOAuthPoll();
-  stopJobPollRelay();
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -613,8 +704,10 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
       changes[K.activeJobUrl] ||
       changes[K.activeJobStatus] ||
       changes[K.activeJobMessage] ||
+      changes[K.activeJobCancelled] ||
       changes[K.activeJobResultPdfUrl] ||
-      changes[K.activeJobPollTick];
+      changes[K.activeJobPollTick] ||
+      changes[K.activeJobTitle];
     if (jobChanged) {
       void syncJobStateFromStorage();
     }

@@ -143,6 +143,24 @@ public class S3PresignedFileService {
         );
     }
 
+    /**
+     * Bandi S3 객체면 presigned URL을 만들고, 이미 서명된 URL·외부 HTTPS 링크면 그대로 반환합니다.
+     */
+    public String resolveGetUrl(String objectUrl, String fileName, boolean attachment) {
+        if (!StringUtils.hasText(objectUrl)) {
+            throw new FileUploadException(HttpStatus.NOT_FOUND, "S3_OBJECT_URL_MISSING", "S3 object URL is missing.");
+        }
+        try {
+            return createPresignedGetUrl(objectUrl, fileName, attachment);
+        } catch (FileUploadException exception) {
+            String trimmed = objectUrl.trim();
+            if (trimmed.regionMatches(true, 0, "https://", 0, 8) || trimmed.regionMatches(true, 0, "http://", 0, 7)) {
+                return trimmed;
+            }
+            throw exception;
+        }
+    }
+
     public String createPresignedGetUrl(String objectUrl, String fileName, boolean attachment) {
         S3ObjectReference objectReference = parseObjectUrl(objectUrl);
         GetObjectRequest.Builder getObjectRequest = GetObjectRequest.builder()
