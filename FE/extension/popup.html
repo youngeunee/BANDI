@@ -38,8 +38,8 @@
       <section class="panel settingsPanel" aria-label="설정">
         <label class="toggleRow">
           <span class="toggleText">
-            <strong>PDF 자동 다운로드</strong>
-            <small>완료 시 현재 기기에 PDF를 자동으로 받습니다.</small>
+            <strong>결과 자동 다운로드</strong>
+            <small>완료 시 악보 파일(MusicXML 등)을 자동으로 받습니다.</small>
           </span>
           <input id="autoDownloadPdf" class="toggle" type="checkbox" />
         </label>
@@ -74,6 +74,9 @@
         <p id="statusText" class="statusText">준비됨</p>
 
         <div class="jobActions">
+          <button id="cancelJob" class="linkButton linkButton--danger" type="button" hidden>
+            작업 중단
+          </button>
           <button id="refreshStatus" class="linkButton" type="button">
             새로고침
           </button>
@@ -81,7 +84,7 @@
             닫기
           </button>
           <button id="downloadPdf" class="linkButton" type="button" hidden>
-            PDF 다운로드
+            결과 다운로드
           </button>
         </div>
       </section>

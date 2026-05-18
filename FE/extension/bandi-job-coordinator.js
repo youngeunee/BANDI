@@ -6,6 +6,7 @@
 
   const IN_PROGRESS_STATUSES = ["PENDING", "DOWNLOADING", "PROCESSING"];
   const TERMINAL_STATUSES = ["DONE", "FAILED"];
+  const JOB_CANCELLED_MESSAGE = "사용자가 작업을 중단했습니다.";
   /** Worker/worker.py MAX_DURATION 과 동일 */
   const MAX_JOB_DURATION_SECONDS = 600;
 
@@ -19,6 +20,11 @@
     /** 매 폴링마다 갱신 — UI storage.onChanged 강제 트리거용 */
     activeJobPollTick: "activeJobPollTick",
     activeJobStartedAt: "activeJobStartedAt",
+    /** YouTube 영상 제목 — UI에 작업 번호 대신 표시 */
+    activeJobTitle: "activeJobTitle",
+    activeJobOutputs: "activeJobOutputs",
+    /** 사용자 중단 시 해당 jobId — 폴링이 서버 상태로 덮어쓰지 않도록 함 */
+    activeJobCancelled: "activeJobCancelled",
   };
 
   function normalizeStatus(status) {
@@ -233,11 +239,51 @@
     };
   }
 
+  function isJobCancelledForId(cancelledId, jobId) {
+    if (cancelledId == null || jobId == null) return false;
+    return String(cancelledId) === String(jobId);
+  }
+
+  function formatJobDisplayLabel(jobId, title) {
+    const trimmed = String(title ?? "").trim();
+    if (trimmed) {
+      return trimmed.length > 56 ? `${trimmed.slice(0, 55)}…` : trimmed;
+    }
+    if (jobId != null && String(jobId).length > 0) {
+      return `작업 ${jobId}`;
+    }
+    return "작업";
+  }
+
+  function readYoutubeVideoTitle() {
+    try {
+      const og = document.querySelector('meta[property="og:title"]');
+      if (og?.content) {
+        return String(og.content).replace(/\s*-\s*YouTube\s*$/i, "").trim();
+      }
+      const heading = document.querySelector(
+        "h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string.ytd-watch-metadata",
+      );
+      if (heading?.textContent) {
+        return heading.textContent.trim();
+      }
+      return String(document.title || "")
+        .replace(/\s*-\s*YouTube\s*$/i, "")
+        .trim();
+    } catch {
+      return "";
+    }
+  }
+
   const api = {
     INSTRUMENT_TRACK_IDS,
     IN_PROGRESS_STATUSES,
     TERMINAL_STATUSES,
+    JOB_CANCELLED_MESSAGE,
     MAX_JOB_DURATION_SECONDS,
+    isJobCancelledForId,
+    formatJobDisplayLabel,
+    readYoutubeVideoTitle,
     STORAGE_KEYS,
     JOB_LOCAL_KEYS,
     STATUS_VIEW,
