@@ -12,7 +12,9 @@ import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -217,5 +219,38 @@ class MusicJobServiceTest {
         verify(scoreResultRepository).save(captor.capture());
         assertThat(captor.getValue().getPartType()).isEqualTo("PIANO");
         assertThat(captor.getValue().getS3Url()).isEqualTo("https://example.com/piano.pdf");
+    }
+
+    @Test
+    void applyAiStatusSyncsOutputsToScoreResultsOnDone() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 7L);
+
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put("bass_musicxml", "https://example.com/bass.musicxml");
+        outputs.put("drums_musicxml", "https://example.com/drums.musicxml");
+
+        ReflectionTestUtils.invokeMethod(
+                musicJobService,
+                "applyAiStatus",
+                job,
+                new AiJobStatusResponse(
+                        "7",
+                        "https://example.com/result.mp3",
+                        JobStatus.DONE,
+                        "DONE",
+                        null,
+                        null,
+                        outputs
+                ),
+                "https://example.com/thumb.png",
+                "Sample Video"
+        );
+
+        ArgumentCaptor<ScoreResult> captor = ArgumentCaptor.forClass(ScoreResult.class);
+        verify(scoreResultRepository, org.mockito.Mockito.times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).extracting(ScoreResult::getPartType)
+                .containsExactlyInAnyOrder("BASS", "DRUMS");
+        assertThat(job.getStatus()).isEqualTo(JobStatus.DONE);
     }
 }
