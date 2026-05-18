@@ -7,6 +7,19 @@ from typing import Optional
 import mido
 
 
+CHORD_INTERVALS = {
+    "maj": (0, 4, 7),
+    "min": (0, 3, 7),
+    "dim": (0, 3, 6),
+    "aug": (0, 4, 8),
+    "sus2": (0, 2, 7),
+    "sus4": (0, 5, 7),
+    "7": (0, 4, 7, 10),
+    "maj7": (0, 4, 7, 11),
+    "min7": (0, 3, 7, 10),
+}
+
+
 def collect_notes(track: mido.MidiTrack):
     notes = []
     t = 0
@@ -118,6 +131,209 @@ def process_for_playability(mid: mido.MidiFile, notes):
     processed = _dedupe_notes(processed)
     processed = _limit_global_polyphony(processed, max_poly=6)
     return sorted(processed, key=lambda n: (n["start"], n["pitch"])), th, q
+
+
+def collect_chord_events(chord_midi: str, target_ticks_per_beat: int):
+    chord_mid = mido.MidiFile(chord_midi)
+    scale = 1.0
+    if chord_mid.ticks_per_beat > 0:
+        scale = float(target_ticks_per_beat) / float(chord_mid.ticks_per_beat)
+
+    chord_notes = []
+    for track in chord_mid.tracks:
+        for n in collect_notes(track):
+            m = dict(n)
+            m["start"] = int(round(int(m["start"]) * scale))
+            m["end"] = int(round(int(m["end"]) * scale))
+            if m["end"] > m["start"]:
+                chord_notes.append(m)
+    if not chord_notes:
+        return []
+
+    by_start = defaultdict(list)
+    for n in chord_notes:
+        by_start[int(n["start"])].append(n)
+
+    events = []
+    for start in sorted(by_start):
+        group = by_start[start]
+        pitches = sorted({int(n["pitch"]) for n in group})
+        root_pc, quality, pcs = _infer_chord(pitches)
+        if root_pc is None:
+            continue
+        events.append(
+            {
+                "start": int(start),
+                "end": max(int(n["end"]) for n in group),
+                "root_pc": root_pc,
+                "quality": quality,
+                "pcs": pcs,
+            }
+        )
+
+    for i, ev in enumerate(events):
+        if i + 1 < len(events):
+            ev["end"] = max(ev["end"], events[i + 1]["start"])
+        ev["end"] = max(ev["end"], ev["start"] + target_ticks_per_beat)
+    return events
+
+
+def arrange_band_keyboard_from_chords(mid: mido.MidiFile, source_notes, chord_events):
+    if not chord_events:
+        return []
+
+    beat = max(1, mid.ticks_per_beat)
+    half = max(1, beat // 2)
+    source_velocity = _median_velocity(source_notes)
+
+    arranged = []
+    prev_voicing = None
+    prev_left = None
+    for ev in chord_events:
+        start = _snap_tick(int(ev["start"]), half)
+        end = _snap_tick(int(ev["end"]), half)
+        if end <= start:
+            end = start + beat
+
+        duration = end - start
+        right = _voice_right_hand(ev, prev_voicing)
+        if right:
+            prev_voicing = right
+            for hit_start, vel_delta in _comping_hits(start, end, beat):
+                chord_len = max(half, min(end - hit_start, beat))
+                if chord_len <= 0:
+                    continue
+                for pitch in right:
+                    arranged.append(
+                        {
+                            "start": hit_start,
+                            "end": min(end, hit_start + chord_len),
+                            "pitch": pitch,
+                            "vel": max(40, min(105, source_velocity + vel_delta)),
+                        }
+                    )
+
+        # In a band chart the bass owns the low register. Add only a sparse
+        # root on long chord spans so the keyboard part does not fight it.
+        if duration >= beat * 2:
+            left = _voice_left_root(ev["root_pc"], prev_left)
+            prev_left = left
+            arranged.append(
+                {
+                    "start": start,
+                    "end": min(end, start + beat),
+                    "pitch": left,
+                    "vel": max(45, source_velocity - 14),
+                }
+            )
+
+    arranged = _dedupe_notes(arranged)
+    arranged = _remove_overlaps_by_pitch(arranged)
+    arranged = _limit_global_polyphony(arranged, max_poly=4)
+    return sorted(arranged, key=lambda n: (n["start"], n["pitch"]))
+
+
+def _infer_chord(pitches):
+    if not pitches:
+        return None, "maj", set()
+    pcs = {int(p) % 12 for p in pitches}
+    root_pc = min(int(p) for p in pitches) % 12
+    best_quality = "maj"
+    best_score = -999
+    best_pcs = {(root_pc + i) % 12 for i in CHORD_INTERVALS["maj"]}
+
+    for quality, intervals in CHORD_INTERVALS.items():
+        cand = {(root_pc + i) % 12 for i in intervals}
+        score = len(pcs & cand) * 3 - len(cand - pcs) - len(pcs - cand)
+        if score > best_score:
+            best_quality = quality
+            best_score = score
+            best_pcs = cand
+    return root_pc, best_quality, best_pcs
+
+
+def _snap_tick(tick: int, grid: int) -> int:
+    if grid <= 0:
+        return int(tick)
+    return int(round(int(tick) / grid) * grid)
+
+
+def _comping_hits(start: int, end: int, beat: int):
+    duration = max(0, int(end) - int(start))
+    if duration <= beat:
+        return [(int(start), 0)]
+    if duration <= beat * 2:
+        return [(int(start), 0), (int(start) + beat, -10)]
+
+    hits = [(int(start), 0), (int(start) + beat * 2, -8)]
+    if duration >= beat * 4:
+        hits.append((int(start) + beat * 3, -14))
+    return [(t, v) for t, v in hits if t < end]
+
+
+def _median_velocity(notes) -> int:
+    velocities = sorted(int(n["vel"]) for n in notes if int(n.get("vel", 0)) > 0)
+    if not velocities:
+        return 72
+    return max(45, min(95, velocities[len(velocities) // 2]))
+
+
+def _pitch_for_pc(pc: int, low: int, high: int, target: int) -> int:
+    candidates = [p for p in range(low, high + 1) if p % 12 == pc]
+    if not candidates:
+        return max(low, min(high, target))
+    return min(candidates, key=lambda p: abs(p - target))
+
+
+def _voice_left_root(root_pc: int, previous: Optional[int]) -> int:
+    target = previous if previous is not None else 43
+    return _pitch_for_pc(root_pc, 36, 52, target)
+
+
+def _voice_right_hand(chord_event, previous):
+    root_pc = int(chord_event["root_pc"])
+    pcs = set(chord_event["pcs"])
+    third_pcs = {(root_pc + 3) % 12, (root_pc + 4) % 12}
+    seventh_pcs = {(root_pc + 10) % 12, (root_pc + 11) % 12}
+
+    priority = []
+    for pc in sorted(pcs):
+        if pc in third_pcs:
+            priority.append(pc)
+    for pc in sorted(pcs):
+        if pc in seventh_pcs and pc not in priority:
+            priority.append(pc)
+    for pc in sorted(pcs):
+        if pc != root_pc and pc not in priority:
+            priority.append(pc)
+    if len(priority) < 2 and root_pc in pcs:
+        priority.append(root_pc)
+
+    priority = priority[:3]
+    target_center = int(sum(previous) / len(previous)) if previous else 64
+    voiced = sorted({_pitch_for_pc(pc, 55, 76, target_center) for pc in priority})
+
+    while voiced and voiced[-1] - voiced[0] > 14:
+        if len(voiced) <= 2:
+            break
+        voiced.pop(0)
+    return voiced
+
+
+def _remove_overlaps_by_pitch(notes):
+    by_pitch = defaultdict(list)
+    for n in notes:
+        by_pitch[int(n["pitch"])].append(dict(n))
+
+    cleaned = []
+    for pitch, arr in by_pitch.items():
+        arr.sort(key=lambda n: (int(n["start"]), int(n["end"])))
+        for i, n in enumerate(arr):
+            if i + 1 < len(arr):
+                n["end"] = min(int(n["end"]), max(int(n["start"]) + 1, int(arr[i + 1]["start"])))
+            if int(n["end"]) > int(n["start"]):
+                cleaned.append(n)
+    return sorted(cleaned, key=lambda n: (n["start"], n["pitch"]))
 
 
 def _dedupe_notes(notes):
@@ -244,7 +460,12 @@ def summarize(notes):
     return max_poly, prange
 
 
-def postprocess_piano_midi(input_midi: str, output_midi: Optional[str] = None, track_index: Optional[int] = None):
+def postprocess_piano_midi(
+    input_midi: str,
+    output_midi: Optional[str] = None,
+    track_index: Optional[int] = None,
+    chord_midi: Optional[str] = None,
+):
     mid = mido.MidiFile(input_midi)
     target_track_index = track_index if track_index is not None else detect_target_track_index(mid)
     if target_track_index is None or not (0 <= target_track_index < len(mid.tracks)):
@@ -258,7 +479,15 @@ def postprocess_piano_midi(input_midi: str, output_midi: Optional[str] = None, t
 
     output_path = output_midi or input_midi
     orig_poly, orig_range = summarize(notes)
-    new_notes, threshold, q = process_for_playability(mid, notes)
+    threshold = None
+    q = max(1, mid.ticks_per_beat // 2)
+    chord_events = collect_chord_events(chord_midi, mid.ticks_per_beat) if chord_midi else []
+    if chord_events:
+        new_notes = arrange_band_keyboard_from_chords(mid, notes, chord_events)
+        if not new_notes:
+            new_notes, threshold, q = process_for_playability(mid, notes)
+    else:
+        new_notes, threshold, q = process_for_playability(mid, notes)
     new_poly, new_range = summarize(new_notes)
 
     if os.path.abspath(output_path) == os.path.abspath(input_midi):
@@ -281,6 +510,8 @@ def postprocess_piano_midi(input_midi: str, output_midi: Optional[str] = None, t
         "quantize_ticks": q,
         "track_index": target_track_index,
         "channel": target_channel,
+        "chord_reference": chord_midi,
+        "chord_events": len(chord_events),
     }
 
 
@@ -289,9 +520,10 @@ def main():
     ap.add_argument("--input", default="test_arranged.mid")
     ap.add_argument("--output", default=None)
     ap.add_argument("--track-index", type=int, default=None)
+    ap.add_argument("--chord-midi", default=None)
     args = ap.parse_args()
 
-    result = postprocess_piano_midi(args.input, args.output, args.track_index)
+    result = postprocess_piano_midi(args.input, args.output, args.track_index, args.chord_midi)
 
     print(f"input={result['input']}")
     print(f"output={result['output']}")
@@ -300,6 +532,8 @@ def main():
     print(f"pitch range: {result['pitch_range_before']} -> {result['pitch_range_after']}")
     print(f"split threshold={result['split_threshold']}, quantize_ticks={result['quantize_ticks']}")
     print(f"replaced_track_index={result['track_index']}, channel={result['channel']}")
+    if result["chord_reference"]:
+        print(f"chord reference={result['chord_reference']}, events={result['chord_events']}")
 
 
 if __name__ == "__main__":
