@@ -2,6 +2,7 @@ package com.haribo.bandibe.score.domain;
 
 import com.haribo.bandibe.auth.domain.User;
 import com.haribo.bandibe.job.domain.MusicJob;
+import com.haribo.bandibe.job.domain.ScoreResult;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -12,7 +13,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import java.time.LocalDateTime;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -21,12 +21,7 @@ import lombok.NoArgsConstructor;
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Entity
-@Table(
-        name = "user_downloaded_scores",
-        uniqueConstraints = {
-                @UniqueConstraint(name = "uk_user_downloaded_scores_user_job", columnNames = {"user_id", "music_job_id"})
-        }
-)
+@Table(name = "user_downloaded_scores")
 public class UserDownloadedScore {
 
     @Id
@@ -40,6 +35,10 @@ public class UserDownloadedScore {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "music_job_id", nullable = false)
     private MusicJob musicJob;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "score_result_id")
+    private ScoreResult scoreResult;
 
     @Column(nullable = false, length = 255)
     private String fileName;
@@ -76,6 +75,19 @@ public class UserDownloadedScore {
 
     public static UserDownloadedScore create(User user, MusicJob musicJob, String fileName, String resultUrl, String thumbnailUrl) {
         return new UserDownloadedScore(user, musicJob, fileName, musicJob.getUrl(), resultUrl, thumbnailUrl);
+    }
+
+    public static UserDownloadedScore create(User user, ScoreResult scoreResult) {
+        UserDownloadedScore score = new UserDownloadedScore(
+                user,
+                scoreResult.getMusicJob(),
+                scoreResult.getFileName(),
+                scoreResult.getMusicJob().getUrl(),
+                scoreResult.getS3Url(),
+                scoreResult.getThumbnailUrl()
+        );
+        score.scoreResult = scoreResult;
+        return score;
     }
 
     public void updateTarget(String fileName, String resultUrl, String thumbnailUrl) {
