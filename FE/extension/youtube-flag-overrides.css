@@ -51,8 +51,9 @@
   padding: 0;
   pointer-events: auto;
   overflow: visible;
-  transform: translateX(var(--ring-shift));
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  /* transform 대신 left — GPU 합성 잔상(아이콘 겹침) 방지 */
+  left: var(--ring-shift);
+  transition: left 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 반원 가이드 */
@@ -104,6 +105,8 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   transition: border-color 0.2s ease;
 }
 
@@ -126,6 +129,8 @@
   max-height: 100%;
   object-fit: contain;
   pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .flagRingHubLogo.flagRingHubLogo--fallback {
@@ -317,6 +322,10 @@
   .flagRingItem::after {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
+  }
+
+  .flagRing {
+    transition-property: left;
   }
 }
 

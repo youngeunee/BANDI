@@ -6,7 +6,8 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.55";
+  const SCRIPT_VERSION = "0.10.56";
+  const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -35,9 +36,17 @@
   }
 
   const flagHosts = document.querySelectorAll(`#${HOST_ID}`);
-  if (flagHosts.length === 1 && flagHosts[0].dataset.scriptVersion === SCRIPT_VERSION) {
+  if (
+    window[INIT_GUARD_KEY] === SCRIPT_VERSION &&
+    flagHosts.length === 1 &&
+    flagHosts[0].dataset.scriptVersion === SCRIPT_VERSION
+  ) {
     return;
   }
+  if (window[INIT_GUARD_KEY] === "__building__") {
+    return;
+  }
+  window[INIT_GUARD_KEY] = "__building__";
   flagHosts.forEach((node) => node.remove());
 
   window.addEventListener("unhandledrejection", (event) => {
@@ -1138,9 +1147,15 @@
   }
 
   async function buildUi() {
-    const existing = document.getElementById(HOST_ID);
-    if (existing?.dataset.scriptVersion === SCRIPT_VERSION) return;
-    if (existing) existing.remove();
+    const existingHosts = document.querySelectorAll(`#${HOST_ID}`);
+    if (
+      existingHosts.length === 1 &&
+      existingHosts[0].dataset.scriptVersion === SCRIPT_VERSION
+    ) {
+      window[INIT_GUARD_KEY] = SCRIPT_VERSION;
+      return;
+    }
+    existingHosts.forEach((node) => node.remove());
 
     hostEl = document.createElement("div");
     hostEl.id = HOST_ID;
@@ -1398,6 +1413,7 @@
     flagRoot.append(mainPanelWrap, instrumentPanelWrap, flagRing);
     shadow.appendChild(flagRoot);
     mountHost();
+    window[INIT_GUARD_KEY] = SCRIPT_VERSION;
 
     shell.addEventListener("click", (e) => e.stopPropagation());
     instrumentShell.addEventListener("click", (e) => e.stopPropagation());

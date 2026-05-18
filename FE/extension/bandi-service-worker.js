@@ -24,7 +24,6 @@ const YOUTUBE_DOCUMENT_PATTERNS = [
   "*://youtu.be/*",
 ];
 
-const YOUTUBE_FLAG_FILES = ["bandi-job-coordinator.js", "youtube-tab-flag.js"];
 
 let jobPollTimer = null;
 let pollFailureCount = 0;
@@ -306,24 +305,10 @@ async function reloadYoutubeTabs() {
   }
 }
 
-async function injectYoutubeFlag(tabId) {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: YOUTUBE_FLAG_FILES,
-    });
-  } catch (_) {
-    // ignore (chrome://, restricted pages, etc.)
-  }
-}
-
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url && isYoutubeUrl(info.url)) {
     chrome.tabs.sendMessage(tabId, { type: "BANDI_PAGE_URL_CHANGED", url: info.url }).catch(() => {});
   }
-  if (info.status !== "complete") return;
-  if (!isYoutubeUrl(tab.url)) return;
-  void injectYoutubeFlag(tabId);
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
