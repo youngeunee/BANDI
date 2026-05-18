@@ -178,13 +178,13 @@ def collect_chord_events(chord_midi: str, target_ticks_per_beat: int):
     return events
 
 
-def arrange_band_keyboard_from_chords(mid: mido.MidiFile, source_notes, chord_events):
+def refine_generated_piano_with_chords(mid: mido.MidiFile, notes, chord_events):
     if not chord_events:
         return []
 
     beat = max(1, mid.ticks_per_beat)
     half = max(1, beat // 2)
-    source_velocity = _median_velocity(source_notes)
+    source_velocity = _median_velocity(notes)
 
     arranged = []
     prev_voicing = None
@@ -197,26 +197,28 @@ def arrange_band_keyboard_from_chords(mid: mido.MidiFile, source_notes, chord_ev
 
         duration = end - start
         right = _voice_right_hand(ev, prev_voicing)
-        if right:
-            prev_voicing = right
-            for hit_start, vel_delta in _comping_hits(start, end, beat):
-                chord_len = max(half, min(end - hit_start, beat))
-                if chord_len <= 0:
-                    continue
-                for pitch in right:
-                    arranged.append(
-                        {
-                            "start": hit_start,
-                            "end": min(end, hit_start + chord_len),
-                            "pitch": pitch,
-                            "vel": max(40, min(105, source_velocity + vel_delta)),
-                        }
-                    )
+        if not right:
+            continue
+        prev_voicing = right
+
+        for hit_start, vel_delta in _comping_hits(start, end, beat):
+            chord_len = max(half, min(end - hit_start, beat))
+            if chord_len <= 0:
+                continue
+            for pitch in right:
+                arranged.append(
+                    {
+                        "start": hit_start,
+                        "end": min(end, hit_start + chord_len),
+                        "pitch": pitch,
+                        "vel": max(40, min(105, source_velocity + vel_delta)),
+                    }
+                )
 
         # In a band chart the bass owns the low register. Add only a sparse
         # root on long chord spans so the keyboard part does not fight it.
         if duration >= beat * 2:
-            left = _voice_left_root(ev["root_pc"], prev_left)
+            left = _voice_left_root(int(ev["root_pc"]), prev_left)
             prev_left = left
             arranged.append(
                 {
@@ -226,6 +228,19 @@ def arrange_band_keyboard_from_chords(mid: mido.MidiFile, source_notes, chord_ev
                     "vel": max(45, source_velocity - 14),
                 }
             )
+
+        arranged.extend(
+            _topline_accents_from_contour(
+                source_notes=notes,
+                chord_event=ev,
+                voicing=right,
+                start=start,
+                end=end,
+                beat=beat,
+                half=half,
+                velocity=source_velocity,
+            )
+        )
 
     arranged = _dedupe_notes(arranged)
     arranged = _remove_overlaps_by_pitch(arranged)
@@ -269,6 +284,73 @@ def _comping_hits(start: int, end: int, beat: int):
     if duration >= beat * 4:
         hits.append((int(start) + beat * 3, -14))
     return [(t, v) for t, v in hits if t < end]
+
+
+def _topline_accents_from_contour(source_notes, chord_event, voicing, start: int, end: int, beat: int, half: int, velocity: int):
+    duration = int(end) - int(start)
+    if duration < beat * 2 or not source_notes:
+        return []
+
+    high = [
+        n for n in source_notes
+        if start <= int(n["start"]) < end and int(n["pitch"]) >= max(62, max(voicing) + 3)
+    ]
+    if len(high) < 2:
+        return []
+
+    high.sort(key=lambda n: (int(n["start"]), int(n["pitch"])))
+    first = high[0]
+    last = high[-1]
+    direction = 1 if int(last["pitch"]) > int(first["pitch"]) else -1 if int(last["pitch"]) < int(first["pitch"]) else 0
+
+    slots = _topline_slots(start, end, beat)
+    if not slots:
+        return []
+
+    root = int(chord_event["root_pc"])
+    allowed_pcs = set(chord_event["pcs"]) | {(root + 2) % 12, (root + 9) % 12}
+    base_target = max(max(voicing) + 3, 64)
+    current = _pitch_for_pc_near_any(allowed_pcs, 62, 84, base_target)
+
+    accents = []
+    max_count = 1 if duration < beat * 4 else 2
+    for i, slot in enumerate(slots[:max_count]):
+        if direction > 0:
+            target = current + (2 if i else 0)
+        elif direction < 0:
+            target = current - (2 if i else 0)
+        else:
+            target = current
+        pitch = _pitch_for_pc_near_any(allowed_pcs, 62, 84, target)
+        if pitch <= max(voicing):
+            pitch = _pitch_for_pc_near_any(allowed_pcs, max(voicing) + 1, 84, max(voicing) + 4)
+        accents.append(
+            {
+                "start": slot,
+                "end": min(end, slot + half),
+                "pitch": pitch,
+                "vel": max(42, min(96, velocity - 6)),
+            }
+        )
+        current = pitch
+    return accents
+
+
+def _topline_slots(start: int, end: int, beat: int):
+    duration = int(end) - int(start)
+    slots = []
+    if duration >= beat * 2:
+        slots.append(int(start) + beat)
+    if duration >= beat * 4:
+        slots.append(int(start) + beat * 3)
+    return [s for s in slots if int(start) < s < int(end)]
+
+
+def _pitch_for_pc_near_any(pcs, low: int, high: int, target: int) -> int:
+    candidates = [p for p in range(low, high + 1) if p % 12 in pcs]
+    if not candidates:
+        return max(low, min(high, target))
+    return min(candidates, key=lambda p: abs(p - target))
 
 
 def _median_velocity(notes) -> int:
@@ -483,7 +565,7 @@ def postprocess_piano_midi(
     q = max(1, mid.ticks_per_beat // 2)
     chord_events = collect_chord_events(chord_midi, mid.ticks_per_beat) if chord_midi else []
     if chord_events:
-        new_notes = arrange_band_keyboard_from_chords(mid, notes, chord_events)
+        new_notes = refine_generated_piano_with_chords(mid, notes, chord_events)
         if not new_notes:
             new_notes, threshold, q = process_for_playability(mid, notes)
     else:
