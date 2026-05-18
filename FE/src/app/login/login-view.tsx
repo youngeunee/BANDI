@@ -192,7 +192,14 @@ export function LoginView({
           {needsClientAuthShell && !authShellReady ? "계정" : signedIn ? "내 계정" : "계정 · 로그인"}
         </h1>
 
-        {signedIn && showNextAuthProfile ? (
+        {signedIn && showNextAuthProfile && !hasBackendAccessToken ? (
+          <p className={styles.warn}>
+            Google(NextAuth)만 로그인된 상태입니다. <strong>내 악보</strong>·확장 자동 저장은 아래{" "}
+            <strong>Google로 로그인(백엔드)</strong> 버튼으로 Bandi 계정에 연결해야 합니다.
+          </p>
+        ) : null}
+
+        {signedIn && showNextAuthProfile && hasBackendAccessToken ? (
           <p className={styles.hintMuted}>
             로그인된 상태입니다. 다른 계정으로 쓰려면 아래 <strong>로그아웃</strong>을 누른 뒤 다시 로그인하세요.
           </p>

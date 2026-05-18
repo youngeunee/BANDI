@@ -27,3 +27,16 @@ export function hasBackendAccessTokenInBrowserStorage(): boolean {
     return false;
   }
 }
+
+/** 만료·서명 불일치 등으로 API가 401을 반환했을 때 호출 */
+export function clearBackendAccessTokenInBrowserStorage(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    localStorage.removeItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY);
+    localStorage.removeItem(BACKEND_USER_META_STORAGE_KEY);
+  } catch {
+    /* */
+  }
+}

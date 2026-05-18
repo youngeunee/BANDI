@@ -11,6 +11,10 @@ const SYNC_API_BASE_KEY = "apiBaseUrl";
 const POLL_INTERVAL_MS = 10000;
 const JOB_PDF_DOWNLOADED_ID_KEY = "bandiJobPdfDownloadedId";
 const JOB_DOWNLOAD_CLAIM_KEY = "bandiJobDownloadClaim";
+const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
+const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
+const BACKEND_USER_META_KEY = "bandiBackendUserMeta";
+const OAUTH_BRIDGE_FILE = "oauth-bridge.html";
 
 const YOUTUBE_DOCUMENT_PATTERNS = [
   "*://*.youtube.com/*",
@@ -242,7 +246,7 @@ async function pollAndPersistActiveJob() {
     if (C.TERMINAL_STATUSES.includes(status)) {
       stopJobPolling();
       if (status === "DONE" && prevStatus !== "DONE") {
-        void maybeAutoDownloadJobResult(jobId, payload);
+        void handleJobCompleted(jobId, payload);
       }
     }
     return payload;
@@ -435,10 +439,69 @@ async function releaseJobDownloadClaim() {
   await chrome.storage.local.remove(JOB_DOWNLOAD_CLAIM_KEY);
 }
 
-async function fetchResultDownloadFiles(jobId) {
+async function getBandiAccessToken() {
+  const local = await chrome.storage.local.get({
+    [BANDI_ACCESS_TOKEN_KEY]: null,
+    [LEGACY_GOOGLE_TOKEN_KEY]: null,
+  });
+  const primary =
+    typeof local[BANDI_ACCESS_TOKEN_KEY] === "string" ? local[BANDI_ACCESS_TOKEN_KEY].trim() : "";
+  const legacy =
+    typeof local[LEGACY_GOOGLE_TOKEN_KEY] === "string" ? local[LEGACY_GOOGLE_TOKEN_KEY].trim() : "";
+  return primary || legacy || null;
+}
+
+function authHeaders(token) {
+  const trimmed = String(token ?? "").trim();
+  if (!trimmed) {
+    return {};
+  }
+  return { Authorization: `Bearer ${trimmed}` };
+}
+
+/**
+ * 기존 GET result-url / results/result-urls 가 saveIfAuthenticated 를 수행합니다.
+ * @returns {Promise<{ ok: true, mode: "multi", count: number } | { ok: true, mode: "primary" }>}
+ */
+async function registerJobScoresForUser(jobId, token) {
+  const accessToken = String(token ?? "").trim();
+  if (!accessToken) {
+    throw new Error("로그인이 필요합니다.");
+  }
+
   const base = await getResolvedApiBaseUrl();
   const id = encodeURIComponent(String(jobId));
-  const response = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/result-downloads`));
+  const headers = authHeaders(accessToken);
+
+  const multiResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/results/result-urls`), {
+    method: "GET",
+    headers,
+  });
+  if (multiResponse.ok) {
+    const multiBody = await readResponsePayload(multiResponse);
+    if (Array.isArray(multiBody) && multiBody.length > 0) {
+      return { ok: true, mode: "multi", count: multiBody.length };
+    }
+  }
+
+  const singleResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/result-url`), {
+    method: "GET",
+    headers,
+  });
+  const singleBody = await readResponsePayload(singleResponse);
+  if (!singleResponse.ok) {
+    throw new Error(singleBody?.message || singleBody?.error || "내 계정에 악보를 저장하지 못했습니다.");
+  }
+  return { ok: true, mode: "primary" };
+}
+
+async function fetchResultDownloadFiles(jobId, token) {
+  const base = await getResolvedApiBaseUrl();
+  const id = encodeURIComponent(String(jobId));
+  const response = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/result-downloads`), {
+    method: "GET",
+    headers: authHeaders(token),
+  });
   const body = await readResponsePayload(response);
   if (!response.ok) {
     throw new Error(body?.message || body?.error || "결과 파일 목록을 가져오지 못했습니다.");
@@ -479,6 +542,7 @@ async function startChromeDownload(url, filename) {
 
 async function downloadJobResults(jobId, payload, options = {}) {
   const force = Boolean(options.force);
+  const token = options.token != null ? options.token : await getBandiAccessToken();
   const settings = await chrome.storage.sync.get({ autoDownloadPdf: true });
   if (!settings.autoDownloadPdf && !force) {
     return { ok: false, skipped: true, reason: "auto_download_off" };
@@ -489,7 +553,7 @@ async function downloadJobResults(jobId, payload, options = {}) {
   }
 
   try {
-    let files = await fetchResultDownloadFiles(jobId);
+    let files = await fetchResultDownloadFiles(jobId, token);
     if (files.length === 0 && typeof payload?.s3Url === "string" && /^https?:\/\//i.test(payload.s3Url)) {
       files = [
         {
@@ -531,15 +595,43 @@ async function downloadJobResults(jobId, payload, options = {}) {
   }
 }
 
-async function maybeAutoDownloadJobResult(jobId, payload) {
+async function maybeAutoDownloadJobResult(jobId, payload, token) {
   try {
-    return await downloadJobResults(jobId, payload, { force: false });
+    return await downloadJobResults(jobId, payload, { force: false, token });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     console.warn("[Bandi] auto download failed", msg);
     notify("Bandi", `자동 다운로드 실패: ${msg}`);
     return { ok: false, error: msg };
   }
+}
+
+async function handleJobCompleted(jobId, payload) {
+  const token = await getBandiAccessToken();
+  const settings = await chrome.storage.sync.get({
+    autoDownloadPdf: true,
+    autoUploadSheet: false,
+  });
+  const autoUploadSheet = Boolean(settings.autoUploadSheet);
+
+  if (autoUploadSheet) {
+    if (token) {
+      try {
+        const registered = await registerJobScoresForUser(jobId, token);
+        const label = await getStoredJobLabel(jobId);
+        const hint = registered.mode === "multi" ? `${registered.count}개 파트` : "대표 악보";
+        notify("Bandi", `내 계정에 저장됨 (${hint} · ${label})`);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn("[Bandi] account save failed", msg);
+        notify("Bandi", `내 계정 저장 실패: ${msg}`);
+      }
+    } else {
+      notify("Bandi", "내 계정 저장은 로그인 후 다시 시도해 주세요.");
+    }
+  }
+
+  return maybeAutoDownloadJobResult(jobId, payload, token);
 }
 
 function notify(title, message) {
@@ -619,11 +711,6 @@ async function runCreateJobFromUrl(url, options = {}) {
   notify("Bandi", err.message);
   throw err;
 }
-
-const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
-const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
-const BACKEND_USER_META_KEY = "bandiBackendUserMeta";
-const OAUTH_BRIDGE_FILE = "oauth-bridge.html";
 
 function parseOAuthCallbackUrl(responseUrl) {
   const u = new URL(responseUrl);
@@ -742,6 +829,30 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (message?.type === "BANDI_REGISTER_JOB_SCORES") {
+    void (async () => {
+      try {
+        const K = C.STORAGE_KEYS;
+        const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+        const jobId = message.jobId ?? local[K.activeJobId];
+        if (jobId == null) {
+          sendResponse({ ok: false, error: "jobId가 없습니다." });
+          return;
+        }
+        const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
+        if (!token) {
+          sendResponse({ ok: false, error: "로그인이 필요합니다." });
+          return;
+        }
+        const result = await registerJobScoresForUser(jobId, token);
+        sendResponse({ ok: true, ...result });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
   if (message?.type === "BANDI_OPEN_OAUTH") {
     void (async () => {
       try {
@@ -791,8 +902,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
               : undefined),
           resultPdfUrl: storedResult || `/api/v1/jobs/${jobId}/result.pdf`,
         };
+        const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
         const result = await downloadJobResults(jobId, payload, {
           force: Boolean(message.force),
+          token,
         });
         sendResponse(result);
       } catch (error) {

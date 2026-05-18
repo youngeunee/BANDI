@@ -5,7 +5,10 @@ import { useEffect, useState } from "react";
 
 import { fetchMyScores } from "@/features/my-scores/api/myScoresApi";
 import { mapMyScoresToSheetListItems } from "@/features/my-scores/model/mapMyScoresToSheetListItems";
-import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
+import {
+  BACKEND_ACCESS_TOKEN_STORAGE_KEY,
+  clearBackendAccessTokenInBrowserStorage,
+} from "@/shared/constants/backend-auth";
 import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
 import { isHttpError } from "@/shared/lib/http/error";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
@@ -68,7 +71,12 @@ export function RemoteSheetViewerPage({
         if (cancelled) {
           return;
         }
-        setMessage(isHttpError(e) ? e.message : "악보를 불러오지 못했습니다.");
+        if (isHttpError(e) && e.status === 401) {
+          clearBackendAccessTokenInBrowserStorage();
+          setMessage("로그인이 만료되었습니다. 다시 로그인해 주세요.");
+        } else {
+          setMessage(isHttpError(e) ? e.message : "악보를 불러오지 못했습니다.");
+        }
         setState("error");
       }
     })();

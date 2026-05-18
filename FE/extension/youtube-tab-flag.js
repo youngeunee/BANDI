@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.42";
+  const SCRIPT_VERSION = "0.10.53";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
@@ -87,15 +87,6 @@
     .toggleText small { font-size:11px; color:#a6a8b2; }
     .brandLogo { width:100px; }
   `;
-
-  /** 악기별 진행 표시 타이밍 (서로 다르게 보이도록 고정값) */
-  const INST_ANIM = {
-    guitar1: { pulseDur: "0.92s", pulseDelay: "0s", anim: "bandi-bob-a" },
-    guitar2: { pulseDur: "1.48s", pulseDelay: "0.22s", anim: "bandi-bob-b" },
-    drums: { pulseDur: "1.18s", pulseDelay: "0.08s", anim: "bandi-bob-c" },
-    bass: { pulseDur: "1.72s", pulseDelay: "0.35s", anim: "bandi-bob-d" },
-    piano: { pulseDur: "1.34s", pulseDelay: "0.14s", anim: "bandi-bob-e" },
-  };
 
   const INSTRUMENTS = [
     {
@@ -522,7 +513,6 @@
     const working = IN_PROGRESS_STATUSES.includes(state.status);
     el.btn.dataset.status = state.status;
     el.btn.classList.toggle("flagRingItem--working", working);
-    applyInstrumentAnimStyle(el.btn, inst.id);
     el.btn.style.setProperty("--progress", String(view.progress));
     el.btn.style.setProperty("--progress-color", progressColorForStatus(state.status));
     if (el.trackBar) {
@@ -540,6 +530,27 @@
     el.btn.setAttribute("aria-expanded", panelOpen && activeTabId === inst.id ? "true" : "false");
   }
 
+  function updateHubAverageProgress() {
+    if (!mainTabBtn) return;
+    const show = isGeneratingSheet();
+    if (!show) {
+      mainTabBtn.style.setProperty("--progress", "0");
+      mainTabBtn.style.removeProperty("--progress-color");
+      return;
+    }
+    let sum = 0;
+    for (const inst of INSTRUMENTS) {
+      const state = trackStates[inst.id] || { status: "IDLE" };
+      sum += getTrackView(inst.id, state.status).progress;
+    }
+    const avg = Math.round(sum / INSTRUMENTS.length);
+    mainTabBtn.style.setProperty("--progress", String(avg));
+    mainTabBtn.style.setProperty(
+      "--progress-color",
+      progressColorForStatus(currentJobStatus || "PENDING"),
+    );
+  }
+
   function renderAllInstrumentTabs() {
     layoutRingItems();
     for (const inst of INSTRUMENTS) {
@@ -549,6 +560,7 @@
       mainTabBtn.classList.toggle("flagRingHub--active", panelOpen && activeTabId === "main");
       mainTabBtn.setAttribute("aria-expanded", panelOpen && activeTabId === "main" ? "true" : "false");
     }
+    updateHubAverageProgress();
     updateInstrumentTabsVisibility();
   }
 
@@ -1093,13 +1105,6 @@
     btn.dataset.instrumentId = inst.id;
   }
 
-  function applyInstrumentAnimStyle(btn, instId) {
-    const profile = INST_ANIM[instId] || INST_ANIM.guitar1;
-    btn.style.setProperty("--pulse-dur", profile.pulseDur);
-    btn.style.setProperty("--pulse-delay", profile.pulseDelay);
-    btn.style.setProperty("--pulse-anim", profile.anim);
-  }
-
   function createInstrumentIcon(inst) {
     const iconWrap = document.createElement("span");
     iconWrap.className = "flagTabIcon";
@@ -1343,7 +1348,6 @@
       btn.setAttribute("aria-expanded", "false");
       applyInstrumentTabStyle(btn, inst);
       const icon = createInstrumentIcon(inst);
-      applyInstrumentAnimStyle(btn, inst.id);
       const hint = document.createElement("div");
       hint.className = "flagRingHint";
       const statusHint = document.createElement("span");

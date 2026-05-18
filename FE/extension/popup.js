@@ -276,11 +276,28 @@ async function handleJobDoneFromStorage(local) {
 
   if (autoUploadSheet && bandiAccessToken) {
     try {
-      const result = await createResultDownloadUrl(currentJobId, bandiAccessToken);
-      currentResultPdfUrl = result?.downloadUrl || currentResultPdfUrl;
-      renderJob("DONE");
+      await new Promise((resolve) => {
+        chrome.runtime.sendMessage(
+          {
+            type: "BANDI_REGISTER_JOB_SCORES",
+            jobId: currentJobId,
+            token: bandiAccessToken,
+          },
+          (res) => {
+            const err = chrome.runtime.lastError;
+            if (err) {
+              resolve();
+              return;
+            }
+            if (res?.ok) {
+              renderJob("DONE", { message: "내 계정에 악보가 저장되었습니다." });
+            }
+            resolve();
+          },
+        );
+      });
     } catch {
-      // storage URL fallback
+      // ignore — 서비스 워커에서 이미 저장했을 수 있음
     }
   }
 
