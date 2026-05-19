@@ -31,13 +31,26 @@ function pixelRatio(): number {
   return Math.min(window.devicePixelRatio || 1, 2.5);
 }
 
+type PdfRenderTask = { cancel: () => void; promise: Promise<void> };
+
+function isRenderCancelledError(error: unknown): boolean {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  return (
+    error.name === "RenderingCancelledException" ||
+    error.message.includes("cancelled") ||
+    error.message.includes("same canvas")
+  );
+}
+
 async function renderPdfPageToCanvas(
   page: PDFPageProxy,
   canvas: HTMLCanvasElement,
   scale: number,
-  gen: number,
   isPaintStale: () => boolean,
-): Promise<{ cssW: number; cssH: number }> {
+  trackTask: (task: PdfRenderTask) => void,
+): Promise<{ cssW: number; cssH: number } | null> {
   const pr = pixelRatio();
   const viewport = page.getViewport({ scale });
   const cssW = Math.floor(viewport.width);
@@ -60,10 +73,20 @@ async function renderPdfPageToCanvas(
   ctx.fillRect(0, 0, pxW, pxH);
 
   const transform = pr !== 1 ? [pr, 0, 0, pr, 0, 0] : undefined;
-  await page.render({ canvasContext: ctx, viewport, transform }).promise;
+  const renderTask = page.render({ canvasContext: ctx, viewport, transform });
+  trackTask(renderTask);
+
+  try {
+    await renderTask.promise;
+  } catch (error) {
+    if (isRenderCancelledError(error) || isPaintStale()) {
+      return null;
+    }
+    throw error;
+  }
 
   if (isPaintStale()) {
-    return { cssW, cssH };
+    return null;
   }
 
   return { cssW, cssH };
@@ -76,12 +99,29 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
   const pdfRef = useRef<PDFDocumentProxy | null>(null);
   const loadGen = useRef(0);
   const paintGen = useRef(0);
+  const paintRafRef = useRef<number | null>(null);
+  const renderTasksRef = useRef<PdfRenderTask[]>([]);
 
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [viewportTick, setViewportTick] = useState(0);
+
+  const cancelPendingRenders = useCallback(() => {
+    for (const task of renderTasksRef.current) {
+      try {
+        task.cancel();
+      } catch {
+        // ignore — task may already be finished
+      }
+    }
+    renderTasksRef.current = [];
+  }, []);
+
+  const trackRenderTask = useCallback((task: PdfRenderTask) => {
+    renderTasksRef.current.push(task);
+  }, []);
 
   const paintSpread = useCallback(
     async (pdf: PDFDocumentProxy, spreadIdx: number, gen: number) => {
@@ -126,8 +166,14 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
 
       const isStale = () => gen !== paintGen.current;
 
-      await renderPdfPageToCanvas(pageLeft, leftCv, scale, gen, isStale);
-      if (isStale()) {
+      const leftPainted = await renderPdfPageToCanvas(
+        pageLeft,
+        leftCv,
+        scale,
+        isStale,
+        trackRenderTask,
+      );
+      if (isStale() || leftPainted === null) {
         return;
       }
 
@@ -136,7 +182,16 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
         if (isStale()) {
           return;
         }
-        await renderPdfPageToCanvas(pageRight, rightCv, scale, gen, isStale);
+        const rightPainted = await renderPdfPageToCanvas(
+          pageRight,
+          rightCv,
+          scale,
+          isStale,
+          trackRenderTask,
+        );
+        if (isStale() || rightPainted === null) {
+          return;
+        }
       } else {
         const pr = pixelRatio();
         const vp = pageLeft.getViewport({ scale });
@@ -164,7 +219,7 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
         ctxR.setLineDash([]);
       }
     },
-    [],
+    [trackRenderTask],
   );
 
   const schedulePaint = useCallback(() => {
@@ -172,9 +227,18 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
     if (!pdf || loadState !== "ready") {
       return;
     }
-    const gen = ++paintGen.current;
-    void paintSpread(pdf, spreadIndex, gen);
-  }, [loadState, paintSpread, spreadIndex]);
+
+    if (paintRafRef.current !== null) {
+      cancelAnimationFrame(paintRafRef.current);
+    }
+
+    paintRafRef.current = requestAnimationFrame(() => {
+      paintRafRef.current = null;
+      cancelPendingRenders();
+      const gen = ++paintGen.current;
+      void paintSpread(pdf, spreadIndex, gen);
+    });
+  }, [cancelPendingRenders, loadState, paintSpread, spreadIndex]);
 
   useEffect(() => {
     let cancelled = false;
@@ -232,20 +296,25 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
       cancelled = true;
       loadGen.current += 1;
       paintGen.current += 1;
+      if (paintRafRef.current !== null) {
+        cancelAnimationFrame(paintRafRef.current);
+        paintRafRef.current = null;
+      }
+      cancelPendingRenders();
       const p = pdfRef.current;
       pdfRef.current = null;
       if (p) {
         void p.destroy();
       }
     };
-  }, [pdfUrl, httpHeaders]);
+  }, [pdfUrl, httpHeaders, cancelPendingRenders]);
 
   useEffect(() => {
     if (loadState !== "ready" || !pdfRef.current) {
       return;
     }
     schedulePaint();
-  }, [loadState, spreadIndex, viewportTick, schedulePaint, uiVisible]);
+  }, [loadState, spreadIndex, viewportTick, schedulePaint]);
 
   useEffect(() => {
     const onResize = () => {

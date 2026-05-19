@@ -7,7 +7,9 @@ import com.haribo.bandibe.file.dto.FileFinalizeRequest;
 import com.haribo.bandibe.file.dto.FilePresignRequest;
 import com.haribo.bandibe.file.dto.FilePresignResponse;
 import com.haribo.bandibe.file.dto.FileUploadResponse;
+import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.exception.FileUploadException;
+import java.io.IOException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -20,8 +22,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -178,6 +182,25 @@ public class S3PresignedFileService {
                 .build();
 
         return s3Presigner.presignGetObject(presignRequest).url().toString();
+    }
+
+    public S3ObjectContent fetchObject(String objectUrl) {
+        S3ObjectReference objectReference = parseObjectUrl(objectUrl);
+        try (ResponseInputStream<GetObjectResponse> response = s3Client.getObject(GetObjectRequest.builder()
+                .bucket(objectReference.bucket())
+                .key(objectReference.key())
+                .build())) {
+            byte[] bytes = response.readAllBytes();
+            String contentType = response.response().contentType();
+            if (!StringUtils.hasText(contentType)) {
+                contentType = "application/octet-stream";
+            }
+            return new S3ObjectContent(bytes, contentType);
+        } catch (NoSuchKeyException exception) {
+            throw new FileUploadException(HttpStatus.NOT_FOUND, "S3_OBJECT_NOT_FOUND", "S3 object was not found.");
+        } catch (IOException exception) {
+            throw new FileUploadException(HttpStatus.INTERNAL_SERVER_ERROR, "S3_OBJECT_READ_FAILED", "Failed to read S3 object.");
+        }
     }
 
     public String uploadClasspathResource(String resourcePath, String key, String contentType) {

@@ -3,9 +3,12 @@ package com.haribo.bandibe.score.service;
 import com.haribo.bandibe.auth.domain.User;
 import com.haribo.bandibe.auth.repository.UserRepository;
 import com.haribo.bandibe.auth.security.UserPrincipal;
+import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
+import com.haribo.bandibe.job.support.JobOutputPdfResolver;
+import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
 import com.haribo.bandibe.score.dto.DownloadedScoreResponse;
 import com.haribo.bandibe.score.dto.FavoriteScoreResponse;
@@ -14,8 +17,10 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 @RequiredArgsConstructor
@@ -66,7 +71,14 @@ public class ScoreDownloadHistoryService {
         UserDownloadedScore existingScore = userDownloadedScoreRepository.findByUser_IdAndScoreResult_Id(userId, scoreResult.getId())
                 .orElse(null);
         if (existingScore != null) {
-            existingScore.updateTarget(scoreResult.getFileName(), scoreResult.getS3Url(), scoreResult.getThumbnailUrl());
+            existingScore.updateTarget(
+                    scoreResult.getFileName(),
+                    scoreResult.getS3Url(),
+                    scoreResult.getThumbnailUrl(),
+                    scoreResult.getPartType(),
+                    scoreResult.getDisplayName(),
+                    scoreResult.getOutputKey()
+            );
             return;
         }
 
@@ -132,6 +144,33 @@ public class ScoreDownloadHistoryService {
     public String createDownloadUrl(UserPrincipal principal, Long scoreId) {
         UserDownloadedScore score = findOwnedScore(principal, scoreId);
         return s3PresignedFileService.createPresignedGetUrl(score.getResultUrl(), score.getFileName(), true);
+    }
+
+    @Transactional(readOnly = true)
+    public S3ObjectContent loadPdfForViewer(UserPrincipal principal, Long scoreId) {
+        UserDownloadedScore score = findOwnedScore(principal, scoreId);
+        MusicJob job = score.getMusicJob();
+        String partType = score.getScoreResult() != null ? score.getScoreResult().getPartType() : null;
+        String pdfObjectUrl = JobOutputPdfResolver.resolvePdfUrl(
+                score.getResultUrl(),
+                JobOutputsCodec.deserialize(job.getOutputsJson()),
+                partType
+        );
+        if (!StringUtils.hasText(pdfObjectUrl)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "PDF is not available for this score."
+            );
+        }
+
+        S3ObjectContent content = s3PresignedFileService.fetchObject(pdfObjectUrl);
+        if (!JobOutputPdfResolver.isPdfBytes(content.bytes())) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNSUPPORTED_MEDIA_TYPE,
+                    "Stored score file is not a PDF. Regenerate the job with PDF outputs."
+            );
+        }
+        return new S3ObjectContent(content.bytes(), MediaType.APPLICATION_PDF_VALUE);
     }
 
     @Transactional(readOnly = true)

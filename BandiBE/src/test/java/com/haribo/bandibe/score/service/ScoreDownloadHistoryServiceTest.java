@@ -4,7 +4,9 @@ import com.haribo.bandibe.auth.domain.AuthProvider;
 import com.haribo.bandibe.auth.domain.User;
 import com.haribo.bandibe.auth.repository.UserRepository;
 import com.haribo.bandibe.auth.security.UserPrincipal;
+import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
+import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
@@ -16,7 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -95,6 +99,52 @@ class ScoreDownloadHistoryServiceTest {
 
         assertThat(response.favorite()).isTrue();
         assertThat(response.favoritedAt()).isNotNull();
+    }
+
+    @Test
+    void loadPdfForViewerReturnsPdfBytesFromS3() {
+        User user = user();
+        MusicJob job = doneJob();
+        job.updateOutputs("{\"bass_pdf\":\"https://bucket.s3.ap-northeast-2.amazonaws.com/bass.pdf\"}");
+        ScoreResult scoreResult = ScoreResult.create(
+                job,
+                "BASS",
+                "베이스",
+                "My_Song_bass.pdf",
+                "https://bucket.s3.ap-northeast-2.amazonaws.com/My_Song_bass.pdf",
+                (String) null,
+                "bass_pdf"
+        );
+        UserDownloadedScore score = UserDownloadedScore.create(user, scoreResult);
+        ReflectionTestUtils.setField(score, "id", 100L);
+        when(userDownloadedScoreRepository.findByIdAndUser_Id(100L, 1L)).thenReturn(Optional.of(score));
+        when(s3PresignedFileService.fetchObject(eq("https://bucket.s3.ap-northeast-2.amazonaws.com/My_Song_bass.pdf")))
+                .thenReturn(new S3ObjectContent(new byte[] {'%', 'P', 'D', 'F'}, "application/pdf"));
+
+        S3ObjectContent content = scoreDownloadHistoryService.loadPdfForViewer(new UserPrincipal(user), 100L);
+
+        assertThat(content.bytes()).startsWith((byte) '%', (byte) 'P', (byte) 'D', (byte) 'F');
+    }
+
+    @Test
+    void loadPdfForViewerRejectsNonPdfBytes() {
+        User user = user();
+        MusicJob job = doneJob();
+        job.updateOutputs("{\"bass_pdf\":\"https://bucket.s3.ap-northeast-2.amazonaws.com/bass.pdf\"}");
+        UserDownloadedScore score = UserDownloadedScore.create(
+                user,
+                job,
+                "bass.pdf",
+                "https://bucket.s3.ap-northeast-2.amazonaws.com/bass.pdf",
+                null
+        );
+        ReflectionTestUtils.setField(score, "id", 100L);
+        when(userDownloadedScoreRepository.findByIdAndUser_Id(100L, 1L)).thenReturn(Optional.of(score));
+        when(s3PresignedFileService.fetchObject(any()))
+                .thenReturn(new S3ObjectContent("<?xml".getBytes(), "application/xml"));
+
+        assertThatThrownBy(() -> scoreDownloadHistoryService.loadPdfForViewer(new UserPrincipal(user), 100L))
+                .hasMessageContaining("not a PDF");
     }
 
     @Test

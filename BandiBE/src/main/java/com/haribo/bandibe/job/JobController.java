@@ -6,6 +6,7 @@ import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
 import com.haribo.bandibe.job.dto.JobCreateResponse;
+import com.haribo.bandibe.job.dto.JobLibrarySaveResponse;
 import com.haribo.bandibe.job.dto.JobResponse;
 import com.haribo.bandibe.job.dto.JobResultDownloadItem;
 import com.haribo.bandibe.job.dto.JobResultDownloadsResponse;
@@ -14,6 +15,7 @@ import com.haribo.bandibe.job.dto.PresignedDownloadResponse;
 import com.haribo.bandibe.job.dto.ScoreResultDownloadResponse;
 import com.haribo.bandibe.job.dto.ScoreResultRequest;
 import com.haribo.bandibe.job.service.MusicJobService;
+import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
 import jakarta.validation.Valid;
@@ -188,6 +190,30 @@ public class JobController {
                 .build();
     }
 
+    @PostMapping("/{jobId}/library")
+    public ResponseEntity<JobLibrarySaveResponse> saveToLibrary(
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        if (principal == null) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login is required.");
+        }
+
+        MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
+        int saved = 0;
+        for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
+            scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult);
+            saved++;
+        }
+        if (saved == 0 && StringUtils.hasText(job.getS3Url())) {
+            String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), "result", job.getS3Url());
+            scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, job.getS3Url(), job.getThumbnailUrl());
+            saved = 1;
+        }
+
+        return ResponseEntity.ok(new JobLibrarySaveResponse(saved));
+    }
+
     @PatchMapping("/{jobId}/status")
     public ResponseEntity<JobResponse> updateStatus(
             @PathVariable Long jobId,
@@ -229,7 +255,7 @@ public class JobController {
                 if (!StringUtils.hasText(objectUrl)) {
                     continue;
                 }
-                String fileName = resolveOutputFileName(jobId, entry.getKey(), objectUrl);
+                String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), entry.getKey(), objectUrl);
                 String downloadUrl = s3PresignedFileService.resolveGetUrl(objectUrl.trim(), fileName, true);
                 files.add(new JobResultDownloadItem(entry.getKey(), downloadUrl, fileName));
             }
@@ -336,7 +362,8 @@ public class JobController {
                 toDisplayName(partType),
                 fileName,
                 s3Url,
-                null
+                null,
+                resourceFileName.substring(0, resourceFileName.length() - ".pdf".length()) + "_pdf"
         );
     }
 
@@ -351,18 +378,4 @@ public class JobController {
         };
     }
 
-    private String resolveOutputFileName(Long jobId, String outputKey, String objectUrl) {
-        String safeKey = outputKey == null ? "result" : outputKey.replaceAll("[^a-zA-Z0-9._-]+", "_");
-        String lower = objectUrl == null ? "" : objectUrl.toLowerCase(Locale.ROOT);
-        if (lower.contains(".musicxml") || lower.contains(".mxl")) {
-            return "bandi-" + jobId + "-" + safeKey + ".musicxml";
-        }
-        if (lower.contains(".zip")) {
-            return "bandi-" + jobId + "-" + safeKey + ".zip";
-        }
-        if (lower.contains(".pdf")) {
-            return "bandi-" + jobId + "-" + safeKey + ".pdf";
-        }
-        return "bandi-" + jobId + "-" + safeKey;
-    }
 }

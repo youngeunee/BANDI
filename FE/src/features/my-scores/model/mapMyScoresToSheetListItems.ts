@@ -1,16 +1,18 @@
-import { resolveApiAssetUrl } from "@/shared/config/browser-api-base";
-
-/** pdf.js — BE 302→S3 대신 Next same-origin 프록시 (CORS 회피) */
-function resolveScorePdfViewerUrl(row: MeScoreDto, apiBaseUrl: string): string {
-  const id = String(row.id);
-  if (/^\d+$/.test(id)) {
-    return `/api/me/scores/${id}/pdf`;
-  }
-  return resolveApiAssetUrl(apiBaseUrl, row.downloadUrl);
-}
+import { joinApiBaseAndPath, resolveApiAssetUrl } from "@/shared/config/browser-api-base";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 
 import type { MeScoreDto } from "../api/myScores.types";
+
+/** `{title}_{instrument}.pdf` 에서 악기 slug (긴 것부터 매칭) */
+const INSTRUMENT_FILE_SUFFIXES = [
+  "guitar_melody",
+  "guitar_chords",
+  "vocal_melody",
+  "full_score",
+  "drums",
+  "bass",
+  "piano",
+] as const;
 
 function formatDownloadedAtLabel(iso: string): string {
   const t = Date.parse(iso);
@@ -23,12 +25,46 @@ function formatDownloadedAtLabel(iso: string): string {
   });
 }
 
-function titleFromFileName(fileName: string): string {
-  const t = fileName.trim();
-  if (t.toLowerCase().endsWith(".pdf")) {
-    return t.slice(0, -4).trim() || t;
+function humanizeUnderscores(value: string): string {
+  return value.replace(/_/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function parseScoreFileName(fileName: string): { songTitle: string } {
+  const base = fileName.trim().replace(/\.pdf$/i, "");
+  for (const slug of INSTRUMENT_FILE_SUFFIXES) {
+    const suffix = `_${slug}`;
+    if (base.endsWith(suffix)) {
+      const stem = base.slice(0, -suffix.length);
+      if (stem.length > 0) {
+        return { songTitle: humanizeUnderscores(stem) };
+      }
+    }
   }
-  return t || "악보";
+  return { songTitle: humanizeUnderscores(base) || "악보" };
+}
+
+function resolveSongTitle(row: MeScoreDto): string {
+  const fromApiTitle = row.title?.trim();
+  if (fromApiTitle && fromApiTitle.length > 0) {
+    return fromApiTitle;
+  }
+  const fromJob = row.jobTitle?.trim();
+  if (fromJob && fromJob.length > 0) {
+    return fromJob;
+  }
+  return parseScoreFileName(row.fileName).songTitle;
+}
+
+/** PDF 뷰어 URL — 운영 BE `/api/v1/.../pdf`, 로컬은 Next 프록시 폴백 */
+function resolveScorePdfAssetUrl(row: MeScoreDto, apiBaseUrl: string): string {
+  if (row.pdfViewUrl?.trim()) {
+    return joinApiBaseAndPath(apiBaseUrl, row.pdfViewUrl);
+  }
+  const id = String(row.id);
+  if (/^\d+$/.test(id)) {
+    return `/api/me/scores/${id}/pdf`;
+  }
+  return resolveApiAssetUrl(apiBaseUrl, row.downloadUrl);
 }
 
 /**
@@ -45,22 +81,20 @@ export function mapMyScoresToSheetListItems(
   return scores.map((row) => {
     const downloadedMs = Date.parse(row.downloadedAt);
     const updatedAt = Number.isNaN(downloadedMs) ? 0 : downloadedMs;
+    const instrumentLabel =
+      typeof row.displayName === "string" && row.displayName.trim().length > 0
+        ? row.displayName.trim()
+        : "내 악보";
 
     return {
       id: String(row.id),
-      title:
-        typeof row.title === "string" && row.title.trim().length > 0
-          ? row.title.trim()
-          : titleFromFileName(row.fileName),
+      title: resolveSongTitle(row),
       updatedAt,
       updatedAtLabel: formatDownloadedAtLabel(row.downloadedAt),
       favorited: false,
-      typeLabel:
-        typeof row.displayName === "string" && row.displayName.trim().length > 0
-          ? row.displayName.trim()
-          : "내 악보",
+      typeLabel: instrumentLabel,
       sourceUrl: row.sourceUrl?.trim() ?? "",
-      assetUrl: resolveScorePdfViewerUrl(row, apiBaseUrl),
+      assetUrl: resolveScorePdfAssetUrl(row, apiBaseUrl),
       pdfHttpHeaders: headers,
     };
   });

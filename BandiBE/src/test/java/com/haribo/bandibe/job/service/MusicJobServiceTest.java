@@ -182,9 +182,10 @@ class MusicJobServiceTest {
                 List.of(new ScoreResultRequest(
                         "PIANO",
                         "Piano",
-                        "bandi-result-1-piano.pdf",
+                        "My_Song_piano.pdf",
                         "https://example.com/piano.pdf",
-                        "https://example.com/piano.png"
+                        "https://example.com/piano.png",
+                        "piano_pdf"
                 ))
         ));
 
@@ -201,8 +202,8 @@ class MusicJobServiceTest {
         ReflectionTestUtils.setField(job, "id", 7L);
 
         Map<String, String> outputs = new LinkedHashMap<>();
-        outputs.put("bass_musicxml", "https://example.com/bass.musicxml");
-        outputs.put("drums_musicxml", "https://example.com/drums.musicxml");
+        outputs.put("bass_pdf", "https://example.com/My_Song_bass.pdf");
+        outputs.put("drums_pdf", "https://example.com/My_Song_drums.pdf");
 
         ReflectionTestUtils.invokeMethod(
                 musicJobService,
@@ -237,14 +238,15 @@ class MusicJobServiceTest {
                 job,
                 "BASS",
                 "베이스",
-                "old.musicxml",
-                "https://example.com/old.musicxml",
-                null
+                "My_Song_bass.pdf",
+                "https://example.com/My_Song_bass.pdf",
+                (String) null,
+                "bass_pdf"
         );
         when(scoreResultRepository.findByMusicJob_IdAndPartType(7L, "BASS")).thenReturn(Optional.of(existing));
 
         Map<String, String> outputs = new LinkedHashMap<>();
-        outputs.put("bass_musicxml", "https://example.com/bass.musicxml");
+        outputs.put("bass_pdf", "https://example.com/My_Song_bass.pdf");
 
         ReflectionTestUtils.invokeMethod(
                 musicJobService,
@@ -256,6 +258,7 @@ class MusicJobServiceTest {
 
         verify(scoreResultRepository, never()).save(any());
         verify(scoreResultRepository, never()).delete(any());
-        assertThat(existing.getS3Url()).isEqualTo("https://example.com/bass.musicxml");
+        assertThat(existing.getS3Url()).isEqualTo("https://example.com/My_Song_bass.pdf");
+        assertThat(existing.getOutputKey()).isEqualTo("bass_pdf");
     }
 }

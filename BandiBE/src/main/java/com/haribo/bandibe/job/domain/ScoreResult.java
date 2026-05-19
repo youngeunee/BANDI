@@ -50,27 +50,49 @@ public class ScoreResult {
     @Column(length = 2048)
     private String thumbnailUrl;
 
+    /** AI outputs 키 (예: bass_pdf) */
+    @Column(length = 64)
+    private String outputKey;
+
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    private ScoreResult(MusicJob musicJob, String partType, String displayName, String fileName, String s3Url, String thumbnailUrl) {
+    private ScoreResult(
+            MusicJob musicJob,
+            String partType,
+            String displayName,
+            String fileName,
+            String s3Url,
+            String thumbnailUrl,
+            String outputKey
+    ) {
         this.musicJob = musicJob;
         this.partType = partType;
         this.displayName = displayName;
         this.fileName = fileName;
         this.s3Url = s3Url;
         this.thumbnailUrl = thumbnailUrl;
+        this.outputKey = outputKey;
     }
 
-    public static ScoreResult create(MusicJob musicJob, String partType, String displayName, String fileName, String s3Url, String thumbnailUrl) {
-        return new ScoreResult(musicJob, partType, displayName, fileName, s3Url, thumbnailUrl);
+    public static ScoreResult create(
+            MusicJob musicJob,
+            String partType,
+            String displayName,
+            String fileName,
+            String s3Url,
+            String thumbnailUrl,
+            String outputKey
+    ) {
+        return new ScoreResult(musicJob, partType, displayName, fileName, s3Url, thumbnailUrl, outputKey);
     }
 
-    public void updateFrom(String displayName, String fileName, String s3Url, String thumbnailUrl) {
+    public void updateFrom(String displayName, String fileName, String s3Url, String thumbnailUrl, String outputKey) {
         this.displayName = displayName;
         this.fileName = fileName;
         this.s3Url = s3Url;
         this.thumbnailUrl = thumbnailUrl;
+        this.outputKey = outputKey;
     }
 
     @PrePersist
