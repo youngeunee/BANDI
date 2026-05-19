@@ -57,6 +57,50 @@ class JobOutputFileNamesTest {
     }
 
     @Test
+    void isPdfDownloadOutputRejectsPdfKeyWithMusicxmlUrl() {
+        assertThat(JobOutputFileNames.isPdfDownloadOutput(
+                "guitar_chords_pdf",
+                "https://cdn.example.com/a.musicxml"
+        )).isFalse();
+    }
+
+    @Test
+    void isPdfOutputEntryAcceptsPdfKeyWithoutPdfSuffixInUrl() {
+        assertThat(JobOutputFileNames.isPdfOutputEntry(
+                "guitar_melody_pdf",
+                "https://cdn.example.com/bandi/job-99/My_Song_guitar_melody"
+        )).isTrue();
+        assertThat(JobOutputFileNames.isPdfDownloadOutput(
+                "guitar_melody_pdf",
+                "https://cdn.example.com/bandi/job-99/My_Song_guitar_melody",
+                Map.of(
+                        "guitar_melody_pdf", "https://cdn.example.com/bandi/job-99/My_Song_guitar_melody",
+                        "bass_pdf", "https://cdn.example.com/bandi/job-99/My_Song_bass.pdf"
+                )
+        )).isTrue();
+    }
+
+    @Test
+    void isPdfDownloadOutputRejectsMp3AndZipUrls() {
+        assertThat(JobOutputFileNames.isPdfDownloadOutput(
+                "drums_pdf",
+                "https://cdn.example.com/a.mp3"
+        )).isFalse();
+        assertThat(JobOutputFileNames.isPdfDownloadOutput(
+                "drums_pdf",
+                "https://cdn.example.com/a.zip"
+        )).isFalse();
+    }
+
+    @Test
+    void isPdfDownloadOutputRejectsStemKeys() {
+        assertThat(JobOutputFileNames.isPdfDownloadOutput(
+                "stem_drums",
+                "https://cdn.example.com/stem.wav"
+        )).isFalse();
+    }
+
+    @Test
     void isPdfDownloadOutputRejectsSourceStemKeysWhenPdfOutputsExist() {
         Map<String, String> outputs = new LinkedHashMap<>();
         outputs.put("drums_pdf", "https://cdn.example.com/bandi/25/자처_drums.pdf");

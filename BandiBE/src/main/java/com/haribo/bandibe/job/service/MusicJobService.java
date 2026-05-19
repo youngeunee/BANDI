@@ -63,7 +63,36 @@ public class MusicJobService {
     public JobResponse get(Long jobId) {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, false);
+        refreshStemOutputsIfMissing(job);
         return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
+    }
+
+    /** 완료 job에 stem URL이 비어 있으면 AI 상태에서 한 번 더 병합합니다 (배포·구버전 데이터 복구). */
+    private void refreshStemOutputsIfMissing(MusicJob job) {
+        if (job.getStatus() != JobStatus.DONE) {
+            return;
+        }
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        if (JobOutputsCodec.hasStemOutputKeys(outputs)) {
+            return;
+        }
+        try {
+            AiJobStatusResponse aiStatus = aiJobClient.getStatus(job.getId());
+            if (aiStatus == null) {
+                return;
+            }
+            Map<String, String> merged = JobOutputsCodec.mergeJobOutputs(
+                    outputs,
+                    aiStatus.outputs(),
+                    aiStatus.stemUrls()
+            );
+            if (!JobOutputsCodec.hasStemOutputKeys(merged)) {
+                return;
+            }
+            job.updateOutputs(JobOutputsCodec.serialize(merged));
+        } catch (JobException ignored) {
+            // AI 미연결·만료 job — stem 없음 유지
+        }
     }
 
     @Transactional
@@ -219,7 +248,12 @@ public class MusicJobService {
         }
 
         Map<String, String> outputs = aiStatus.outputs() == null ? Map.of() : aiStatus.outputs();
-        Map<String, String> storedOutputs = JobOutputsCodec.mergeOutputsAndStemUrls(outputs, aiStatus.stemUrls());
+        Map<String, String> existingOutputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        Map<String, String> storedOutputs = JobOutputsCodec.mergeJobOutputs(
+                existingOutputs,
+                outputs,
+                aiStatus.stemUrls()
+        );
         String outputsJson = JobOutputsCodec.serialize(storedOutputs);
         String resultUrl = JobOutputsCodec.resolvePrimaryResultUrl(aiStatus.s3Url(), outputs);
         JobStatus aiState = aiStatus.status();
@@ -237,7 +271,7 @@ public class MusicJobService {
             }
             job.updateStatus(JobStatus.DONE, resultUrl, thumbnailUrl, job.getDuration(), null, videoTitle);
             job.updateOutputs(outputsJson);
-            syncScoreResultsFromOutputs(job, outputs, thumbnailUrl);
+            syncScoreResultsFromOutputs(job, storedOutputs, thumbnailUrl);
             return;
         }
 

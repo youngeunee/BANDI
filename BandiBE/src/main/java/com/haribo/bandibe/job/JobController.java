@@ -216,10 +216,16 @@ public class JobController {
         musicJobService.ensureScoreResultsFromOutputs(job);
         int saved = 0;
         for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
+            if (!isPdfScoreResult(scoreResult)) {
+                continue;
+            }
             scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult);
             saved++;
         }
-        if (saved == 0 && StringUtils.hasText(job.getS3Url()) && !isMp3Result(job.getS3Url())) {
+        if (saved == 0
+                && StringUtils.hasText(job.getS3Url())
+                && !isMp3Result(job.getS3Url())
+                && JobOutputPdfResolver.looksLikePdf(job.getS3Url())) {
             String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), "result", job.getS3Url());
             scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, job.getS3Url(), job.getThumbnailUrl());
             saved = 1;
@@ -281,16 +287,19 @@ public class JobController {
         }
 
         for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
-            if (!JobOutputPdfResolver.looksLikePdf(scoreResult.getS3Url())) {
+            if (!isPdfScoreResult(scoreResult)) {
                 continue;
             }
+            String itemKey = StringUtils.hasText(scoreResult.getOutputKey())
+                    ? scoreResult.getOutputKey().trim()
+                    : scoreResult.getPartType();
             String downloadUrl = s3PresignedFileService.resolveGetUrl(
                     scoreResult.getS3Url(),
                     scoreResult.getFileName(),
                     true
             );
             files.add(new JobResultDownloadItem(
-                    scoreResult.getPartType(),
+                    itemKey,
                     downloadUrl,
                     scoreResult.getFileName()
             ));
@@ -310,7 +319,7 @@ public class JobController {
     }
 
     private boolean isPdfScoreResult(ScoreResult scoreResult) {
-        return JobOutputPdfResolver.looksLikePdf(scoreResult.getS3Url());
+        return JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url());
     }
 
     private void requirePdfScoreResult(ScoreResult scoreResult) {

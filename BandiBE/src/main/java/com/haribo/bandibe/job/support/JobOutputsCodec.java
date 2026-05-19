@@ -20,18 +20,48 @@ public final class JobOutputsCodec {
     }
 
     /**
-     * AI {@code stemUrls}를 기존 {@code outputs_json} 맵에 {@code stem_*} 키로 합칩니다 (DB 스키마 변경 없음).
+     * AI {@code stemUrls}를 {@code outputs} 맵에 {@code stem_*} 키로 합칩니다.
+     * @deprecated {@link #mergeJobOutputs(Map, Map, Map)} 사용 — DB 기존 stem 보존
      */
+    @Deprecated
     public static Map<String, String> mergeOutputsAndStemUrls(
             Map<String, String> outputs,
             Map<String, String> stemUrls
     ) {
+        return mergeJobOutputs(null, outputs, stemUrls);
+    }
+
+    /**
+     * job {@code outputs_json} 갱신용 — 기존 {@code stem_*}는 유지하고 PDF·stem URL을 병합합니다.
+     * AI 폴링 응답에 {@code stemUrls}가 없어도 이미 저장된 stem이 지워지지 않습니다.
+     */
+    public static Map<String, String> mergeJobOutputs(
+            Map<String, String> existingOutputs,
+            Map<String, String> latestOutputs,
+            Map<String, String> stemUrls
+    ) {
         Map<String, String> merged = new LinkedHashMap<>();
-        if (outputs != null) {
-            outputs.forEach((key, value) -> {
-                if (StringUtils.hasText(key) && StringUtils.hasText(value)) {
-                    merged.put(key.trim(), value.trim());
+        if (existingOutputs != null) {
+            existingOutputs.forEach((key, value) -> {
+                if (!StringUtils.hasText(key) || !StringUtils.hasText(value)) {
+                    return;
                 }
+                String normalizedKey = key.trim();
+                if (normalizedKey.startsWith(STEM_OUTPUT_KEY_PREFIX)) {
+                    merged.put(normalizedKey, value.trim());
+                }
+            });
+        }
+        if (latestOutputs != null) {
+            latestOutputs.forEach((key, value) -> {
+                if (!StringUtils.hasText(key) || !StringUtils.hasText(value)) {
+                    return;
+                }
+                String normalizedKey = key.trim();
+                if (normalizedKey.startsWith(STEM_OUTPUT_KEY_PREFIX)) {
+                    return;
+                }
+                merged.put(normalizedKey, value.trim());
             });
         }
         if (stemUrls != null) {
@@ -47,6 +77,14 @@ public final class JobOutputsCodec {
             });
         }
         return merged;
+    }
+
+    public static boolean hasStemOutputKeys(Map<String, String> outputs) {
+        if (outputs == null || outputs.isEmpty()) {
+            return false;
+        }
+        return outputs.keySet().stream()
+                .anyMatch(key -> key != null && key.startsWith(STEM_OUTPUT_KEY_PREFIX));
     }
 
     public static String serialize(Map<String, String> outputs) {
