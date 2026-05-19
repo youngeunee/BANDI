@@ -274,6 +274,34 @@ async function handleJobDoneFromStorage(local) {
     return;
   }
 
+  if (autoDownloadPdf) {
+    try {
+      await new Promise((resolve) => {
+        chrome.runtime.sendMessage(
+          {
+            type: "BANDI_DOWNLOAD_JOB_PDF",
+            jobId: currentJobId,
+            force: false,
+          },
+          (res) => {
+            const err = chrome.runtime.lastError;
+            if (!err && res?.ok && !res?.skipped) {
+              const count = typeof res.count === "number" ? res.count : 1;
+              renderJob("DONE", {
+                message: `결과 ${count}개 파일을 PC로 받는 중입니다.`,
+              });
+            } else if (!err && res?.error) {
+              renderJob("DONE", { message: `자동 다운로드 실패: ${res.error}` });
+            }
+            resolve();
+          },
+        );
+      });
+    } catch {
+      // ignore
+    }
+  }
+
   if (autoUploadSheet && bandiAccessToken) {
     try {
       await new Promise((resolve) => {

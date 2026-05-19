@@ -24,6 +24,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -252,5 +253,36 @@ class MusicJobServiceTest {
         assertThat(captor.getAllValues()).extracting(ScoreResult::getPartType)
                 .containsExactlyInAnyOrder("BASS", "DRUMS");
         assertThat(job.getStatus()).isEqualTo(JobStatus.DONE);
+    }
+
+    @Test
+    void syncScoreResultsFromOutputsUpdatesExistingPartWithoutInsert() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 7L);
+
+        ScoreResult existing = ScoreResult.create(
+                job,
+                "BASS",
+                "베이스",
+                "old.musicxml",
+                "https://example.com/old.musicxml",
+                null
+        );
+        when(scoreResultRepository.findByMusicJob_IdAndPartType(7L, "BASS")).thenReturn(Optional.of(existing));
+
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put("bass_musicxml", "https://example.com/bass.musicxml");
+
+        ReflectionTestUtils.invokeMethod(
+                musicJobService,
+                "syncScoreResultsFromOutputs",
+                job,
+                outputs,
+                "https://example.com/thumb.png"
+        );
+
+        verify(scoreResultRepository, never()).save(any());
+        verify(scoreResultRepository, never()).delete(any());
+        assertThat(existing.getS3Url()).isEqualTo("https://example.com/bass.musicxml");
     }
 }

@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -305,20 +306,37 @@ public class MusicJobService {
                 thumbnailUrl
         );
         for (ScoreResultRequest request : requests) {
-            validateScoreResult(request);
-            String partType = normalizeRequired(request.partType(), "INVALID_SCORE_RESULT", "partType is required.")
-                    .toUpperCase(Locale.ROOT);
-            scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType)
-                    .ifPresent(scoreResultRepository::delete);
-            scoreResultRepository.save(ScoreResult.create(
-                    job,
-                    partType,
-                    normalizeRequired(request.displayName(), "INVALID_SCORE_RESULT", "displayName is required."),
-                    normalizeRequired(request.fileName(), "INVALID_SCORE_RESULT", "fileName is required."),
-                    normalizeRequired(request.s3Url(), "INVALID_SCORE_RESULT", "s3Url is required."),
-                    normalizeNullable(request.thumbnailUrl())
-            ));
+            upsertScoreResult(job, request);
         }
+    }
+
+    private void upsertScoreResult(MusicJob job, ScoreResultRequest request) {
+        validateScoreResult(request);
+        String partType = normalizeRequired(request.partType(), "INVALID_SCORE_RESULT", "partType is required.")
+                .toUpperCase(Locale.ROOT);
+        String displayName = normalizeRequired(request.displayName(), "INVALID_SCORE_RESULT", "displayName is required.");
+        String fileName = normalizeRequired(request.fileName(), "INVALID_SCORE_RESULT", "fileName is required.");
+        String s3Url = normalizeRequired(request.s3Url(), "INVALID_SCORE_RESULT", "s3Url is required.");
+        String thumbnailUrl = normalizeNullable(request.thumbnailUrl());
+
+        scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType).ifPresentOrElse(
+                existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl),
+                () -> {
+                    try {
+                        scoreResultRepository.save(ScoreResult.create(
+                                job,
+                                partType,
+                                displayName,
+                                fileName,
+                                s3Url,
+                                thumbnailUrl
+                        ));
+                    } catch (DataIntegrityViolationException ignored) {
+                        scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType)
+                                .ifPresent(existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl));
+                    }
+                }
+        );
     }
 
     private void validateScoreResult(ScoreResultRequest result) {
