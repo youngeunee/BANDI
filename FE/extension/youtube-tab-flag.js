@@ -1,16 +1,20 @@
 /**
- * 유튜브 우측 하단 플래그 — 클릭 시 확장 팝업과 동일 UI
- * (서비스 워커가 유튜브 탭 로드 시 주입)
+ * 유튜브 우측 하단 플래그 — 허브 클릭 시 악보 요청 패널, 악기 탭은 진행 상황 패널
+ * (설정·로그인은 Chrome 확장 팝업 — youtube-request-panel.js 와 분리)
  */
 (() => {
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.59";
+  const SCRIPT_VERSION = "0.12.7";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
     console.error("[Bandi] bandi-job-coordinator.js 가 로드되지 않았습니다.");
+    return;
+  }
+  if (typeof BandiYoutubeRequestPanel === "undefined") {
+    console.error("[Bandi] youtube-request-panel.js 가 로드되지 않았습니다.");
     return;
   }
 
@@ -54,7 +58,6 @@
     if (msg.includes("invalidated") || msg.includes("Extension context")) {
       event.preventDefault();
       showDeadContextButton();
-      showReloadNotice?.(true);
     }
   });
 
@@ -68,14 +71,17 @@
 
   const LOGO_URL = extUrl("bandi-logo.png");
   const ICON_URL = extUrl("icons/icon48.png");
+  const S = typeof BandiExtensionSettings !== "undefined" ? BandiExtensionSettings : null;
+  const DUCK_HUB_ASSET = S?.DUCK_HUB_ASSET ?? "assets/hub-duck.png";
+  const ICON_HUB_LOGO_ASSET = S?.ICON_HUB_LOGO_ASSET ?? "bandi-logo.png";
+  const ICON_HUB_FALLBACK_ASSET = S?.ICON_HUB_FALLBACK_ASSET ?? "icons/icon48.png";
+  const DUCK_PEEK_VISIBLE_PX = 80;
+  const DUCK_HUB_WIDTH_PX = 138;
+  const DUCK_HUB_HEIGHT_PX = 150;
+  const ICON_HUB_SIZE_PX = 68;
+  const ICON_PEEK_VISIBLE_PX = 40;
   const POPUP_CSS_URL = extUrl("popup.css");
   const OVERRIDES_CSS_URL = extUrl("youtube-flag-overrides.css");
-
-  const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
-  const SYNC_API_BASE_KEY = "apiBaseUrl";
-  const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
-  const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
-  const BACKEND_USER_META_KEY = "bandiBackendUserMeta";
 
   /** fetch 실패 시 최소 표시용 */
   const FALLBACK_CSS = `
@@ -154,50 +160,34 @@
   /** 진행 링 + 허브 버튼을 한 덩어리로 이동시키는 뇌부 컨테이너 */
   let hubCoreEl = null;
   let mainTabBtn = null;
+  let hubDuckWrap = null;
+  let hubDuckImg = null;
+  let hubIconDiscWrap = null;
+  let hubIconLogoImg = null;
+  let flagHubMode = "duck";
   let mainPanelWrap = null;
   let instrumentPanelWrap = null;
   let instrumentTitleEl = null;
   let instrumentMetaEl = null;
   let instrumentProgressBar = null;
   let instrumentStatusText = null;
+  let instrumentPreviewSection = null;
+  let instrumentPreviewFrame = null;
+  let instrumentPreviewHint = null;
+  let instrumentPreviewLoadGen = 0;
+  let instrumentPreviewObjectUrl = null;
   let instrumentTabEls = {};
   let activeTabId = null;
   let trackStates = {};
-  let reloadNoticeEl = null;
-  let sourceUrlInput = null;
-  let useCurrentTabBtn = null;
-  let submitJobBtn = null;
-  let autoDownloadPdfToggle = null;
-  let autoUploadSheetToggle = null;
-  let accountStatusEl = null;
-  let googleLoginBtn = null;
-  let googleLogoutBtn = null;
-  let jobPanel = null;
-  let jobLabel = null;
-  let jobMeta = null;
-  let progressBar = null;
-  let statusText = null;
-  let refreshStatusBtn = null;
-  let cancelJobBtn = null;
-  let dismissJobBtn = null;
-  let downloadPdfBtn = null;
   let panelOpen = false;
-  let submitting = false;
   let currentJobId = null;
   let currentJobTitle = null;
   let currentJobStatus = null;
   let generationUiActive = false;
-  let apiBaseUrl = DEFAULT_API_BASE_URL;
-  let autoDownloadPdf = true;
-  let autoUploadSheet = false;
-  let bandiAccessToken = null;
   let lastHref = "";
-  let oauthPollTimer = null;
   let jobStartedAtMs = null;
   let lastJobPollTick = null;
   let progressAnimTimer = null;
-  /** jobId별 자동 PC 다운로드 1회 트리거 */
-  let jobAutoDownloadHandledForId = null;
 
   function isExtensionAlive() {
     try {
@@ -234,21 +224,8 @@
     return BandiJobCoordinator.getYouTubePageUrl();
   }
 
-  /** URL 입력란을 현재 유튜브 페이지 주소와 맞춤 (작업 URL storage 값으로 덮지 않음) */
-  function syncSourceUrlFromPage(hrefOverride) {
-    if (!sourceUrlInput) return;
-    const href = BandiJobCoordinator.normalizeJobUrl(
-      typeof hrefOverride === "string" && hrefOverride.length > 0
-        ? hrefOverride
-        : getWatchUrl(),
-    );
-    lastHref = href;
-    sourceUrlInput.value = href;
-    BandiJobCoordinator.rememberYouTubePageTitle();
-  }
-
-  function showReloadNotice(visible) {
-    if (reloadNoticeEl) reloadNoticeEl.hidden = !visible;
+  function rememberPageHref(hrefOverride) {
+    BandiYoutubeRequestPanel.syncSourceUrlFromPage(hrefOverride);
   }
 
   async function storageSyncGet(defaults) {
@@ -267,12 +244,6 @@
     } catch {
       return defaults;
     }
-  }
-
-  function safeRefreshPanelState() {
-    void refreshPanelState().catch(() => {
-      showReloadNotice(true);
-    });
   }
 
   async function storageSyncSet(values) {
@@ -327,86 +298,65 @@
     });
   }
 
-  function startBandiOAuthTab() {
-    showOAuthWaiting("Google 로그인 창을 여는 중입니다.");
-
-    void (async () => {
-      try {
-        const res = await sendExtensionMessage("BANDI_OPEN_OAUTH");
-        if (!res.ok) {
-          throw new Error(
-            typeof res.error === "string"
-              ? res.error
-              : "로그인에 실패했습니다.",
-          );
-        }
-        if (res.openedTab) {
-          showOAuthWaiting("로그인 탭에서 Google 계정을 선택해 주세요.");
-          return;
-        }
-        await applyAuthUiAfterLogin();
-        if (jobPanel && currentJobId == null) {
-          renderJob("DONE", { message: "로그인되었습니다." });
-          stopOAuthPoll();
-          window.setTimeout(() => {
-            if (currentJobId == null && jobPanel) {
-              jobPanel.hidden = true;
-            }
-          }, 1200);
-        }
-      } catch (error) {
-        stopOAuthPoll();
-        if (jobPanel) {
-          jobPanel.hidden = false;
-          renderJob("FAILED", {
-            message: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-    })();
-  }
-
-  async function getResolvedApiBaseUrl() {
-    const stored = await storageSyncGet({ [SYNC_API_BASE_KEY]: "" });
-    const raw = String(stored[SYNC_API_BASE_KEY] ?? "").trim();
-    if (raw.length > 0 && /^https?:\/\//i.test(raw)) {
-      return raw.replace(/\/$/, "");
-    }
-    return DEFAULT_API_BASE_URL;
-  }
-
-  function buildApiUrl(path) {
-    return `${apiBaseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
-  }
-
   function isGeneratingSheet() {
     return generationUiActive;
   }
 
+  function shouldExpandRing() {
+    if (!flagRing) return false;
+    if (panelOpen) return true;
+    if (flagRing.classList.contains("flagRing--hover")) return true;
+    if (isGeneratingSheet()) return true;
+    return false;
+  }
+
+  function applyRingDimensions() {
+    if (!flagRing) return;
+    const peek = !shouldExpandRing();
+    flagRing.classList.toggle("flagRing--peek", peek);
+    if (peek) {
+      const isIcon = flagHubMode === "icon";
+      flagRing.style.width = `${isIcon ? ICON_PEEK_VISIBLE_PX : DUCK_PEEK_VISIBLE_PX}px`;
+      flagRing.style.height = `${isIcon ? ICON_HUB_SIZE_PX : DUCK_HUB_HEIGHT_PX}px`;
+      return;
+    }
+    const ringW = flagRing.dataset.ringW;
+    const ringH = flagRing.dataset.ringH;
+    if (ringW) flagRing.style.width = `${ringW}px`;
+    if (ringH) flagRing.style.height = `${ringH}px`;
+  }
+
   function layoutRingItems() {
     if (!flagRing) return;
-    const hubSize = 58;
+    const isIcon = flagHubMode === "icon";
+    const hubSize = isIcon ? ICON_HUB_SIZE_PX : DUCK_HUB_WIDTH_PX;
+    const hubHeight = isIcon ? ICON_HUB_SIZE_PX : DUCK_HUB_HEIGHT_PX;
+    const hubAnchor = isIcon ? ICON_HUB_SIZE_PX / 2 : 36;
     const itemSize = 40;
     const radius = 88;
     const pad = 10;
-    /* 반원 중심(=밴디 허브) 기준 왼쪽 호: 위 → 왼 → 아래 */
+    /* 반원 중심(=허브) 기준 왼쪽 호: 위 → 왼 → 아래 */
     const startDeg = 92;
     const endDeg = 268;
     const bleed = 14;
     const ringW = pad * 2 + radius + hubSize;
-    const ringH = pad * 2 + radius * 2 + itemSize + bleed;
-    const cx = ringW - pad - hubSize / 2;
+    const ringH = Math.max(pad * 2 + radius * 2 + itemSize + bleed, hubHeight);
+    const cx = ringW - pad - hubAnchor;
     const cy = pad + radius;
 
-    flagRing.style.width = `${ringW}px`;
-    flagRing.style.height = `${ringH}px`;
+    flagRing.dataset.ringW = String(ringW);
+    flagRing.dataset.ringH = String(ringH);
     flagRing.style.setProperty("--ring-center-x", `${cx}px`);
     flagRing.style.setProperty("--ring-center-y", `${cy}px`);
+    flagRing.style.setProperty("--duck-peek-visible", `${DUCK_PEEK_VISIBLE_PX}px`);
+    flagRing.style.setProperty("--duck-height", `${DUCK_HUB_HEIGHT_PX}px`);
+    flagRing.style.setProperty("--icon-hub-size", `${ICON_HUB_SIZE_PX}px`);
+    flagRing.style.setProperty("--icon-peek-visible", `${ICON_PEEK_VISIBLE_PX}px`);
 
-    flagRing.style.setProperty("--hub-core-right", `${pad}px`);
+    flagRing.style.setProperty("--hub-core-right", "0px");
     flagRing.style.setProperty(
       "--hub-core-bottom",
-      `${(cy - hubSize / 2).toFixed(1)}px`,
+      `${Math.max(0, cy - hubHeight / 2).toFixed(1)}px`,
     );
 
     const centerLeft = cx - itemSize / 2;
@@ -432,11 +382,13 @@
         `${(index * 0.045).toFixed(3)}s`,
       );
     }
+    applyRingDimensions();
   }
 
   function setRingHover(active) {
     if (!flagRing) return;
     flagRing.classList.toggle("flagRing--hover", active);
+    applyRingDimensions();
   }
 
   function syncRingHoverFromPointer() {
@@ -484,8 +436,95 @@
       el.btn.tabIndex = 0;
       el.btn.setAttribute("aria-hidden", "false");
     }
-    if (!show && panelOpen && activeTabId && activeTabId !== "main") {
-      closePanel();
+    applyRingDimensions();
+  }
+
+  function revokeInstrumentPreviewObjectUrl() {
+    if (instrumentPreviewObjectUrl) {
+      URL.revokeObjectURL(instrumentPreviewObjectUrl);
+      instrumentPreviewObjectUrl = null;
+    }
+  }
+
+  function resetInstrumentPreviewUi() {
+    revokeInstrumentPreviewObjectUrl();
+    instrumentPreviewLoadGen += 1;
+    if (!instrumentPreviewSection) return;
+    instrumentPreviewSection.hidden = true;
+    if (instrumentPreviewFrame) {
+      instrumentPreviewFrame.removeAttribute("src");
+      instrumentPreviewFrame.hidden = true;
+    }
+    if (instrumentPreviewHint) {
+      instrumentPreviewHint.hidden = true;
+      instrumentPreviewHint.textContent = "";
+    }
+  }
+
+  function isInstrumentPreviewAvailable(instId) {
+    const overall = BandiJobCoordinator.normalizeStatus(currentJobStatus);
+    if (overall === "DONE" && currentJobId != null) return true;
+    const track = trackStates[instId];
+    return (
+      track != null &&
+      BandiJobCoordinator.normalizeStatus(track.status) === "DONE" &&
+      currentJobId != null
+    );
+  }
+
+  async function loadInstrumentPreview(instId) {
+    if (!instrumentPreviewSection || !instrumentPreviewFrame || !instrumentPreviewHint) {
+      return;
+    }
+    if (!isInstrumentPreviewAvailable(instId)) {
+      resetInstrumentPreviewUi();
+      return;
+    }
+
+    const loadGen = ++instrumentPreviewLoadGen;
+    instrumentPreviewSection.hidden = false;
+    instrumentPreviewFrame.hidden = true;
+    instrumentPreviewHint.hidden = false;
+    instrumentPreviewHint.textContent = "미리보기 불러오는 중…";
+    revokeInstrumentPreviewObjectUrl();
+    instrumentPreviewFrame.removeAttribute("src");
+
+    const res = await sendExtensionMessage("BANDI_GET_INSTRUMENT_PREVIEW", {
+      jobId: currentJobId,
+      instrumentId: instId,
+    });
+    if (loadGen !== instrumentPreviewLoadGen) return;
+
+    if (!res?.ok) {
+      instrumentPreviewHint.textContent =
+        res?.error || "미리보기를 불러올 수 없습니다.";
+      instrumentPreviewFrame.hidden = true;
+      return;
+    }
+
+    if (!res.isPdf) {
+      instrumentPreviewHint.textContent =
+        "PDF 형식 결과만 미리보기할 수 있습니다.";
+      instrumentPreviewFrame.hidden = true;
+      return;
+    }
+
+    try {
+      const fetchRes = await fetch(res.downloadUrl);
+      if (!fetchRes.ok) {
+        throw new Error("파일을 가져오지 못했습니다.");
+      }
+      const blob = await fetchRes.blob();
+      if (loadGen !== instrumentPreviewLoadGen) return;
+      instrumentPreviewObjectUrl = URL.createObjectURL(blob);
+      instrumentPreviewFrame.src = instrumentPreviewObjectUrl;
+      instrumentPreviewFrame.hidden = false;
+      instrumentPreviewHint.hidden = true;
+    } catch {
+      if (loadGen !== instrumentPreviewLoadGen) return;
+      instrumentPreviewFrame.src = res.downloadUrl;
+      instrumentPreviewFrame.hidden = false;
+      instrumentPreviewHint.hidden = true;
     }
   }
 
@@ -506,6 +545,7 @@
     currentJobStatus = null;
     jobStartedAtMs = null;
     lastJobPollTick = null;
+    resetInstrumentPreviewUi();
     initTrackStatesIdle();
   }
 
@@ -529,11 +569,8 @@
     if (!BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates))
       return;
     renderAllInstrumentTabs();
-    if (progressBar && currentJobStatus) {
-      const view = BandiJobCoordinator.getJobView(currentJobStatus, {
-        ...getJobProgressContext(),
-      });
-      progressBar.style.width = `${view.progress}%`;
+    if (typeof BandiYoutubeRequestPanel?.refreshInProgressDisplay === "function") {
+      BandiYoutubeRequestPanel.refreshInProgressDisplay();
     }
     if (activeTabId && activeTabId !== "main") {
       renderInstrumentPanel(activeTabId);
@@ -588,6 +625,12 @@
 
   function updateHubAverageProgress() {
     if (!hubCoreEl) return;
+    if (flagHubMode !== "icon") {
+      hubCoreEl.style.setProperty("--progress", "0");
+      hubCoreEl.classList.remove("flagRingHubCore--progress");
+      hubCoreEl.style.removeProperty("--progress-color");
+      return;
+    }
     const show = isGeneratingSheet();
     if (!show) {
       hubCoreEl.style.setProperty("--progress", "0");
@@ -659,6 +702,7 @@
         state.status === "FAILED",
       );
     }
+    void loadInstrumentPreview(instId);
   }
 
   function applyPanelUi() {
@@ -686,12 +730,16 @@
       );
     }
     renderAllInstrumentTabs();
-    if (activeTabId && activeTabId !== "main") {
+    if (panelOpen && activeTabId && activeTabId !== "main") {
       renderInstrumentPanel(activeTabId);
     }
   }
 
   function openTab(tabId) {
+    if (tabId === "main") {
+      BandiYoutubeRequestPanel.openFromHub();
+      return;
+    }
     if (panelOpen && activeTabId === tabId) {
       panelOpen = false;
       activeTabId = null;
@@ -701,521 +749,131 @@
     activeTabId = tabId;
     panelOpen = true;
     applyPanelUi();
-    if (tabId === "main") {
-      syncSourceUrlFromPage();
-      pingExtension((alive) => {
-        if (!alive) {
-          showReloadNotice(true);
-          return;
-        }
-        void syncJobStateFromStorage().then(() => safeRefreshPanelState());
-      });
-    } else {
-      renderInstrumentPanel(tabId);
-    }
+    renderInstrumentPanel(tabId);
   }
 
   function closePanel() {
     panelOpen = false;
     activeTabId = null;
+    resetInstrumentPreviewUi();
     applyPanelUi();
   }
 
-  function jobElapsedSec() {
-    const K = BandiJobCoordinator.STORAGE_KEYS;
-    return storageLocalGet({ [K.activeJobStartedAt]: null }).then((local) => {
-      const started = local[K.activeJobStartedAt];
-      if (typeof started !== "number" || started <= 0) return undefined;
-      return Math.max(0, Math.floor((Date.now() - started) / 1000));
-    });
+  async function loadAppearanceSettings() {
+    const defaults = S?.syncDefaults() ?? {
+      flagHubMode: "duck",
+    };
+    const stored = await storageSyncGet(defaults);
+    flagHubMode = S?.normalizeHubMode(stored.flagHubMode) ?? "duck";
+    applyHubAppearance();
   }
 
-  function updateDismissJobButton(status) {
-    const normalized = BandiJobCoordinator.normalizeStatus(status);
-    const terminal = BandiJobCoordinator.TERMINAL_STATUSES.includes(normalized);
-    if (dismissJobBtn) dismissJobBtn.hidden = !terminal;
-    if (downloadPdfBtn) downloadPdfBtn.hidden = normalized !== "DONE";
-  }
-
-  function updateCancelJobButton(status) {
-    if (!cancelJobBtn) return;
-    const normalized = BandiJobCoordinator.normalizeStatus(status);
-    cancelJobBtn.hidden =
-      currentJobId == null ||
-      BandiJobCoordinator.TERMINAL_STATUSES.includes(normalized) ||
-      !BandiJobCoordinator.isJobInProgress(normalized, trackStates);
-  }
-
-  async function cancelActiveJob() {
-    const K = BandiJobCoordinator.STORAGE_KEYS;
-    const stored = await storageLocalGet({ [K.activeJobId]: null });
-    const jobId = currentJobId ?? stored[K.activeJobId];
-    if (jobId == null || cancelJobBtn?.disabled) return;
-
-    stopProgressAnimation();
-    cancelJobBtn.disabled = true;
-    const prevLabel = cancelJobBtn.textContent;
-    cancelJobBtn.textContent = "중단 중…";
-    try {
-      const res = await sendExtensionMessage("BANDI_CANCEL_JOB");
-      if (!res?.ok) {
-        await renderJob(currentJobStatus || "FAILED", {
-          message: res?.error || "작업 중단에 실패했습니다.",
-        });
-        return;
-      }
-      currentJobId = jobId;
-      generationUiActive = false;
-      updateInstrumentTabsVisibility();
-      await syncJobStateFromStorage();
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      await renderJob(currentJobStatus || "FAILED", { message: msg });
-    } finally {
-      cancelJobBtn.textContent = prevLabel;
-      cancelJobBtn.disabled = currentJobId == null;
+  function applyHubAppearance() {
+    const isIcon = flagHubMode === "icon";
+    if (hubCoreEl) {
+      hubCoreEl.classList.toggle("flagRingHubCore--icon", isIcon);
+      hubCoreEl.classList.toggle("flagRingHubCore--duck", !isIcon);
     }
-  }
-
-  async function requestJobPdfDownload(force = false) {
-    if (currentJobId == null) return null;
-    try {
-      return await sendExtensionMessage("BANDI_DOWNLOAD_JOB_PDF", {
-        jobId: currentJobId,
-        force,
-      });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      await renderJob("DONE", { message: `PDF 다운로드 실패: ${msg}` });
-      return { ok: false, error: msg };
+    if (flagRing) {
+      flagRing.classList.toggle("flagRing--hub-icon", isIcon);
+      flagRing.classList.toggle("flagRing--hub-duck", !isIcon);
     }
-  }
-
-  async function clearActiveJobLocally() {
-    await storageLocalRemove(BandiJobCoordinator.JOB_LOCAL_KEYS);
-    finishSheetGeneration();
-    if (jobPanel) jobPanel.hidden = true;
-    updateDismissJobButton("IDLE");
-    updateCancelJobButton("IDLE");
-    syncSourceUrlFromPage();
-    setSubmitDisabled(false);
-  }
-
-  async function dismissActiveJob() {
-    try {
-      const res = await sendExtensionMessage("BANDI_CLEAR_ACTIVE_JOB");
-      if (!res?.ok) {
-        await clearActiveJobLocally();
-        return;
-      }
-    } catch {
-      await clearActiveJobLocally();
-      return;
+    if (hubDuckWrap) hubDuckWrap.hidden = isIcon;
+    if (hubIconDiscWrap) hubIconDiscWrap.hidden = !isIcon;
+    if (mainTabBtn) {
+      mainTabBtn.classList.toggle("flagRingHub--icon", isIcon);
+      mainTabBtn.classList.toggle("flagRingHub--duck", !isIcon);
     }
-    await syncJobStateFromStorage();
-  }
-
-  async function refreshActiveJobStatus() {
-    if (!refreshStatusBtn) return;
-    const prevLabel = refreshStatusBtn.textContent;
-    refreshStatusBtn.disabled = true;
-    refreshStatusBtn.textContent = "확인 중…";
-    try {
-      const res = await sendExtensionMessage("BANDI_FORCE_POLL_JOB");
-      if (res?.ok === false) {
-        throw new Error(res.error || "상태 조회에 실패했습니다.");
-      }
-      await syncJobStateFromStorage();
-    } catch (error) {
-      if (jobPanel) {
-        jobPanel.hidden = false;
-        const msg = error instanceof Error ? error.message : String(error);
-        await renderJob(currentJobStatus || "FAILED", {
-          message: `새로고침 실패: ${msg}`,
-        });
-      }
-    } finally {
-      refreshStatusBtn.textContent = prevLabel;
-      refreshStatusBtn.disabled = currentJobId == null;
-    }
-  }
-
-  async function renderJob(status, details = {}) {
-    if (!jobPanel) return;
-    let elapsedSec = details.elapsedSec;
-    if (
-      elapsedSec == null &&
-      BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(
-        BandiJobCoordinator.normalizeStatus(status),
-      )
-    ) {
-      elapsedSec = await jobElapsedSec();
-    }
-    const view = BandiJobCoordinator.getJobView(status, {
-      ...details,
-      elapsedSec,
-      pollTick: lastJobPollTick,
-    });
-    updateDismissJobButton(status);
-    updateCancelJobButton(status);
-    jobPanel.hidden = false;
-    jobPanel.classList.toggle("isError", status === "FAILED");
-    jobLabel.textContent = view.label;
-    jobMeta.textContent =
-      currentJobId == null
-        ? "작업 -"
-        : BandiJobCoordinator.formatJobDisplayLabel(
-            currentJobId,
-            currentJobTitle,
-          );
-    progressBar.style.width = `${view.progress}%`;
-    progressBar.style.background = HUB_PROGRESS_COLOR;
-    statusText.textContent = view.text;
+    layoutRingItems();
+    updateHubAverageProgress();
   }
 
   async function syncJobStateFromStorage() {
-    const K = BandiJobCoordinator.STORAGE_KEYS;
-    const local = await storageLocalGet({
-      [K.activeJobId]: null,
-      [K.activeJobUrl]: null,
-      [K.activeJobTracks]: null,
-      [K.activeJobStatus]: null,
-      [K.activeJobMessage]: null,
-      [K.activeJobStartedAt]: null,
-      [K.activeJobTitle]: null,
-      [K.activeJobPollTick]: null,
-    });
-
-    if (!local[K.activeJobId]) {
-      if (submitting || generationUiActive) {
-        return;
-      }
-      if (jobPanel) jobPanel.hidden = true;
-      finishSheetGeneration();
-      syncSourceUrlFromPage();
-      return;
-    }
-
-    currentJobId = local[K.activeJobId];
-    currentJobTitle = local[K.activeJobTitle] || null;
-    trackStates =
-      local[K.activeJobTracks] && typeof local[K.activeJobTracks] === "object"
-        ? local[K.activeJobTracks]
-        : BandiJobCoordinator.buildInitialJobTracks();
-    currentJobStatus = local[K.activeJobStatus] || "PENDING";
-    const message = local[K.activeJobMessage] || undefined;
-    jobStartedAtMs =
-      typeof local[K.activeJobStartedAt] === "number"
-        ? local[K.activeJobStartedAt]
-        : null;
-    lastJobPollTick =
-      typeof local[K.activeJobPollTick] === "number"
-        ? local[K.activeJobPollTick]
-        : null;
-    generationUiActive = BandiJobCoordinator.isJobInProgress(
-      currentJobStatus,
-      trackStates,
-    );
-
-    if (jobPanel) {
-      jobPanel.hidden = false;
-      const elapsedSec =
-        typeof local[K.activeJobStartedAt] === "number" &&
-        local[K.activeJobStartedAt] > 0
-          ? Math.max(
-              0,
-              Math.floor((Date.now() - local[K.activeJobStartedAt]) / 1000),
-            )
-          : undefined;
-      await renderJob(currentJobStatus, { message, elapsedSec });
-    }
-    updateInstrumentTabsVisibility();
-    renderAllInstrumentTabs();
-
-    if (currentJobStatus === "FAILED") {
-      generationUiActive = false;
-      updateInstrumentTabsVisibility();
-    } else if (currentJobStatus === "DONE") {
-      generationUiActive = false;
-      updateInstrumentTabsVisibility();
-      if (autoDownloadPdf && jobAutoDownloadHandledForId !== currentJobId) {
-        jobAutoDownloadHandledForId = currentJobId;
-        void requestJobPdfDownload(false).then((res) => {
-          if (res?.ok && !res?.skipped) {
-            const count = typeof res.count === "number" ? res.count : 1;
-            void renderJob("DONE", {
-              message: `악보가 준비되었습니다. 결과 ${count}개 파일을 PC로 받는 중입니다.`,
-            });
-            return;
-          }
-          if (res?.skipped && res.reason === "auto_download_off") {
-            void renderJob("DONE", {
-              message: "악보가 준비되었습니다. 자동 다운로드가 꺼져 있습니다.",
-            });
-            return;
-          }
-          void renderJob("DONE", {
-            message: "악보가 준비되었습니다.",
-          });
-        });
-      } else {
-        await renderJob(currentJobStatus, {
-          message: "악보가 준비되었습니다.",
-        });
-      }
-    }
-
-    if (BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates)) {
-      startProgressAnimation();
-    } else {
-      stopProgressAnimation();
-    }
-
-    syncSourceUrlFromPage();
-  }
-
-  function setSubmitDisabled(disabled) {
-    if (!submitJobBtn) return;
-    submitJobBtn.disabled = disabled;
-    useCurrentTabBtn.disabled = disabled;
-    refreshStatusBtn.disabled = disabled || currentJobId == null;
-  }
-
-  async function loadBandiAccessToken() {
-    const local = await storageLocalGet({
-      [BANDI_ACCESS_TOKEN_KEY]: null,
-      [LEGACY_GOOGLE_TOKEN_KEY]: null,
-    });
-    const primary =
-      typeof local[BANDI_ACCESS_TOKEN_KEY] === "string" &&
-      local[BANDI_ACCESS_TOKEN_KEY].length > 0
-        ? local[BANDI_ACCESS_TOKEN_KEY]
-        : null;
-    const legacy =
-      typeof local[LEGACY_GOOGLE_TOKEN_KEY] === "string" &&
-      local[LEGACY_GOOGLE_TOKEN_KEY].length > 0
-        ? local[LEGACY_GOOGLE_TOKEN_KEY]
-        : null;
-    bandiAccessToken = primary || legacy;
-  }
-
-  function renderAccountStatus(email) {
-    if (!accountStatusEl) return;
-    if (bandiAccessToken) {
-      accountStatusEl.textContent = email ? `로그인됨: ${email}` : "로그인됨";
-      googleLogoutBtn.hidden = false;
-      googleLoginBtn.hidden = true;
-    } else {
-      accountStatusEl.textContent = "로그인 필요";
-      googleLogoutBtn.hidden = true;
-      googleLoginBtn.hidden = false;
-    }
-  }
-
-  function stopOAuthPoll() {
-    if (oauthPollTimer != null) {
-      clearInterval(oauthPollTimer);
-      oauthPollTimer = null;
-    }
-  }
-
-  function startOAuthPoll() {
-    stopOAuthPoll();
-    oauthPollTimer = setInterval(() => {
-      void applyAuthUiAfterLogin();
-    }, 600);
-  }
-
-  function showOAuthWaiting(message) {
-    if (!jobPanel) return;
-    jobPanel.hidden = false;
-    void renderJob("PENDING", { message });
-    startOAuthPoll();
-  }
-
-  async function applyAuthUiAfterLogin() {
-    await refreshAuthState();
-    if (!bandiAccessToken) return;
-    stopOAuthPoll();
-    await syncJobStateFromStorage();
-  }
-
-  async function readStoredUserEmail() {
-    const metaStored = await storageLocalGet({ [BACKEND_USER_META_KEY]: null });
-    const meta = metaStored[BACKEND_USER_META_KEY];
-    if (
-      meta &&
-      typeof meta === "object" &&
-      typeof meta.email === "string" &&
-      meta.email.length > 0
-    ) {
-      return meta.email;
-    }
-    return null;
-  }
-
-  async function refreshAuthState() {
-    await loadBandiAccessToken();
-    let email = null;
-    if (bandiAccessToken) {
-      email = await readStoredUserEmail();
-      if (!email && isExtensionAlive()) {
-        try {
-          const res = await sendExtensionMessage("BANDI_FETCH_AUTH_ME", {
-            token: bandiAccessToken,
-          });
-          if (res?.ok && typeof res.email === "string") {
-            email = res.email;
-          }
-        } catch {
-          // 유튜브 탭에서는 fetch 직접 호출 불가(CORS) — 서비스 워커 경유만 사용
-        }
-      }
-    }
-    renderAccountStatus(email);
-  }
-
-  async function loadSettings() {
-    const stored = await storageSyncGet({
-      autoDownloadPdf: true,
-      autoUploadSheet: false,
-    });
-    autoDownloadPdf = Boolean(stored.autoDownloadPdf);
-    autoUploadSheet = Boolean(stored.autoUploadSheet);
-    if (autoDownloadPdfToggle) autoDownloadPdfToggle.checked = autoDownloadPdf;
-    if (autoUploadSheetToggle) autoUploadSheetToggle.checked = autoUploadSheet;
-    await refreshAuthState();
-  }
-
-  async function saveSettings(next) {
-    const nextAutoDownloadPdf = Boolean(next.autoDownloadPdf);
-    const nextAutoUploadSheet = Boolean(next.autoUploadSheet);
-
-    if (nextAutoUploadSheet && !bandiAccessToken) {
-      startBandiOAuthTab();
-      autoUploadSheet = false;
-      if (autoUploadSheetToggle) autoUploadSheetToggle.checked = false;
-      await storageSyncSet({ autoUploadSheet: false });
-      return;
-    }
-
-    autoDownloadPdf = nextAutoDownloadPdf;
-    autoUploadSheet = nextAutoUploadSheet;
-    await storageSyncSet({ autoDownloadPdf, autoUploadSheet });
-    if (autoDownloadPdfToggle) autoDownloadPdfToggle.checked = autoDownloadPdf;
-    if (autoUploadSheetToggle) autoUploadSheetToggle.checked = autoUploadSheet;
+    await BandiYoutubeRequestPanel.syncJobStateFromStorage();
   }
 
   async function refreshPanelState() {
-    const alive = isExtensionAlive();
-    showReloadNotice(!alive);
-
-    syncSourceUrlFromPage();
-
-    if (!alive) {
-      setSubmitDisabled(false);
+    if (!isExtensionAlive()) {
+      BandiYoutubeRequestPanel.showReloadNotice(true);
       return;
     }
-
-    try {
-      apiBaseUrl = await getResolvedApiBaseUrl();
-      await loadSettings();
-
-      await syncJobStateFromStorage();
-    } catch {
-      showReloadNotice(true);
-    }
-
-    setSubmitDisabled(false);
+    await loadAppearanceSettings();
+    await BandiYoutubeRequestPanel.refreshPanelState();
   }
 
-  async function submitJob() {
-    if (submitting) return;
-    if (!isExtensionAlive()) {
-      showReloadNotice(true);
-      return;
-    }
-
-    syncSourceUrlFromPage();
-    const sourceUrl = BandiJobCoordinator.resolveYoutubeJobUrl(
-      sourceUrlInput.value.trim(),
-      getWatchUrl(),
-    );
-    sourceUrlInput.value = sourceUrl;
-    if (!sourceUrl) {
-      jobPanel.hidden = false;
-      void renderJob("FAILED", { message: "음악 URL을 입력해 주세요." });
-      return;
-    }
-    if (!BandiJobCoordinator.isAcceptableJobUrl(sourceUrl)) {
-      jobPanel.hidden = false;
-      void renderJob("FAILED", {
-        message:
-          "유튜브 영상 주소(watch?v=… 또는 shorts)가 필요합니다. 홈·목록 페이지 URL은 사용할 수 없습니다.",
-      });
-      return;
-    }
-
-    submitting = true;
-    setSubmitDisabled(true);
-    jobAutoDownloadHandledForId = null;
-    currentJobId = null;
-    currentJobTitle =
-      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl) || null;
-    currentJobStatus = "PENDING";
-    generationUiActive = true;
-    jobStartedAtMs = Date.now();
-    lastJobPollTick = Date.now();
-    jobPanel.hidden = false;
-    for (const inst of INSTRUMENTS) {
-      trackStates[inst.id] = { status: "PENDING" };
-    }
-    updateInstrumentTabsVisibility();
-    renderAllInstrumentTabs();
-    startProgressAnimation();
-    void renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
-
-    const videoTitle =
-      currentJobTitle ||
-      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl);
-    chrome.runtime.sendMessage(
-      {
-        type: "BANDI_CREATE_JOB",
-        url: sourceUrl,
-        title: videoTitle || undefined,
+  function bindRequestPanel() {
+    BandiYoutubeRequestPanel.bind({
+      logoUrl: LOGO_URL,
+      iconUrl: ICON_URL,
+      hubProgressColor: HUB_PROGRESS_COLOR,
+      getWatchUrl,
+      getLastHref: () => lastHref,
+      setLastHref: (href) => {
+        lastHref = href;
       },
-      (response) => {
-        submitting = false;
-        setSubmitDisabled(false);
-        const err = chrome.runtime.lastError;
-        if (
-          err?.message?.includes("invalidated") ||
-          err?.message?.includes("Extension context")
-        ) {
-          showReloadNotice(true);
-          return;
-        }
-
-        if (!response?.ok) {
-          finishSheetGeneration();
-          void renderJob("FAILED", {
-            message: response?.error || "요청에 실패했습니다.",
-          });
-          return;
-        }
-
-        currentJobId = response.jobId ?? null;
-        if (currentJobId == null) {
-          finishSheetGeneration();
-          void renderJob("PENDING", {
-            message: "작업이 시작되었습니다. 확장 팝업에서 진행을 확인하세요.",
-          });
-          return;
-        }
-
-        void syncJobStateFromStorage();
+      sendExtensionMessage,
+      storageLocalGet,
+      storageLocalRemove,
+      storageSyncGet,
+      isExtensionAlive,
+      pingExtension,
+      getInstruments: () => INSTRUMENTS,
+      getCurrentJobId: () => currentJobId,
+      setCurrentJobId: (id) => {
+        currentJobId = id;
       },
-    );
+      getCurrentJobTitle: () => currentJobTitle,
+      setCurrentJobTitle: (title) => {
+        currentJobTitle = title;
+      },
+      getCurrentJobStatus: () => currentJobStatus,
+      setCurrentJobStatus: (status) => {
+        currentJobStatus = status;
+      },
+      getTrackStates: () => trackStates,
+      setTrackStatesFromStorage: (tracks) => {
+        trackStates =
+          tracks && typeof tracks === "object"
+            ? tracks
+            : BandiJobCoordinator.buildInitialJobTracks();
+      },
+      setTrackStatus: (instId, state) => {
+        trackStates[instId] = state;
+      },
+      getJobStartedAtMs: () => jobStartedAtMs,
+      setJobStartedAtMs: (ms) => {
+        jobStartedAtMs = ms;
+      },
+      getLastJobPollTick: () => lastJobPollTick,
+      setLastJobPollTick: (tick) => {
+        lastJobPollTick = tick;
+      },
+      isGenerationUiActive: () => generationUiActive,
+      setGenerationUiActive: (active) => {
+        generationUiActive = active;
+      },
+      finishSheetGeneration,
+      startProgressAnimation,
+      stopProgressAnimation,
+      onAfterJobSync: () => {
+        updateInstrumentTabsVisibility();
+        renderAllInstrumentTabs();
+        if (panelOpen && activeTabId && activeTabId !== "main") {
+          renderInstrumentPanel(activeTabId);
+        }
+      },
+      openMainPanel: () => {
+        if (panelOpen && activeTabId === "main") {
+          panelOpen = false;
+          activeTabId = null;
+          applyPanelUi();
+          return;
+        }
+        activeTabId = "main";
+        panelOpen = true;
+        applyPanelUi();
+      },
+    });
   }
 
   async function injectStyles(shadow) {
@@ -1252,18 +910,6 @@
     return iconWrap;
   }
 
-  function bindLogo(img) {
-    img.src = LOGO_URL;
-    img.addEventListener(
-      "error",
-      () => {
-        img.src = ICON_URL;
-        img.classList.add("flagRingHubLogo--fallback");
-      },
-      { once: true },
-    );
-  }
-
   function mountHost() {
     const parent = document.body || document.documentElement;
     parent.appendChild(hostEl);
@@ -1293,6 +939,7 @@
 
     mainPanelWrap = document.createElement("div");
     mainPanelWrap.className = "flagPanel flagPanel--main";
+    BandiYoutubeRequestPanel.build(mainPanelWrap);
 
     instrumentPanelWrap = document.createElement("div");
     instrumentPanelWrap.className = "flagPanel flagPanel--instrument";
@@ -1311,173 +958,31 @@
     instProgressTrack.appendChild(instrumentProgressBar);
     instrumentStatusText = document.createElement("p");
     instrumentStatusText.className = "statusText";
+    instrumentPreviewSection = document.createElement("section");
+    instrumentPreviewSection.className = "instrumentPreview";
+    instrumentPreviewSection.hidden = true;
+    const instrumentPreviewTab = document.createElement("div");
+    instrumentPreviewTab.className = "instrumentPreviewTab";
+    instrumentPreviewTab.textContent = "PDF 미리보기";
+    const instrumentPreviewBody = document.createElement("div");
+    instrumentPreviewBody.className = "instrumentPreviewBody";
+    instrumentPreviewFrame = document.createElement("iframe");
+    instrumentPreviewFrame.className = "instrumentPreviewFrame";
+    instrumentPreviewFrame.title = "악보 PDF 미리보기";
+    instrumentPreviewFrame.hidden = true;
+    instrumentPreviewHint = document.createElement("p");
+    instrumentPreviewHint.className = "instrumentPreviewHint";
+    instrumentPreviewHint.hidden = true;
+    instrumentPreviewBody.append(instrumentPreviewFrame, instrumentPreviewHint);
+    instrumentPreviewSection.append(instrumentPreviewTab, instrumentPreviewBody);
     instrumentShell.append(
       instrumentTitleEl,
       instrumentMetaEl,
       instProgressTrack,
       instrumentStatusText,
+      instrumentPreviewSection,
     );
     instrumentPanelWrap.appendChild(instrumentShell);
-
-    const shell = document.createElement("main");
-    shell.className = "shell";
-
-    reloadNoticeEl = document.createElement("p");
-    reloadNoticeEl.className = "reloadNotice";
-    reloadNoticeEl.hidden = true;
-    reloadNoticeEl.innerHTML = "";
-    reloadNoticeEl.append(
-      document.createTextNode(
-        "확장을 업데이트했습니다. 아래 버튼으로 이 페이지를 새로고침해 주세요.",
-      ),
-    );
-    const reloadPageBtn = document.createElement("button");
-    reloadPageBtn.type = "button";
-    reloadPageBtn.className = "linkButton";
-    reloadPageBtn.style.marginLeft = "6px";
-    reloadPageBtn.textContent = "새로고침";
-    reloadPageBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      location.reload();
-    });
-    reloadNoticeEl.append(document.createElement("br"), reloadPageBtn);
-
-    const header = document.createElement("header");
-    header.className = "header";
-    const brand = document.createElement("div");
-    brand.className = "brand";
-    const brandLogo = document.createElement("img");
-    brandLogo.className = "brandLogo";
-    brandLogo.alt = "BANDI";
-    bindLogo(brandLogo);
-    brand.appendChild(brandLogo);
-    header.appendChild(brand);
-
-    const urlPanel = document.createElement("section");
-    urlPanel.className = "panel";
-    const field = document.createElement("label");
-    field.className = "field";
-    const fieldLabel = document.createElement("span");
-    fieldLabel.textContent = "음악 URL";
-    sourceUrlInput = document.createElement("textarea");
-    sourceUrlInput.rows = 3;
-    sourceUrlInput.spellcheck = false;
-    sourceUrlInput.placeholder = `https://www.youtube.com/watch?v=… (최대 ${Math.round(BandiJobCoordinator.MAX_JOB_DURATION_SECONDS / 60)}분)`;
-    field.append(fieldLabel, sourceUrlInput);
-
-    const actions = document.createElement("div");
-    actions.className = "actions";
-    useCurrentTabBtn = document.createElement("button");
-    useCurrentTabBtn.type = "button";
-    useCurrentTabBtn.className = "secondary";
-    useCurrentTabBtn.textContent = "현재 탭";
-    submitJobBtn = document.createElement("button");
-    submitJobBtn.type = "button";
-    submitJobBtn.className = "primary";
-    submitJobBtn.textContent = "전송";
-    actions.append(useCurrentTabBtn, submitJobBtn);
-    urlPanel.append(field, actions);
-
-    const settingsPanel = document.createElement("section");
-    settingsPanel.className = "panel settingsPanel";
-    settingsPanel.setAttribute("aria-label", "설정");
-
-    const pdfRow = document.createElement("label");
-    pdfRow.className = "toggleRow";
-    const pdfText = document.createElement("span");
-    pdfText.className = "toggleText";
-    pdfText.innerHTML =
-      "<strong>PDF 자동 다운로드</strong><small>완료 시 현재 기기에 PDF를 자동으로 받습니다.</small>";
-    autoDownloadPdfToggle = document.createElement("input");
-    autoDownloadPdfToggle.type = "checkbox";
-    autoDownloadPdfToggle.className = "toggle";
-    pdfRow.append(pdfText, autoDownloadPdfToggle);
-
-    const uploadRow = document.createElement("label");
-    uploadRow.className = "toggleRow";
-    const uploadText = document.createElement("span");
-    uploadText.className = "toggleText";
-    uploadText.innerHTML =
-      "<strong>내 계정에 악보 자동 업로드</strong><small>Google 로그인(확장) 후 사용 가능합니다.</small>";
-    autoUploadSheetToggle = document.createElement("input");
-    autoUploadSheetToggle.type = "checkbox";
-    autoUploadSheetToggle.className = "toggle";
-    uploadRow.append(uploadText, autoUploadSheetToggle);
-
-    const accountRow = document.createElement("div");
-    accountRow.className = "accountRow";
-    accountStatusEl = document.createElement("span");
-    accountStatusEl.className = "accountStatus";
-    accountStatusEl.textContent = "로그인 필요";
-    const accountActions = document.createElement("div");
-    accountActions.className = "accountActions";
-    googleLoginBtn = document.createElement("button");
-    googleLoginBtn.type = "button";
-    googleLoginBtn.className = "linkButton";
-    googleLoginBtn.textContent = "Google 로그인";
-    googleLogoutBtn = document.createElement("button");
-    googleLogoutBtn.type = "button";
-    googleLogoutBtn.className = "linkButton";
-    googleLogoutBtn.textContent = "로그아웃";
-    googleLogoutBtn.hidden = true;
-    accountActions.append(googleLoginBtn, googleLogoutBtn);
-    accountRow.append(accountStatusEl, accountActions);
-    settingsPanel.append(pdfRow, uploadRow, accountRow);
-
-    jobPanel = document.createElement("section");
-    jobPanel.className = "jobPanel";
-    jobPanel.hidden = true;
-
-    const jobHeader = document.createElement("div");
-    jobHeader.className = "jobHeader";
-    jobLabel = document.createElement("span");
-    jobLabel.textContent = "대기 중";
-    jobMeta = document.createElement("span");
-    jobMeta.textContent = "작업 -";
-    jobHeader.append(jobLabel, jobMeta);
-
-    const progressTrack = document.createElement("div");
-    progressTrack.className = "progressTrack";
-    progressTrack.setAttribute("aria-hidden", "true");
-    progressBar = document.createElement("div");
-    progressBar.className = "progressBar";
-    progressTrack.appendChild(progressBar);
-
-    statusText = document.createElement("p");
-    statusText.className = "statusText";
-    statusText.textContent = "준비됨";
-
-    const jobActions = document.createElement("div");
-    jobActions.className = "jobActions";
-    refreshStatusBtn = document.createElement("button");
-    refreshStatusBtn.type = "button";
-    refreshStatusBtn.className = "linkButton";
-    refreshStatusBtn.textContent = "새로고침";
-    cancelJobBtn = document.createElement("button");
-    cancelJobBtn.type = "button";
-    cancelJobBtn.className = "linkButton linkButton--danger";
-    cancelJobBtn.textContent = "작업 중단";
-    cancelJobBtn.hidden = true;
-    dismissJobBtn = document.createElement("button");
-    dismissJobBtn.type = "button";
-    dismissJobBtn.className = "linkButton";
-    dismissJobBtn.textContent = "닫기";
-    dismissJobBtn.hidden = true;
-    downloadPdfBtn = document.createElement("button");
-    downloadPdfBtn.type = "button";
-    downloadPdfBtn.className = "linkButton";
-    downloadPdfBtn.textContent = "결과 다운로드";
-    downloadPdfBtn.hidden = true;
-    jobActions.append(
-      cancelJobBtn,
-      refreshStatusBtn,
-      downloadPdfBtn,
-      dismissJobBtn,
-    );
-    jobPanel.append(jobHeader, progressTrack, statusText, jobActions);
-
-    shell.append(reloadNoticeEl, header, urlPanel, settingsPanel, jobPanel);
-    mainPanelWrap.appendChild(shell);
 
     flagRing = document.createElement("div");
     flagRing.className = "flagRing";
@@ -1529,107 +1034,53 @@
     mainTabBtn.className = "flagRingHub";
     mainTabBtn.setAttribute("aria-label", "Bandi");
     mainTabBtn.setAttribute("aria-expanded", "false");
-    const tabImg = document.createElement("img");
-    tabImg.className = "flagRingHubLogo";
-    tabImg.alt = "Bandi";
-    bindLogo(tabImg);
-    mainTabBtn.appendChild(tabImg);
+    hubDuckWrap = document.createElement("span");
+    hubDuckWrap.className = "flagRingHubDuck";
+    hubDuckImg = document.createElement("img");
+    hubDuckImg.className = "flagRingHubDuck__img";
+    hubDuckImg.alt = "";
+    hubDuckImg.draggable = false;
+    hubDuckImg.src = extUrl(DUCK_HUB_ASSET);
+    hubDuckWrap.appendChild(hubDuckImg);
+
+    hubIconDiscWrap = document.createElement("span");
+    hubIconDiscWrap.className = "flagRingHubIconDisc";
+    hubIconDiscWrap.hidden = true;
+    const hubIconBg = document.createElement("span");
+    hubIconBg.className = "flagRingHubIconDisc__bg";
+    hubIconBg.setAttribute("aria-hidden", "true");
+    hubIconLogoImg = document.createElement("img");
+    hubIconLogoImg.className = "flagRingHubIconDisc__logo";
+    hubIconLogoImg.alt = "Bandi";
+    hubIconLogoImg.draggable = false;
+    hubIconLogoImg.src = extUrl(ICON_HUB_LOGO_ASSET);
+    hubIconLogoImg.addEventListener(
+      "error",
+      () => {
+        hubIconLogoImg.src = extUrl(ICON_HUB_FALLBACK_ASSET);
+        hubIconLogoImg.classList.add("flagRingHubIconDisc__logo--fallback");
+      },
+      { once: true },
+    );
+    hubIconDiscWrap.append(hubIconBg, hubIconLogoImg);
+
+    mainTabBtn.append(hubDuckWrap, hubIconDiscWrap);
     mainTabBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      openTab("main");
+      BandiYoutubeRequestPanel.openFromHub();
     });
     hubCoreEl.append(hubProgressEl, mainTabBtn);
     flagRing.append(flagRingArc, hubCoreEl);
-    layoutRingItems();
     bindRingHover();
+    applyHubAppearance();
 
     flagRoot.append(mainPanelWrap, instrumentPanelWrap, flagRing);
     shadow.appendChild(flagRoot);
     mountHost();
     window[INIT_GUARD_KEY] = SCRIPT_VERSION;
 
-    shell.addEventListener("click", (e) => e.stopPropagation());
     instrumentShell.addEventListener("click", (e) => e.stopPropagation());
-
-    useCurrentTabBtn.addEventListener("click", () => {
-      syncSourceUrlFromPage();
-    });
-
-    submitJobBtn.addEventListener("click", () => {
-      void submitJob();
-    });
-
-    cancelJobBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      void cancelActiveJob();
-    });
-
-    dismissJobBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      void dismissActiveJob();
-    });
-
-    downloadPdfBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      void (async () => {
-        downloadPdfBtn.disabled = true;
-        const prev = downloadPdfBtn.textContent;
-        downloadPdfBtn.textContent = "다운로드 중…";
-        await requestJobPdfDownload(true);
-        downloadPdfBtn.textContent = prev;
-        downloadPdfBtn.disabled = false;
-      })();
-    });
-
-    refreshStatusBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      void (async () => {
-        await refreshAuthState();
-        stopOAuthPoll();
-        await refreshActiveJobStatus();
-        if (currentJobStatus === "DONE" && autoDownloadPdf) {
-          await requestJobPdfDownload(true);
-        }
-      })();
-    });
-
-    autoDownloadPdfToggle.addEventListener("change", () => {
-      void saveSettings({
-        autoDownloadPdf: autoDownloadPdfToggle.checked,
-        autoUploadSheet,
-      });
-    });
-
-    autoUploadSheetToggle.addEventListener("change", () => {
-      void saveSettings({
-        autoDownloadPdf,
-        autoUploadSheet: autoUploadSheetToggle.checked,
-      });
-    });
-
-    googleLoginBtn.addEventListener("click", () => {
-      startBandiOAuthTab();
-    });
-
-    googleLogoutBtn.addEventListener("click", async () => {
-      bandiAccessToken = null;
-      await storageLocalRemove([
-        BANDI_ACCESS_TOKEN_KEY,
-        LEGACY_GOOGLE_TOKEN_KEY,
-        BACKEND_USER_META_KEY,
-      ]);
-      if (autoUploadSheet) {
-        autoUploadSheet = false;
-        autoUploadSheetToggle.checked = false;
-        await storageSyncSet({ autoUploadSheet: false });
-      }
-      renderAccountStatus();
-    });
 
     document.addEventListener("click", (e) => {
       if (!panelOpen || !hostEl) return;
@@ -1644,9 +1095,7 @@
 
     generationUiActive = false;
     initTrackStatesIdle();
-    updateInstrumentTabsVisibility();
-    syncSourceUrlFromPage();
-    showReloadNotice(!isExtensionAlive());
+    rememberPageHref();
     setupStorageListeners();
     void refreshPanelState();
   }
@@ -1655,21 +1104,11 @@
     if (!isExtensionAlive()) return;
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (
-          areaName === "local" &&
-          (changes[BANDI_ACCESS_TOKEN_KEY] || changes[BACKEND_USER_META_KEY])
-        ) {
-          void applyAuthUiAfterLogin();
-          return;
-        }
-        if (
-          areaName === "sync" &&
-          (changes[SYNC_API_BASE_KEY] ||
-            changes.autoDownloadPdf ||
-            changes.autoUploadSheet)
-        ) {
-          void refreshPanelState();
-          return;
+        if (areaName === "sync") {
+          const hubModeKey = S?.SYNC_KEYS.flagHubMode ?? "flagHubMode";
+          if (changes[hubModeKey]) {
+            void loadAppearanceSettings();
+          }
         }
         if (areaName === "local") {
           const K = BandiJobCoordinator.STORAGE_KEYS;
@@ -1698,7 +1137,7 @@
         ? BandiJobCoordinator.normalizeJobUrl(nextHref)
         : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
     if (href === lastHref) return;
-    syncSourceUrlFromPage(href);
+    rememberPageHref(href);
   }
 
   function watchNavigation() {
@@ -1716,6 +1155,7 @@
 
   async function init() {
     if (window !== window.top) return;
+    bindRequestPanel();
     await buildUi();
     watchNavigation();
   }

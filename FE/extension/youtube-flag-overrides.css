@@ -1,13 +1,18 @@
-/* 유튜브 플래그 — 중앙 Bandi 허브 + hover 반원 액션링 */
+/* 유튜브 플래그 — 오리 빼꼼 허브 + hover 반원 액션링 */
 :host {
-  --ring-hub: 58px;
+  --ring-hub: 138px;
+  --duck-height: 150px;
+  --duck-peek-visible: 80px;
+  --duck-lift: 24px;
+  --icon-hub-size: 68px;
+  --icon-peek-visible: 40px;
   --ring-item: 40px;
   --ring-radius: 88px;
   --ring-pad: 10px;
   --ring-bleed: 14px;
   --ring-stroke-width: 2px;
-  --flag-offset-right: calc(var(--ring-hub) / -2);
-  --flag-offset-bottom: 68px;
+  --flag-offset-right: -18px;
+  --flag-offset-bottom: 90px;
   --ring-shift: 0px;
   --ring-spread: 0;
   position: fixed;
@@ -16,7 +21,12 @@
   z-index: 2147483647;
   overflow: visible;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
     sans-serif;
   color-scheme: dark;
   pointer-events: none;
@@ -48,7 +58,10 @@
   position: relative;
   z-index: 1;
   width: calc(var(--ring-pad) * 2 + var(--ring-radius) + var(--ring-hub));
-  height: calc(var(--ring-pad) * 2 + var(--ring-radius) * 2 + var(--ring-item) + var(--ring-bleed));
+  height: calc(
+    var(--ring-pad) * 2 + var(--ring-radius) * 2 + var(--ring-item) +
+      var(--ring-bleed)
+  );
   min-height: 0;
   padding: 0;
   pointer-events: auto;
@@ -86,18 +99,24 @@
   opacity: 0;
 }
 
-/* ── Bandi 허브 뇌부: 진행 링 + 버튼이 한 컨테이너에서 같이 이동 ── */
+.flagRing.flagRing--peek {
+  left: 0;
+}
+
+.flagRing.flagRing--peek::before {
+  opacity: 0 !important;
+}
+
+/* ── 허브(오리 / 아이콘 링) 공통 ── */
 .flagRingHubCore {
   --progress: 0;
-  --progress-color: #76d391;
+  --progress-color: #86efac;
   --ring-hub-ring: 2px;
   position: absolute;
   left: auto;
-  right: calc(var(--hub-core-right, var(--ring-pad)) - var(--ring-hub-ring));
-  bottom: calc(var(--hub-core-bottom, 0px) - var(--ring-hub-ring));
+  right: var(--hub-core-right, 0px);
+  bottom: var(--hub-core-bottom, 0px);
   z-index: 10;
-  width: calc(var(--ring-hub) + var(--ring-hub-ring) * 2);
-  height: calc(var(--ring-hub) + var(--ring-hub-ring) * 2);
   margin: 0;
   padding: 0;
   pointer-events: auto;
@@ -106,12 +125,30 @@
   -webkit-backface-visibility: hidden;
 }
 
-.flagRingHubProgress {
+.flagRingHubCore--duck {
+  bottom: calc(var(--hub-core-bottom, 0px) + var(--duck-lift, 24px));
+  width: var(--ring-hub);
+  height: var(--duck-height, 150px);
+  z-index: 1;
+}
+
+.flagRingHubCore--icon {
+  width: var(--icon-hub-size, 68px);
+  height: var(--icon-hub-size, 68px);
+}
+
+.flagRingHubCore--duck .flagRingHubProgress {
+  display: none !important;
+}
+
+.flagRingHubCore--icon .flagRingHubProgress {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   pointer-events: none;
-  z-index: 0;
+  z-index: 2;
 }
 
 .flagRingHubProgress::before {
@@ -145,54 +182,140 @@
 
 .flagRingHub {
   position: absolute;
-  left: var(--ring-hub-ring);
-  top: var(--ring-hub-ring);
+  inset: 0;
   z-index: 1;
-  width: var(--ring-hub);
-  height: var(--ring-hub);
+  width: 100%;
+  height: 100%;
   margin: 0;
-  padding: 9px;
-  border: 1px solid #3f3f46;
-  border-radius: 50%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
   cursor: pointer;
-  background: #18181c;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
+  background: transparent;
+  box-shadow: none;
+  display: block;
+  overflow: visible;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transition: border-color 0.2s ease;
+  transition: filter 0.2s ease;
   pointer-events: auto;
+}
+
+.flagRingHub--duck::before {
+  content: "";
+  position: absolute;
+  right: -8px;
+  bottom: 6px;
+  z-index: 0;
+  width: 78px;
+  height: 22px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.2) 0%,
+    rgba(0, 0, 0, 0.08) 42%,
+    transparent 72%
+  );
+  transform: rotate(-12deg);
+  filter: blur(1px);
 }
 
 .flagRingHub:hover,
 .flagRingHub:focus-visible {
-  border-color: #6b7280;
   outline: none;
 }
 
-.flagRingHub--active {
-  border-color: #a1a1aa !important;
+/* ── 오리 허브 (빼꼼) ── */
+.flagRingHubDuck {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
 }
 
-.flagRingHubLogo {
-  position: relative;
-  z-index: 1;
+.flagRingHubDuck[hidden],
+.flagRingHubIconDisc[hidden] {
+  display: none !important;
+}
+
+.flagRingHubDuck__img {
+  --duck-rotate: -60deg;
+  --duck-scale: 1.1;
+  --duck-img-shadow: drop-shadow(-2px 4px 6px rgba(0, 0, 0, 0.14));
+  position: absolute;
+  right: -80px;
+  bottom: 14px;
   display: block;
-  width: 100%;
+  width: calc(100% + 66px);
   height: auto;
-  max-height: 100%;
+  max-height: 108%;
   object-fit: contain;
+  object-position: right bottom;
   pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform: rotate(var(--duck-rotate)) scale(var(--duck-scale));
+  transform-origin: 88% 92%;
+  filter: var(--duck-img-shadow);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
 
-.flagRingHubLogo.flagRingHubLogo--fallback {
-  width: 34px;
-  height: 34px;
+.flagRingHub--active.flagRingHub--duck .flagRingHubDuck__img {
+  filter: var(--duck-img-shadow)
+    drop-shadow(0 0 0 2px rgba(134, 239, 172, 0.45));
+}
+
+/* ── 아이콘 링 허브 (검정 원형 + 로고) ── */
+.flagRingHubIconDisc {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-hub-size, 68px);
+  height: var(--icon-hub-size, 68px);
+  pointer-events: none;
+}
+
+.flagRingHubIconDisc__bg {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: #18181c;
+  border: 1px solid #3f3f46;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+
+.flagRingHubIconDisc__logo {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 50px;
+  height: auto;
+  max-height: 50px;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.flagRingHubIconDisc__logo--fallback {
+  width: 44px;
+  height: 44px;
+}
+
+.flagRingHub--active.flagRingHub--icon .flagRingHubIconDisc__bg {
+  border-color: #a1a1aa;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.32),
+    0 0 0 2px rgba(134, 239, 172, 0.45);
 }
 
 /* ── 악기 반원 ── */
@@ -248,7 +371,9 @@
   transition-delay: var(--ring-stagger, 0s), var(--ring-stagger, 0s), 0s;
 }
 
-.flagRing:not(:hover):not(.flagRing--hover):not(:has(.flagRingItem:hover)):not(:has(.flagRingHubCore:hover)):not(:has(.flagRingHub:hover))
+.flagRing:not(:hover):not(.flagRing--hover):not(:has(.flagRingItem:hover)):not(
+    :has(.flagRingHubCore:hover)
+  ):not(:has(.flagRingHub:hover))
   .flagRingItem {
   opacity: 0;
   pointer-events: none;
@@ -412,7 +537,9 @@
   display: none;
   opacity: 0;
   transform: translateY(8px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
 }
 
 .flagPanel--main {
@@ -420,9 +547,14 @@
   max-width: min(372px, calc(100vw - 72px));
 }
 
+/* 오리 허브 — 요청 패널을 허브에 더 가깝게 */
+.flagRoot:has(.flagRing--hub-duck) .flagPanel--main {
+  --flag-panel-offset: -120px;
+}
+
 .flagPanel--instrument {
-  width: 280px;
-  max-width: min(280px, calc(100vw - 72px));
+  width: 300px;
+  max-width: min(300px, calc(100vw - 72px));
 }
 
 .flagRoot.is-expanded .flagPanel--visible {
@@ -438,6 +570,17 @@
 
 .flagPanel--main .shell {
   padding-right: 18px;
+}
+
+.flagPanel--main .requestPanelFooter {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid #343640;
+}
+
+.flagPanel--main .requestPanelSettingsBtn {
+  width: 100%;
+  height: 36px;
 }
 
 .flagPanel .jobPanel,
@@ -491,6 +634,55 @@
   margin: 0;
   font-size: 11px;
   color: #a6a8b2;
+}
+
+.instrumentPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.instrumentPreviewTab {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(134, 239, 172, 0.14);
+  color: #86efac;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.instrumentPreviewBody {
+  position: relative;
+  height: 220px;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid rgba(113, 113, 122, 0.45);
+  background: #111114;
+}
+
+.instrumentPreviewFrame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.instrumentPreviewHint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 12px;
+  color: #a6a8b2;
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .reloadNotice {

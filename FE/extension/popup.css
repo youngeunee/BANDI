@@ -70,10 +70,47 @@ body {
 
 }
 
+.statusMessage {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
 .settingsPanel {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.hubModeFieldset {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hubModeLegend {
+  padding: 0 4px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #d8dae2;
+}
+
+.hubModeOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.hubModeOption input {
+  accent-color: var(--accent);
 }
 
 .toggleRow {

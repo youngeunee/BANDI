@@ -54,14 +54,7 @@ async function getStoredJobLabel(jobId) {
 }
 
 async function clearActiveJobAfterPdfDownload(jobId) {
-  const K = C.STORAGE_KEYS;
-  const local = await chrome.storage.local.get({ [K.activeJobId]: null });
-  if (local[K.activeJobId] != null && String(local[K.activeJobId]) !== String(jobId)) {
-    return;
-  }
   const label = await getStoredJobLabel(jobId);
-  await chrome.storage.local.remove(C.JOB_LOCAL_KEYS);
-  stopJobPolling();
   notify("Bandi", `결과 다운로드 완료 (${label})`);
 }
 
@@ -385,12 +378,17 @@ async function readResponsePayload(response) {
   return text ? JSON.parse(text) : null;
 }
 
-async function createJob(sourceUrl) {
+async function createJob(sourceUrl, title) {
   const base = await getResolvedApiBaseUrl();
+  const body = { url: sourceUrl };
+  const trimmedTitle = String(title ?? "").trim();
+  if (trimmedTitle) {
+    body.title = trimmedTitle;
+  }
   const response = await fetch(buildApiUrl(base, "/api/v1/jobs"), {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ url: sourceUrl }),
+    body: JSON.stringify(body),
   });
   const payload = await readResponsePayload(response);
   if (!response.ok) {
@@ -452,7 +450,7 @@ function authHeaders(token) {
 }
 
 /**
- * 기존 GET result-url / results/result-urls 가 saveIfAuthenticated 를 수행합니다.
+ * job outputs(musicxml 파트) 전체를 내 악보에 저장합니다.
  * @returns {Promise<{ ok: true, mode: "multi", count: number } | { ok: true, mode: "primary" }>}
  */
 async function registerJobScoresForUser(jobId, token) {
@@ -464,6 +462,26 @@ async function registerJobScoresForUser(jobId, token) {
   const base = await getResolvedApiBaseUrl();
   const id = encodeURIComponent(String(jobId));
   const headers = authHeaders(accessToken);
+
+  const libraryResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/library`), {
+    method: "POST",
+    headers,
+  });
+  const libraryBody = await readResponsePayload(libraryResponse);
+  if (libraryResponse.ok) {
+    const savedCount =
+      typeof libraryBody?.savedCount === "number"
+        ? libraryBody.savedCount
+        : typeof libraryBody?.saved_count === "number"
+          ? libraryBody.saved_count
+          : 0;
+    if (savedCount > 1) {
+      return { ok: true, mode: "multi", count: savedCount };
+    }
+    if (savedCount === 1) {
+      return { ok: true, mode: "primary" };
+    }
+  }
 
   const multiResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/results/result-urls`), {
     method: "GET",
@@ -482,9 +500,47 @@ async function registerJobScoresForUser(jobId, token) {
   });
   const singleBody = await readResponsePayload(singleResponse);
   if (!singleResponse.ok) {
-    throw new Error(singleBody?.message || singleBody?.error || "내 계정에 악보를 저장하지 못했습니다.");
+    const errMsg =
+      libraryBody?.message ||
+      libraryBody?.error ||
+      singleBody?.message ||
+      singleBody?.error ||
+      "내 계정에 악보를 저장하지 못했습니다.";
+    throw new Error(errMsg);
   }
   return { ok: true, mode: "primary" };
+}
+
+async function resolveInstrumentPreviewFile(jobId, instrumentId, token) {
+  const outputKey = C.INSTRUMENT_OUTPUT_KEYS[instrumentId];
+  if (!outputKey) {
+    throw new Error("알 수 없는 악기입니다.");
+  }
+  const files = await fetchResultDownloadFiles(jobId, token);
+  const xmlFallbackKey =
+    typeof outputKey === "string" && outputKey.endsWith("_pdf")
+      ? outputKey.replace(/_pdf$/, "_musicxml")
+      : null;
+  const file =
+    files.find((item) => item?.name === outputKey) ||
+    files.find((item) => String(item?.name ?? "").toLowerCase() === outputKey) ||
+    (xmlFallbackKey
+      ? files.find((item) => item?.name === xmlFallbackKey)
+      : null);
+  if (!file) {
+    throw new Error("이 악기 결과 파일이 없습니다.");
+  }
+  const fileName =
+    typeof file.fileName === "string" && file.fileName.length > 0
+      ? file.fileName
+      : outputKey;
+  const isPdf = /\.pdf$/i.test(fileName);
+  return {
+    downloadUrl: file.downloadUrl,
+    fileName,
+    isPdf,
+    outputKey,
+  };
 }
 
 async function fetchResultDownloadFiles(jobId, token) {
@@ -509,6 +565,11 @@ function resolveDownloadFilename(jobId, file) {
     return file.fileName;
   }
   const safeName = String(file?.name || "result").replace(/[^a-zA-Z0-9._-]+/g, "_");
+  const nameLower = String(file?.name ?? "").toLowerCase();
+  const urlLower = String(file?.downloadUrl ?? "").toLowerCase();
+  if (nameLower.endsWith("_pdf") || urlLower.includes(".pdf")) {
+    return `bandi-${jobId}-${safeName}.pdf`;
+  }
   return `bandi-${jobId}-${safeName}.musicxml`;
 }
 
@@ -670,7 +731,7 @@ async function runCreateJobFromUrl(url, options = {}) {
     throw err;
   }
 
-  const payload = await createJob(trimmed);
+  const payload = await createJob(trimmed, options.title);
   const jobId = payload?.jobId ?? null;
   if (jobId) {
     const K = C.STORAGE_KEYS;
@@ -847,6 +908,42 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (message?.type === "BANDI_OPEN_POPUP") {
+    void (async () => {
+      try {
+        let windowId = sender.tab?.windowId;
+        if (sender.tab?.id != null) {
+          try {
+            const tab = await chrome.tabs.get(sender.tab.id);
+            windowId = tab.windowId;
+          } catch {
+            // sender.tab.windowId 사용
+          }
+        }
+        if (typeof windowId === "number") {
+          await chrome.action.openPopup({ windowId });
+        } else {
+          await chrome.action.openPopup();
+        }
+        sendResponse({ ok: true });
+      } catch {
+        try {
+          await chrome.windows.create({
+            url: chrome.runtime.getURL("popup.html"),
+            type: "popup",
+            width: 380,
+            height: 560,
+            focused: true,
+          });
+          sendResponse({ ok: true, fallback: "window" });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          sendResponse({ ok: false, error: msg });
+        }
+      }
+    })();
+    return true;
+  }
   if (message?.type === "BANDI_OPEN_OAUTH") {
     void (async () => {
       try {
@@ -867,6 +964,31 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           await chrome.storage.local.set({ [BANDI_ACCESS_TOKEN_KEY]: token });
         }
         sendResponse({ ok: true });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_GET_INSTRUMENT_PREVIEW") {
+    void (async () => {
+      try {
+        const K = C.STORAGE_KEYS;
+        const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+        const jobId = message.jobId ?? local[K.activeJobId];
+        const instrumentId = String(message.instrumentId ?? "").trim();
+        if (jobId == null) {
+          sendResponse({ ok: false, error: "jobId가 없습니다." });
+          return;
+        }
+        if (!instrumentId) {
+          sendResponse({ ok: false, error: "instrumentId가 없습니다." });
+          return;
+        }
+        const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
+        const preview = await resolveInstrumentPreviewFile(jobId, instrumentId, token);
+        sendResponse({ ok: true, ...preview });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         sendResponse({ ok: false, error: msg });

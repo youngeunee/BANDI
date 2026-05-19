@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Bandi</title>
+    <title>Bandi 설정</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
@@ -14,28 +14,17 @@
         </div>
       </header>
 
-      <p id="oauthSetupWarn" class="setupWarn" role="status" hidden></p>
-
-      <section class="panel">
-        <label class="field">
-          <span>음악 URL</span>
-          <textarea
-            id="sourceUrl"
-            rows="3"
-            spellcheck="false"
-            placeholder="https://www.youtube.com/watch?v=..."
-          ></textarea>
-        </label>
-
-        <div class="actions">
-          <button id="useCurrentTab" class="secondary" type="button">
-            현재 탭
-          </button>
-          <button id="submitJob" class="primary" type="button">전송</button>
-        </div>
-      </section>
+      <p id="statusMessage" class="statusMessage" role="status" hidden></p>
 
       <section class="panel settingsPanel" aria-label="설정">
+        <div class="accountRow">
+          <span id="accountStatus" class="accountStatus">로그인 필요</span>
+          <div class="accountActions">
+            <button id="googleLogin" class="linkButton" type="button">Google 로그인</button>
+            <button id="googleLogout" class="linkButton" type="button" hidden>로그아웃</button>
+          </div>
+        </div>
+
         <label class="toggleRow">
           <span class="toggleText">
             <strong>결과 자동 다운로드</strong>
@@ -46,51 +35,28 @@
 
         <label class="toggleRow">
           <span class="toggleText">
-            <strong>내 계정에 악보 자동 업로드</strong>
-            <small>Google 로그인(확장) 후 사용 가능합니다.</small>
+            <strong>악보 자동 업로드</strong>
+            <small>로그인 후 내 계정에 악보를 저장합니다.</small>
           </span>
           <input id="autoUploadSheet" class="toggle" type="checkbox" />
         </label>
 
-        <div class="accountRow">
-          <span id="accountStatus" class="accountStatus">로그인 필요</span>
-          <div class="accountActions">
-            <button id="googleLogin" class="linkButton" type="button">Google 로그인</button>
-            <button id="googleLogout" class="linkButton" type="button" hidden>로그아웃</button>
-          </div>
-        </div>
-      </section>
+        <fieldset class="hubModeFieldset">
+          <legend class="hubModeLegend">YouTube 허브 UI</legend>
+          <label class="hubModeOption">
+            <input type="radio" name="flagHubMode" value="duck" />
+            <span>오리 빼꼼</span>
+          </label>
+          <label class="hubModeOption">
+            <input type="radio" name="flagHubMode" value="icon" />
+            <span>아이콘 링</span>
+          </label>
+        </fieldset>
 
-      <section id="jobPanel" class="jobPanel" hidden>
-        <div class="jobHeader">
-          <span id="jobLabel">대기 중</span>
-          <span id="jobMeta">작업 -</span>
-        </div>
-
-        <div class="progressTrack" aria-hidden="true">
-          <div id="progressBar" class="progressBar"></div>
-        </div>
-
-        <p id="statusText" class="statusText">준비됨</p>
-
-        <div class="jobActions">
-          <button id="cancelJob" class="linkButton linkButton--danger" type="button" hidden>
-            작업 중단
-          </button>
-          <button id="refreshStatus" class="linkButton" type="button">
-            새로고침
-          </button>
-          <button id="dismissJob" class="linkButton" type="button" hidden>
-            닫기
-          </button>
-          <button id="downloadPdf" class="linkButton" type="button" hidden>
-            결과 다운로드
-          </button>
-        </div>
       </section>
     </main>
 
-    <script src="bandi-job-coordinator.js"></script>
+    <script src="extension-settings.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

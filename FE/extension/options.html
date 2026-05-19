@@ -31,24 +31,38 @@
       <section class="toggles" aria-label="동작 설정">
         <label class="toggleRow">
           <span class="toggleText">
-            <strong>PDF 자동 다운로드</strong>
-            <small>작업 완료 시 현재 기기에 PDF 다운로드를 자동으로 시작합니다.</small>
+            <strong>결과 자동 다운로드</strong>
+            <small>작업 완료 시 악보 파일을 자동으로 받습니다.</small>
           </span>
           <input id="autoDownloadPdf" class="toggle" type="checkbox" />
         </label>
 
         <label class="toggleRow">
           <span class="toggleText">
-            <strong>내 계정에 악보 자동 업로드</strong>
-            <small>로그인한 사용자만 사용할 수 있습니다. (서버 업로드 API 연동 필요)</small>
+            <strong>악보 자동 업로드</strong>
+            <small>로그인한 사용자만 사용할 수 있습니다.</small>
           </span>
           <input id="autoUploadSheet" class="toggle" type="checkbox" />
         </label>
+
+        <fieldset class="hubModeFieldset">
+          <legend class="hubModeLegend">YouTube 허브 UI</legend>
+          <label class="hubModeOption">
+            <input type="radio" name="flagHubMode" value="duck" />
+            <span>오리 빼꼼</span>
+          </label>
+          <label class="hubModeOption">
+            <input type="radio" name="flagHubMode" value="icon" />
+            <span>아이콘 링</span>
+          </label>
+        </fieldset>
+
       </section>
 
       <button id="save" type="button">저장</button>
       <p id="message" role="status"></p>
     </main>
+    <script src="extension-settings.js"></script>
     <script src="options.js"></script>
   </body>
 </html>
