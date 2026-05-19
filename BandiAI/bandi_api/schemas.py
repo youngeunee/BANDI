@@ -13,6 +13,7 @@ class JobRequest(BaseModel):
     source_url: Optional[str] = Field(default=None, alias="sourceUrl")
     bucket: Optional[str] = None
     key: Optional[str] = None
+    title: Optional[str] = None
 
 
 class JobRecord(BaseModel):
