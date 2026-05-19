@@ -25,9 +25,11 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
@@ -213,9 +215,11 @@ public class JobController {
         }
 
         MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
+        musicJobService.mergeStemOutputsFromAiIfMissing(job);
         musicJobService.ensureScoreResultsFromOutputs(job);
         Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
 
+        Set<String> savedOutputKeys = new HashSet<>();
         int saved = 0;
         for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
             if (!isPdfScoreResult(scoreResult)) {
@@ -223,22 +227,28 @@ public class JobController {
             }
             if (scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult)) {
                 saved++;
+                if (StringUtils.hasText(scoreResult.getOutputKey())) {
+                    savedOutputKeys.add(scoreResult.getOutputKey().trim());
+                }
             }
         }
-        if (saved == 0 && !outputs.isEmpty()) {
-            for (Map.Entry<String, String> entry : outputs.entrySet()) {
-                if (!JobOutputFileNames.isPdfDownloadOutput(entry.getKey(), entry.getValue(), outputs)) {
-                    continue;
-                }
-                if (scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
-                        principal,
-                        job,
-                        entry.getKey(),
-                        entry.getValue(),
-                        job.getThumbnailUrl()
-                )) {
-                    saved++;
-                }
+        for (Map.Entry<String, String> entry : outputs.entrySet()) {
+            String outputKey = entry.getKey();
+            if (!StringUtils.hasText(outputKey) || savedOutputKeys.contains(outputKey.trim())) {
+                continue;
+            }
+            if (!JobOutputFileNames.isPdfDownloadOutput(outputKey, entry.getValue(), outputs)) {
+                continue;
+            }
+            if (scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
+                    principal,
+                    job,
+                    outputKey,
+                    entry.getValue(),
+                    job.getThumbnailUrl()
+            )) {
+                saved++;
+                savedOutputKeys.add(outputKey.trim());
             }
         }
         if (saved == 0) {

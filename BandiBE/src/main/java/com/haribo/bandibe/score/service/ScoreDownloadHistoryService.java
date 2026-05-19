@@ -125,10 +125,10 @@ public class ScoreDownloadHistoryService {
         String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), normalizedKey, resultUrl);
         Long userId = principal.getId();
 
-        for (UserDownloadedScore existing : userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(userId, job.getId())) {
-            if (!normalizedKey.equals(existing.getOutputKey())) {
-                continue;
-            }
+        UserDownloadedScore existing = userDownloadedScoreRepository
+                .findByUser_IdAndMusicJob_IdAndOutputKey(userId, job.getId(), normalizedKey)
+                .orElse(null);
+        if (existing != null) {
             existing.updateTarget(
                     fileName,
                     resultUrl,

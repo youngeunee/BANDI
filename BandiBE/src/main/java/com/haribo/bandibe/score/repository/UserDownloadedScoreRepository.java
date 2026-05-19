@@ -11,6 +11,8 @@ public interface UserDownloadedScoreRepository extends JpaRepository<UserDownloa
 
     Optional<UserDownloadedScore> findByUser_IdAndMusicJob_Id(Long userId, Long musicJobId);
 
+    Optional<UserDownloadedScore> findByUser_IdAndMusicJob_IdAndOutputKey(Long userId, Long musicJobId, String outputKey);
+
     Optional<UserDownloadedScore> findByUser_IdAndScoreResult_Id(Long userId, Long scoreResultId);
 
     List<UserDownloadedScore> findAllByUser_IdAndMusicJob_Id(Long userId, Long musicJobId);

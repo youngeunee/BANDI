@@ -67,6 +67,15 @@ public class MusicJobService {
         return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
     }
 
+    /**
+     * library·뷰어·다운로드 전에 stem URL을 outputs_json에 병합합니다.
+     * AI 폴링 응답에 stemUrls가 없어도 기존 stem_*는 유지합니다.
+     */
+    @Transactional
+    public void mergeStemOutputsFromAiIfMissing(MusicJob job) {
+        refreshStemOutputsIfMissing(job);
+    }
+
     /** 완료 job에 stem URL이 비어 있으면 AI 상태에서 한 번 더 병합합니다 (배포·구버전 데이터 복구). */
     private void refreshStemOutputsIfMissing(MusicJob job) {
         if (job.getStatus() != JobStatus.DONE) {
@@ -104,6 +113,7 @@ public class MusicJobService {
     public MusicJob getResultPdfAvailableJob(Long jobId) {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, true);
+        mergeStemOutputsFromAiIfMissing(job);
         if (job.getStatus() != JobStatus.DONE) {
             throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result is not ready.");
         }
