@@ -65,7 +65,7 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
     seen: set[Path] = set()
 
     for name, value in sorted(outputs.items()):
-        if not name.endswith("_musicxml"):
+        if not name.endswith("_musicxml") and not name.endswith("_pdf"):
             continue
         path = Path(value)
         if not path.is_file():
@@ -75,9 +75,9 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
         key = f"{prefix}/{path.name}"
         uploaded[name] = upload_file_to_s3(path, bucket=bucket, key=key)
 
-    # Fallback: upload any MusicXML generated under the job folder even if it was
+    # Fallback: upload any MusicXML/PDF generated under the job folder even if it was
     # not listed in outputs for some reason.
-    for path in sorted(job_dir.rglob("*.musicxml")):
+    for path in sorted([*job_dir.rglob("*.musicxml"), *job_dir.rglob("*.pdf")]):
         resolved = path.resolve()
         if resolved in seen:
             continue
@@ -87,4 +87,23 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
 
     if not uploaded:
         raise FileNotFoundError(f"No MusicXML files found to upload for job={job_id}: {job_dir}")
+    return uploaded
+
+
+def upload_job_stem_results(job_id: str, job_dir: Path, job: dict) -> dict[str, str]:
+    bucket = str(job.get("bucket") or config.S3_RESULT_BUCKET).strip()
+    if not bucket:
+        raise ValueError("S3 result bucket is empty. Set BANDI_RESULT_BUCKET or pass bucket.")
+
+    prefix = _result_prefix(job_id, job)
+    job_dir = Path(job_dir).resolve()
+    uploaded: dict[str, str] = {}
+
+    for path in sorted(job_dir.glob("stems/**/*.wav")):
+        if not path.is_file():
+            continue
+        key = f"{prefix}/stems/{path.name}"
+        stem_name = path.stem  # e.g. "drums", "vocals", "bass"
+        uploaded[stem_name] = upload_file_to_s3(path, bucket=bucket, key=key)
+
     return uploaded

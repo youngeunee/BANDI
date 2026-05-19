@@ -1,14 +1,24 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
+import subprocess
+import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
 
 from bandi_api import config
+
+
+def _sanitize_title(title: str) -> str:
+    slug = re.sub(r"[^\w\-]", "_", title.strip())
+    slug = re.sub(r"_+", "_", slug).strip("_")
+    return slug or "untitled"
 
 
 def _ensure_dir(path: Path) -> None:
@@ -209,12 +219,18 @@ def _run_guitar(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs
     bpm = float(analysis["bpm"])
 
     chord_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_guitar_chords.mid"
-    _chord_result, generated_chord_midi = process_guitar_chordmini(
+    chord_result, generated_chord_midi = process_guitar_chordmini(
         input_audio=guitar_wav,
         work_dir=job_dir,
         bpm=bpm,
     )
     _move_path(generated_chord_midi, chord_midi)
+
+    chords_json = _raw_midi_dir(job_dir) / f"{stem_dir.name}_guitar_chords.json"
+    chords_json.write_text(
+        json.dumps(chord_result.get("chords", []), ensure_ascii=False),
+        encoding="utf-8",
+    )
 
     melody_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_guitar_melody.mid"
     extract_melody_midi_basic_pitch(
@@ -225,6 +241,7 @@ def _run_guitar(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs
     return {
         "raw_guitar_chords_midi": chord_midi,
         "raw_guitar_melody_midi": melody_midi,
+        "guitar_chords_json": chords_json,
     }
 
 
@@ -286,6 +303,17 @@ def _run_piano(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         chord_midi=str(chord_midi) if chord_midi.is_file() else None,
     )
     return {"piano_raw_midi": raw_midi, "piano_midi": playable_midi}
+
+
+def _with_retry(fn, *args, max_attempts: int = 3, delay: float = 2.0, **kwargs):
+    for attempt in range(max_attempts):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            if attempt == max_attempts - 1:
+                raise
+            print(f"[bandi-ai] retrying {fn.__name__} attempt={attempt + 1}/{max_attempts} error={exc}", flush=True)
+            time.sleep(delay)
 
 
 def _move_path(src: Path, dst: Path) -> Path:
@@ -514,26 +542,165 @@ def _drum_pitch_priority(pitch: int) -> int:
     }
     return priority.get(int(pitch), 99)
 
-def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path]) -> dict[str, Path]:
+def _set_musicxml_title(xml_path: Path, title: str) -> None:
+    if not Path(xml_path).is_file():
+        return
+    tree = ET.parse(str(xml_path))
+    root = tree.getroot()
+
+    work = root.find("work")
+    if work is None:
+        work = ET.Element("work")
+        root.insert(0, work)
+    wt = work.find("work-title")
+    if wt is None:
+        wt = ET.SubElement(work, "work-title")
+    wt.text = title
+
+    mt = root.find("movement-title")
+    if mt is None:
+        children = list(root)
+        insert_at = next(
+            (i + 1 for i, c in enumerate(children) if c.tag.rpartition("}")[2] == "work"),
+            0,
+        )
+        mt = ET.Element("movement-title")
+        root.insert(insert_at, mt)
+    mt.text = title
+
+    tree.write(str(xml_path), encoding="utf-8", xml_declaration=True)
+
+
+def _musicxml_to_pdf(xml_path: Path, pdf_path: Path) -> Path:
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "xvfb-run", "-a",
+        config.MUSESCORE_BIN, "-o", str(pdf_path), str(xml_path),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=config.MUSESCORE_TIMEOUT)
+    if result.returncode != 0 or not pdf_path.is_file():
+        raise RuntimeError(
+            f"MuseScore PDF export failed (exit={result.returncode}): {result.stderr.strip()}"
+        )
+    return pdf_path
+
+
+_STEP_ALTER: dict[str, tuple[str, int]] = {
+    "C": ("C", 0), "C#": ("C", 1), "DB": ("D", -1),
+    "D": ("D", 0), "D#": ("D", 1), "EB": ("E", -1),
+    "E": ("E", 0), "F": ("F", 0), "F#": ("F", 1),
+    "GB": ("G", -1), "G": ("G", 0), "G#": ("G", 1),
+    "AB": ("A", -1), "A": ("A", 0), "A#": ("A", 1),
+    "BB": ("B", -1), "B": ("B", 0),
+}
+
+_KIND_MAP: dict[str, str] = {
+    "": "major", "maj": "major",
+    "min": "minor", "m": "minor",
+    "dim": "diminished", "aug": "augmented",
+    "sus2": "suspended-second", "sus4": "suspended-fourth",
+    "7": "dominant", "dom7": "dominant",
+    "maj7": "major-seventh", "m7": "minor-seventh",
+}
+
+
+def _build_harmony_element(chord_label: str) -> ET.Element | None:
+    label = (chord_label or "").strip().split("/")[0]
+    if not label or label.upper() in ("N", "NC", "X"):
+        return None
+    root_txt, _, qual = label.partition(":")
+    root_txt = root_txt.strip().upper().replace("♯", "#").replace("♭", "B")
+    step_alter = _STEP_ALTER.get(root_txt)
+    if step_alter is None:
+        return None
+    step, alter = step_alter
+    kind = _KIND_MAP.get(qual.strip().lower(), "major")
+    harmony = ET.Element("harmony")
+    root_el = ET.SubElement(harmony, "root")
+    ET.SubElement(root_el, "root-step").text = step
+    if alter != 0:
+        ET.SubElement(root_el, "root-alter").text = str(alter)
+    ET.SubElement(harmony, "kind").text = kind
+    return harmony
+
+
+def _inject_harmony(xml_path: Path, chords: list[dict], bpm: float, beats_per_bar: int = 4) -> None:
+    if not chords or not Path(xml_path).is_file():
+        return
+    quarter_sec = 60.0 / max(float(bpm), 1.0)
+    bar_sec = quarter_sec * beats_per_bar
+    sorted_chords = sorted(chords, key=lambda c: float(c.get("start", 0)))
+
+    def chord_at(t: float) -> str | None:
+        label = None
+        for c in sorted_chords:
+            if float(c.get("start", 0)) <= t + 1e-3:
+                label = str(c.get("chord", "N"))
+            else:
+                break
+        return label
+
+    tree = ET.parse(str(xml_path))
+    root = tree.getroot()
+    for part in root.iter():
+        if part.tag.rpartition("}")[2] != "part":
+            continue
+        for measure in part:
+            if measure.tag.rpartition("}")[2] != "measure":
+                continue
+            measure_num = int(measure.get("number", 1))
+            label = chord_at((measure_num - 1) * bar_sec)
+            if not label:
+                continue
+            harmony_el = _build_harmony_element(label)
+            if harmony_el is None:
+                continue
+            children = list(measure)
+            insert_at = len(children)
+            for i, child in enumerate(children):
+                if child.tag.rpartition("}")[2] in ("note", "direction"):
+                    insert_at = i
+                    break
+            measure.insert(insert_at, harmony_el)
+        break  # first part only
+    tree.write(str(xml_path), encoding="utf-8", xml_declaration=True)
+
+
+def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outputs: dict[str, Path], *, title: str) -> dict[str, Path]:
     bpm = float(analysis["bpm"])
     beat_division = int(analysis.get("beatDivision", config.BEAT_DIVISION))
+    beats_per_bar = int(analysis.get("beats", config.DEFAULT_BEATS))
     drum_xml = outputs.get("drums_musicxml")
     score_dir = job_dir / "score"
     guitar_score_dir = score_dir / "guitar"
     exported: dict[str, Path] = {}
 
+    chords_json_path = outputs.get("guitar_chords_json")
+    chords: list[dict] = []
+    if chords_json_path is not None and Path(chords_json_path).is_file():
+        chords = json.loads(Path(chords_json_path).read_text(encoding="utf-8"))
+    melody_harmony_injected = False
+
     if outputs.get("vocal_melody_midi"):
         from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
 
-        xml = score_dir / f"{stem_dir.name}_vocal_melody.musicxml"
+        xml = score_dir / f"{title}_vocal_melody.musicxml"
         exported["vocal_melody_musicxml"] = melody_midi_to_musicxml(
             outputs["vocal_melody_midi"], xml, tempo_bpm=bpm
+        )
+        _set_musicxml_title(exported["vocal_melody_musicxml"], title)
+        if chords:
+            _inject_harmony(exported["vocal_melody_musicxml"], chords, bpm, beats_per_bar)
+            melody_harmony_injected = True
+        exported["vocal_melody_pdf"] = _musicxml_to_pdf(
+            exported["vocal_melody_musicxml"],
+            score_dir / f"{title}_vocal_melody.pdf",
         )
 
     if outputs.get("guitar_chords_midi"):
         from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
 
-        xml = guitar_score_dir / f"{stem_dir.name}_guitar_chords.musicxml"
+        xml = guitar_score_dir / f"{title}_guitar_chords.musicxml"
         exported["guitar_chords_musicxml"] = melody_midi_to_guitar_musicxml(
             outputs["guitar_chords_midi"],
             xml,
@@ -547,7 +714,7 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
     if outputs.get("guitar_melody_midi"):
         from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
 
-        xml = guitar_score_dir / f"{stem_dir.name}_guitar_melody.musicxml"
+        xml = guitar_score_dir / f"{title}_guitar_melody.musicxml"
         exported["guitar_melody_musicxml"] = melody_midi_to_guitar_musicxml(
             outputs["guitar_melody_midi"],
             xml,
@@ -560,12 +727,12 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
     if outputs.get("bass_midi"):
         from export_bass_tab_pyin import midi_to_tab_notes, write_tab_musicxml
 
-        xml = score_dir / f"{stem_dir.name}_bass.musicxml"
+        xml = score_dir / f"{title}_bass.musicxml"
         tab_notes = midi_to_tab_notes(midi_path=outputs["bass_midi"], bpm=bpm, max_fret=12)
         write_tab_musicxml(
             tab_notes=tab_notes,
             output_xml=xml,
-            title=f"{stem_dir.name} Bass",
+            title=f"{title} Bass",
             bpm=bpm,
             beats=int(analysis["beats"]),
             beat_type=int(analysis["beatType"]),
@@ -576,11 +743,15 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
     if outputs.get("piano_midi"):
         from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
 
-        xml = score_dir / f"{stem_dir.name}_piano_playable.musicxml"
+        xml = score_dir / f"{title}_piano.musicxml"
         exported["piano_musicxml"] = melody_midi_to_musicxml(outputs["piano_midi"], xml, tempo_bpm=bpm)
+        _set_musicxml_title(exported["piano_musicxml"], title)
 
     if drum_xml is not None and Path(drum_xml).is_file():
-        exported["drums_musicxml"] = Path(drum_xml)
+        drum_xml_dest = score_dir / f"{title}_drums.musicxml"
+        if Path(drum_xml).resolve() != drum_xml_dest.resolve():
+            shutil.copy2(str(drum_xml), str(drum_xml_dest))
+        exported["drums_musicxml"] = drum_xml_dest
 
     full_score_parts = [
         exported.get("vocal_melody_musicxml"),
@@ -590,10 +761,17 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
         exported.get("drums_musicxml"),
         exported.get("piano_musicxml"),
     ]
-    full_score_path = score_dir / f"{stem_dir.name}_full_score.musicxml"
+    full_score_path = score_dir / f"{title}_full_score.musicxml"
     merged = _merge_musicxml_parts([p for p in full_score_parts if p is not None], full_score_path)
     if merged is not None:
         exported["full_score_musicxml"] = merged
+        _set_musicxml_title(merged, title)
+        if chords and not melody_harmony_injected:
+            _inject_harmony(merged, chords, bpm, beats_per_bar)
+        exported["full_score_pdf"] = _musicxml_to_pdf(
+            merged,
+            score_dir / f"{title}_full_score.pdf",
+        )
 
     return exported
 
@@ -677,22 +855,23 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
     stage("SEPARATING_STEMS")
     stem_dir = _separate_stems(source_mp3, job_dir)
 
+    title = _sanitize_title(str(job.get("title") or source_mp3.stem or stem_dir.name))
+
     stage("ANALYZING_RHYTHM")
     analysis = _analyze_rhythm(source_mp3, stem_dir)
 
     outputs: dict[str, Path] = {"source_mp3": source_mp3}
 
-    stage("TRANSCRIBING_DRUMS")
-    outputs.update(_run_drums(stem_dir, job_dir, analysis))
-
-    stage("TRANSCRIBING_VOCAL_MELODY")
-    outputs.update(_run_vocal_melody(stem_dir, job_dir, analysis))
-
-    stage("TRANSCRIBING_GUITAR")
-    outputs.update(_run_guitar(stem_dir, job_dir, analysis, outputs))
-
-    stage("TRANSCRIBING_BASS")
-    outputs.update(_run_bass(stem_dir, job_dir, analysis))
+    stage("TRANSCRIBING_PARTS")
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        f_drums = executor.submit(_with_retry, _run_drums, stem_dir, job_dir, analysis)
+        f_vocal = executor.submit(_with_retry, _run_vocal_melody, stem_dir, job_dir, analysis)
+        f_guitar = executor.submit(_with_retry, _run_guitar, stem_dir, job_dir, analysis, dict(outputs))
+        f_bass = executor.submit(_with_retry, _run_bass, stem_dir, job_dir, analysis)
+        outputs.update(f_drums.result())
+        outputs.update(f_vocal.result())
+        outputs.update(f_guitar.result())
+        outputs.update(f_bass.result())
 
     stage("QUANTIZING_PARTS_TO_GRID")
     outputs.update(_quantize_parts_to_grid(stem_dir, job_dir, analysis, outputs))
@@ -704,10 +883,10 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
     outputs.update(_run_piano(stem_dir, job_dir, analysis))
 
     stage("EXPORTING_SCORES")
-    outputs.update(_export_scores(stem_dir, job_dir, analysis, outputs))
+    outputs.update(_export_scores(stem_dir, job_dir, analysis, outputs, title=title))
 
     stage("FINALIZING")
-    outputs["manifest"] = _write_manifest(job_dir, source_mp3.stem or stem_dir.name, analysis, outputs)
+    outputs["manifest"] = _write_manifest(job_dir, title, analysis, outputs)
 
     return analysis, {key: str(path) for key, path in sorted(outputs.items())}
 

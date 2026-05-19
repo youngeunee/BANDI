@@ -35,12 +35,14 @@ def create_job(client: redis.Redis, request: JobRequest) -> dict[str, Any]:
         "url": source,
         "bucket": request.bucket,
         "key": request.key,
+        "title": request.title,
         "status": "PENDING",
         "stage": "QUEUED",
         "s3Url": None,
         "errorMessage": None,
         "analysis": None,
         "outputs": None,
+        "stemUrls": None,
         "updatedAt": _now(),
     }
     save_job(client, payload)
@@ -67,6 +69,7 @@ def update_job(
     error_message: Optional[str] = None,
     analysis: Optional[dict[str, Any]] = None,
     outputs: Optional[dict[str, str]] = None,
+    stem_urls: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     payload = get_job(client, job_id)
     if payload is None:
@@ -81,6 +84,7 @@ def update_job(
             "errorMessage": None,
             "analysis": None,
             "outputs": None,
+            "stemUrls": None,
         }
     if status is not None:
         payload["status"] = status
@@ -94,5 +98,7 @@ def update_job(
         payload["analysis"] = analysis
     if outputs is not None:
         payload["outputs"] = outputs
+    if stem_urls is not None:
+        payload["stemUrls"] = stem_urls
     return save_job(client, payload)
 

@@ -6,7 +6,7 @@ import time
 from bandi_api import config
 from bandi_api.job_store import get_job, redis_client, update_job
 from bandi_api.pipeline import run_pipeline
-from bandi_api.s3_upload import upload_job_musicxml_results
+from bandi_api.s3_upload import upload_job_musicxml_results, upload_job_stem_results
 
 
 def process_one(job_id: str) -> None:
@@ -26,7 +26,9 @@ def process_one(job_id: str) -> None:
 
         analysis, outputs = run_pipeline(job, stage_callback=on_stage)
         update_job(client, job_id, status="PROCESSING", stage="UPLOADING_RESULT")
-        musicxml_urls = upload_job_musicxml_results(job_id, config.WORK_DIR / job_id, job, outputs)
+        job_dir = config.WORK_DIR / job_id
+        musicxml_urls = upload_job_musicxml_results(job_id, job_dir, job, outputs)
+        stem_urls = upload_job_stem_results(job_id, job_dir, job)
         s3_url = musicxml_urls.get("full_score_musicxml") or next(iter(musicxml_urls.values()))
         update_job(
             client,
@@ -36,6 +38,7 @@ def process_one(job_id: str) -> None:
             s3_url=s3_url,
             analysis=analysis,
             outputs=musicxml_urls,
+            stem_urls=stem_urls,
         )
         print(f"[bandi-ai-worker] done job={job_id}", flush=True)
     except Exception as exc:
