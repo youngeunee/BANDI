@@ -201,6 +201,9 @@ def _run_vocal_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -
         with_lyrics=True,
         bpm=bpm,
         correct_octave=True,
+        use_bve=config.VOCAL_MELODY_USE_BVE,
+        bve_model=config.VOCAL_MELODY_BVE_MODEL,
+        bve_device=config.VOCAL_MELODY_BVE_DEVICE,
     )
     _move_path(generated_midi, midi_path)
     return {"raw_vocal_melody_midi": midi_path}
@@ -719,6 +722,10 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
             monophonic_onset=False,
             guitar_friendly=False,
         )
+        exported["guitar_chords_pdf"] = _musicxml_to_pdf(
+            exported["guitar_chords_musicxml"],
+            guitar_score_dir / f"{title}_guitar_chords.pdf",
+        )
 
     if outputs.get("guitar_melody_midi"):
         from bandi_score.guitar.from_melody import melody_midi_to_guitar_musicxml
@@ -731,6 +738,10 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
             drum_musicxml_path=drum_xml,
             beat_division=beat_division,
             guitar_friendly=True,
+        )
+        exported["guitar_melody_pdf"] = _musicxml_to_pdf(
+            exported["guitar_melody_musicxml"],
+            guitar_score_dir / f"{title}_guitar_melody.pdf",
         )
 
     if outputs.get("bass_midi"):
@@ -748,6 +759,10 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
             fill_rest_divisions=3,
         )
         exported["bass_musicxml"] = xml
+        exported["bass_pdf"] = _musicxml_to_pdf(
+            exported["bass_musicxml"],
+            score_dir / f"{title}_bass.pdf",
+        )
 
     if outputs.get("piano_midi"):
         from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
@@ -755,12 +770,20 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
         xml = score_dir / f"{title}_piano.musicxml"
         exported["piano_musicxml"] = melody_midi_to_musicxml(outputs["piano_midi"], xml, tempo_bpm=bpm)
         _set_musicxml_title(exported["piano_musicxml"], title)
+        exported["piano_pdf"] = _musicxml_to_pdf(
+            exported["piano_musicxml"],
+            score_dir / f"{title}_piano.pdf",
+        )
 
     if drum_xml is not None and Path(drum_xml).is_file():
         drum_xml_dest = score_dir / f"{title}_drums.musicxml"
         if Path(drum_xml).resolve() != drum_xml_dest.resolve():
             shutil.copy2(str(drum_xml), str(drum_xml_dest))
         exported["drums_musicxml"] = drum_xml_dest
+        exported["drums_pdf"] = _musicxml_to_pdf(
+            exported["drums_musicxml"],
+            score_dir / f"{title}_drums.pdf",
+        )
 
     full_score_parts = [
         exported.get("vocal_melody_musicxml"),
