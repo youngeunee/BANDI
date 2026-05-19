@@ -128,29 +128,12 @@ public class MusicJobService {
                 return;
             }
 
-            if (aiJobClient.isEnabled()) {
-                reconcileWithAiPipeline(job, workerStatus);
-                return;
-            }
-
-            applyWorkerStatus(job, workerStatus);
-            saveScoreResultsIfMissing(job, workerStatus.scoreResults());
+            reconcileWithAiPipeline(job, workerStatus);
         } catch (JobException exception) {
             if (required) {
                 throw exception;
             }
         }
-    }
-
-    private void applyWorkerStatus(MusicJob job, WorkerJobStatusResponse workerStatus) {
-        job.updateStatus(
-                workerStatus.status(),
-                normalizeNullable(workerStatus.s3Url()),
-                normalizeNullable(workerStatus.thumbnailUrl()),
-                job.getDuration(),
-                normalizeNullable(workerStatus.errorMessage()),
-                normalizeNullable(workerStatus.title())
-        );
     }
 
     private void reconcileWithAiPipeline(MusicJob job, WorkerJobStatusResponse workerStatus) {
@@ -285,14 +268,6 @@ public class MusicJobService {
                         normalizeNullable(result.thumbnailUrl())
                 ))
                 .forEach(scoreResultRepository::save);
-    }
-
-    private void saveScoreResultsIfMissing(MusicJob job, List<ScoreResultRequest> results) {
-        if (results == null || !scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()).isEmpty()) {
-            return;
-        }
-
-        replaceScoreResults(job, results);
     }
 
     private void syncScoreResultsFromOutputs(MusicJob job, Map<String, String> outputs, String thumbnailUrl) {

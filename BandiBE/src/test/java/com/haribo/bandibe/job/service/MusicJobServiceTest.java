@@ -48,35 +48,11 @@ class MusicJobServiceTest {
     }
 
     @Test
-    void verifyResultPdfAvailableAllowsWorkerDoneJobWhenAiDisabled() {
+    void verifyResultPdfAvailableWaitsForAiDone() {
         MusicJob job = MusicJob.pending("https://example.com/music");
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
         when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
-        when(aiJobClient.isEnabled()).thenReturn(false);
-        when(workerJobClient.getStatus(1L))
-                .thenReturn(new WorkerJobStatusResponse(
-                        "1",
-                        "https://example.com/music",
-                        "Sample Video",
-                        JobStatus.DONE,
-                        "https://example.com/result.mp3",
-                        "https://example.com/thumbnail.png",
-                        null,
-                        null
-                ));
-
-        assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
-        verify(aiJobClient, never()).ensureSubmitted(1L, "https://example.com/result.mp3");
-    }
-
-    @Test
-    void verifyResultPdfAvailableWaitsForAiDoneWhenAiEnabled() {
-        MusicJob job = MusicJob.pending("https://example.com/music");
-        ReflectionTestUtils.setField(job, "id", 1L);
-        when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
-        when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
-        when(aiJobClient.isEnabled()).thenReturn(true);
         when(workerJobClient.getStatus(1L))
                 .thenReturn(new WorkerJobStatusResponse(
                         "1",
@@ -110,7 +86,6 @@ class MusicJobServiceTest {
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
         when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
-        when(aiJobClient.isEnabled()).thenReturn(true);
         when(workerJobClient.getStatus(1L))
                 .thenReturn(new WorkerJobStatusResponse(
                         "1",
@@ -143,7 +118,6 @@ class MusicJobServiceTest {
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
         when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(1L)).thenReturn(List.of());
-        when(aiJobClient.isEnabled()).thenReturn(true);
         when(workerJobClient.getStatus(1L))
                 .thenReturn(new WorkerJobStatusResponse(
                         "1",
@@ -175,7 +149,6 @@ class MusicJobServiceTest {
         MusicJob job = MusicJob.pending("https://example.com/music");
         ReflectionTestUtils.setField(job, "id", 1L);
         when(musicJobRepository.findById(1L)).thenReturn(Optional.of(job));
-        when(aiJobClient.isEnabled()).thenReturn(false);
         when(workerJobClient.getStatus(1L))
                 .thenReturn(new WorkerJobStatusResponse(
                         "1",

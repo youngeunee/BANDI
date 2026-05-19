@@ -24,17 +24,10 @@ public class AiJobClient {
     private final RestClient.Builder restClientBuilder;
     private final AiClientProperties aiClientProperties;
 
-    public boolean isEnabled() {
-        return StringUtils.hasText(aiClientProperties.getBaseUrl());
-    }
-
     /**
      * AI job이 없으면 POST /jobs 로 등록하고 응답(동기 s3Url 포함 가능)을 반환합니다.
      */
     public AiJobStatusResponse ensureSubmitted(Long jobId, String mp3Url) {
-        if (!isEnabled()) {
-            return null;
-        }
         AiJobStatusResponse existing = getStatus(jobId);
         if (existing != null) {
             return existing;

@@ -2,7 +2,6 @@ package com.haribo.bandibe.job;
 
 import com.haribo.bandibe.auth.security.UserPrincipal;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
-import com.haribo.bandibe.job.ai.AiJobClient;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
@@ -49,7 +48,6 @@ public class JobController {
     private final ScoreDownloadHistoryService scoreDownloadHistoryService;
     private final S3PresignedFileService s3PresignedFileService;
     private final ResourcePatternResolver resourcePatternResolver;
-    private final AiJobClient aiJobClient;
 
     @PostMapping
     public ResponseEntity<JobCreateResponse> create(@Valid @RequestBody JobCreateRequest request) {
@@ -297,10 +295,6 @@ public class JobController {
             return scoreResults.get(0).getS3Url();
         }
 
-        if (!aiJobClient.isEnabled()) {
-            return uploadTestPdf(job.getId(), resolveResultFileName(job.getId(), null));
-        }
-
         throw new org.springframework.web.server.ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Single result is not available. Use result-downloads or score results endpoints."
@@ -322,14 +316,6 @@ public class JobController {
 
     private boolean isMp3Result(String resultUrl) {
         return resultUrl.toLowerCase(Locale.ROOT).contains(".mp3");
-    }
-
-    private String uploadTestPdf(Long jobId, String fileName) {
-        return s3PresignedFileService.uploadClasspathResource(
-                "pdf/test.pdf",
-                "bandi/uploads/scores/" + jobId + "/" + fileName,
-                "application/pdf"
-        );
     }
 
     private ScoreResultRequest uploadTestScoreResult(Long jobId, String resourceFileName) {
