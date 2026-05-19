@@ -17,14 +17,19 @@ public final class JobOutputPdfResolver {
         String key = outputKey.trim();
         String direct = outputs.get(key);
         if (StringUtils.hasText(direct)) {
-            return direct.trim();
+            String trimmed = direct.trim();
+            return JobOutputFileNames.isPdfOutputEntry(key, trimmed) ? trimmed : null;
         }
         if (key.endsWith("_pdf")) {
             return null;
         }
         String pdfKey = key + "_pdf";
         String pdfUrl = outputs.get(pdfKey);
-        return StringUtils.hasText(pdfUrl) ? pdfUrl.trim() : null;
+        if (!StringUtils.hasText(pdfUrl)) {
+            return null;
+        }
+        String trimmed = pdfUrl.trim();
+        return JobOutputFileNames.isPdfOutputEntry(pdfKey, trimmed) ? trimmed : null;
     }
 
     public static String resolvePdfUrl(String storedResultUrl, Map<String, String> outputs, String partType) {
@@ -38,7 +43,7 @@ public final class JobOutputPdfResolver {
         String pdfKey = ScorePartCatalog.pdfOutputKeyForPartType(partType);
         if (pdfKey != null) {
             String fromPart = outputs.get(pdfKey);
-            if (StringUtils.hasText(fromPart)) {
+            if (StringUtils.hasText(fromPart) && looksLikePdf(fromPart)) {
                 return fromPart.trim();
             }
         }
@@ -55,7 +60,7 @@ public final class JobOutputPdfResolver {
                 }
                 String siblingPdfKey = key.substring(0, key.length() - "_musicxml".length()) + "_pdf";
                 String siblingPdf = outputs.get(siblingPdfKey);
-                if (StringUtils.hasText(siblingPdf)) {
+                if (StringUtils.hasText(siblingPdf) && looksLikePdf(siblingPdf)) {
                     return siblingPdf.trim();
                 }
             }
@@ -64,8 +69,20 @@ public final class JobOutputPdfResolver {
         return null;
     }
 
-    public static boolean looksLikePdf(String urlOrName) {
+    public static boolean looksLikeNonPdf(String urlOrName) {
         if (!StringUtils.hasText(urlOrName)) {
+            return false;
+        }
+        String normalized = urlOrName.trim().toLowerCase(Locale.ROOT);
+        return normalized.contains(".musicxml")
+                || normalized.contains(".mxl")
+                || normalized.contains(".mp3")
+                || normalized.contains(".zip")
+                || (normalized.contains(".mid") && !normalized.contains(".pdf"));
+    }
+
+    public static boolean looksLikePdf(String urlOrName) {
+        if (!StringUtils.hasText(urlOrName) || looksLikeNonPdf(urlOrName)) {
             return false;
         }
         String normalized = urlOrName.trim().toLowerCase(Locale.ROOT);

@@ -50,18 +50,33 @@ public final class JobOutputFileNames {
     }
 
     /**
+     * AI outputs의 {@code *_pdf} 항목이 PDF로 취급 가능한지.
+     * URL에 {@code .pdf}가 없어도 키가 {@code *_pdf}이면 musicxml/mp3/zip 등만 아니면 허용합니다.
+     */
+    public static boolean isPdfOutputEntry(String outputKey, String objectUrl) {
+        if (!StringUtils.hasText(objectUrl)) {
+            return false;
+        }
+        if (looksLikeMusicXmlUrl(objectUrl) || JobOutputPdfResolver.looksLikeNonPdf(objectUrl)) {
+            return false;
+        }
+        String key = normalizeOutputKey(outputKey);
+        if (StringUtils.hasText(key) && key.endsWith("_pdf")) {
+            return true;
+        }
+        return JobOutputPdfResolver.looksLikePdf(objectUrl);
+    }
+
+    /**
      * PDF 다운로드 대상 여부.
      * {@code outputs}에 {@code *_pdf}가 하나라도 있으면 {@code *_pdf} 키만 허용합니다.
      */
     public static boolean isPdfDownloadOutput(String outputKey, String objectUrl, Map<String, String> outputs) {
-        if (!StringUtils.hasText(objectUrl)) {
+        if (!isPdfOutputEntry(outputKey, objectUrl)) {
             return false;
         }
         String key = normalizeOutputKey(outputKey);
         if (StringUtils.hasText(key) && isNonScoreDownloadKey(key)) {
-            return false;
-        }
-        if (looksLikeMusicXmlUrl(objectUrl)) {
             return false;
         }
         if (outputs != null && !outputs.isEmpty() && hasPdfOutputKeys(outputs)) {
@@ -79,9 +94,11 @@ public final class JobOutputFileNames {
 
     private static boolean isNonScoreDownloadKey(String key) {
         return key.endsWith("_musicxml")
+                || key.endsWith("_midi")
                 || "manifest".equals(key)
                 || "source_mp3".equals(key)
-                || key.startsWith("source_");
+                || key.startsWith("source_")
+                || key.startsWith("stem_");
     }
 
     private static boolean looksLikeMusicXmlUrl(String objectUrl) {

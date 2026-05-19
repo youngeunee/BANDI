@@ -7,6 +7,7 @@ import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
+import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
@@ -41,6 +42,9 @@ public class ScoreDownloadHistoryService {
         if (principal == null) {
             return;
         }
+        if (!JobOutputFileNames.isPdfOutputEntry("result", resultUrl)) {
+            return;
+        }
 
         Long userId = principal.getId();
         Long jobId = job.getId();
@@ -64,6 +68,9 @@ public class ScoreDownloadHistoryService {
     @Transactional
     public void saveScoreResultIfAuthenticated(UserPrincipal principal, ScoreResult scoreResult) {
         if (principal == null) {
+            return;
+        }
+        if (!JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url())) {
             return;
         }
 
