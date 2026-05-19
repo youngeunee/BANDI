@@ -265,7 +265,8 @@ public class MusicJobService {
                         normalizeNullable(result.displayName()),
                         normalizeNullable(result.fileName()),
                         normalizeNullable(result.s3Url()),
-                        normalizeNullable(result.thumbnailUrl())
+                        normalizeNullable(result.thumbnailUrl()),
+                        normalizeNullable(result.outputKey())
                 ))
                 .forEach(scoreResultRepository::save);
     }
@@ -277,6 +278,7 @@ public class MusicJobService {
 
         List<ScoreResultRequest> requests = JobOutputsScoreResultSync.toScoreResultRequests(
                 job.getId(),
+                job.getTitle(),
                 outputs,
                 thumbnailUrl
         );
@@ -293,9 +295,10 @@ public class MusicJobService {
         String fileName = normalizeRequired(request.fileName(), "INVALID_SCORE_RESULT", "fileName is required.");
         String s3Url = normalizeRequired(request.s3Url(), "INVALID_SCORE_RESULT", "s3Url is required.");
         String thumbnailUrl = normalizeNullable(request.thumbnailUrl());
+        String outputKey = normalizeNullable(request.outputKey());
 
         scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType).ifPresentOrElse(
-                existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl),
+                existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl, outputKey),
                 () -> {
                     try {
                         scoreResultRepository.save(ScoreResult.create(
@@ -304,11 +307,12 @@ public class MusicJobService {
                                 displayName,
                                 fileName,
                                 s3Url,
-                                thumbnailUrl
+                                thumbnailUrl,
+                                outputKey
                         ));
                     } catch (DataIntegrityViolationException ignored) {
                         scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType)
-                                .ifPresent(existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl));
+                                .ifPresent(existing -> existing.updateFrom(displayName, fileName, s3Url, thumbnailUrl, outputKey));
                     }
                 }
         );

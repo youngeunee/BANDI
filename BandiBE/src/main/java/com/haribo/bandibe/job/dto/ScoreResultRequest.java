@@ -21,6 +21,9 @@ public record ScoreResultRequest(
         String s3Url,
 
         @Size(max = 2048, message = "thumbnailUrl must be 2048 characters or less.")
-        String thumbnailUrl
+        String thumbnailUrl,
+
+        @Size(max = 64, message = "outputKey must be 64 characters or less.")
+        String outputKey
 ) {
 }

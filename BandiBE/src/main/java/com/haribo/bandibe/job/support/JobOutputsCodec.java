@@ -56,6 +56,20 @@ public final class JobOutputsCodec {
 
     public static String resolvePrimaryResultUrl(String s3Url, Map<String, String> outputs) {
         if (outputs != null && !outputs.isEmpty()) {
+            String fullScorePdf = outputs.get("full_score_pdf");
+            if (StringUtils.hasText(fullScorePdf)) {
+                return fullScorePdf.trim();
+            }
+            String anyPdf = outputs.entrySet().stream()
+                    .filter(entry -> entry.getKey().endsWith("_pdf"))
+                    .map(Map.Entry::getValue)
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .findFirst()
+                    .orElse(null);
+            if (StringUtils.hasText(anyPdf)) {
+                return anyPdf;
+            }
             String fullScore = outputs.get("full_score_musicxml");
             if (StringUtils.hasText(fullScore)) {
                 return fullScore.trim();
