@@ -2,7 +2,13 @@
 export type MeScoreDto = {
   id: number;
   jobId: number;
+  scoreResultId?: number | null;
+  partType?: string | null;
+  displayName?: string | null;
+  outputKey?: string | null;
+  instrumentId?: string | null;
   fileName: string;
+  title: string | null;
   sourceUrl: string;
   downloadUrl: string;
   downloadedAt: string;

@@ -15,7 +15,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Bandi",
+    "default_title": "Bandi 설정",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -42,6 +42,8 @@
       ],
       "js": [
         "bandi-job-coordinator.js",
+        "extension-settings.js",
+        "youtube-request-panel.js",
         "youtube-menu-inject.js",
         "youtube-tab-flag.js"
       ],
@@ -71,7 +73,8 @@
         "assets/guitar-instrument.png",
         "assets/drum-kit.png",
         "assets/bass-guitar.png",
-        "assets/piano.png"
+        "assets/piano.png",
+        "assets/hub-duck.png"
       ],
       "matches": [
         "https://www.youtube.com/*",

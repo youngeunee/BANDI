@@ -32,6 +32,7 @@ function toSheetItem(filename: string, mtimeMs: number): SheetListItem {
     updatedAt: mtimeMs,
     updatedAtLabel: formatUpdatedLabel(mtimeMs),
     typeLabel: "PDF",
+    sourceUrl: "",
     assetUrl: mockPdfApiUrl(filename),
   };
 }

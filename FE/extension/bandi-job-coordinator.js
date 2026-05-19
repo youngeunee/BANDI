@@ -4,6 +4,15 @@
 (function (global) {
   const INSTRUMENT_TRACK_IDS = ["guitar1", "guitar2", "drums", "bass", "piano"];
 
+  /** UI 악기 id → job outputs 키 (result-downloads `name`, PDF 우선) */
+  const INSTRUMENT_OUTPUT_KEYS = {
+    guitar1: "guitar_melody_pdf",
+    guitar2: "guitar_chords_pdf",
+    drums: "drums_pdf",
+    bass: "bass_pdf",
+    piano: "piano_pdf",
+  };
+
   const IN_PROGRESS_STATUSES = ["PENDING", "DOWNLOADING", "PROCESSING"];
   const TERMINAL_STATUSES = ["DONE", "FAILED"];
   const JOB_CANCELLED_MESSAGE = "사용자가 작업을 중단했습니다.";
@@ -465,6 +474,7 @@
 
   const api = {
     INSTRUMENT_TRACK_IDS,
+    INSTRUMENT_OUTPUT_KEYS,
     IN_PROGRESS_STATUSES,
     TERMINAL_STATUSES,
     JOB_CANCELLED_MESSAGE,

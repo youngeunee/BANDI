@@ -20,6 +20,9 @@ export const SHEET_LIBRARY_COPY = {
     "제목·파일명·형식에 포함된 글자로 찾습니다. 다른 검색어를 입력해 보세요.",
   sortByDate: "날짜",
   sortByTitle: "제목",
+  folderItemCount: (count: number) => `${count}개`,
+  folderOpen: (label: string) => `${label} 폴더 열기`,
+  folderBack: "목록으로",
 } as const;
 
 /** 악보 생성(업로드) 화면 */

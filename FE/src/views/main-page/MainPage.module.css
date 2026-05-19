@@ -334,6 +334,13 @@
   list-style: none;
   margin: 0;
   padding: 0 0 6.5rem;
+}
+
+.folderIconGrid,
+.folderGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6.5rem;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
   gap: 1.55rem 1.1rem;
@@ -342,15 +349,139 @@
   margin-right: auto;
 }
 
+.folderIconCell {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folderTile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--separator-strong);
+  border-radius: 0.85rem;
+  background: linear-gradient(165deg, rgba(58, 58, 60, 0.95), rgba(36, 36, 38, 0.98));
+  color: var(--blue-bright);
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease,
+    transform 0.16s ease;
+}
+
+.folderTile:hover {
+  border-color: rgba(100, 181, 255, 0.45);
+  background: linear-gradient(165deg, rgba(72, 72, 76, 0.98), rgba(44, 44, 48, 1));
+  transform: translateY(-1px);
+}
+
+.folderTile:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.folderTileIcon {
+  opacity: 0.95;
+}
+
+.folderTileBadge {
+  position: absolute;
+  right: 0.35rem;
+  bottom: 0.35rem;
+  min-width: 1.15rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(10, 132, 255, 0.88);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.folderInterior {
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 0 0 6.5rem;
+}
+
+.folderInteriorBar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 0 0 1rem;
+  padding: 0 0.15rem;
+}
+
+.folderBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.35rem 0.45rem 0.35rem 0.2rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--blue);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.folderBackBtn:hover {
+  background: var(--blue-fill);
+}
+
+.folderInteriorMeta {
+  min-width: 0;
+  flex: 1;
+}
+
+.folderInteriorLabel {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.folderInteriorHint {
+  margin: 0.12rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folderInteriorCount {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  color: var(--label);
+  white-space: nowrap;
+}
+
+.folderGrid {
+  padding-top: 0;
+}
+
 @media (min-width: 480px) {
-  .grid {
+  .folderIconGrid,
+  .folderGrid {
     grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
     gap: 1.75rem 1.25rem;
   }
 }
 
 @media (min-width: 768px) {
-  .grid {
+  .folderIconGrid,
+  .folderGrid {
     grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr));
     gap: 1.85rem 1.35rem;
   }

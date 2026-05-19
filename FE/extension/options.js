@@ -1,19 +1,34 @@
+const S = BandiExtensionSettings;
 const autoDownloadPdfInput = document.getElementById("autoDownloadPdf");
 const autoUploadSheetInput = document.getElementById("autoUploadSheet");
+const hubModeInputs = document.querySelectorAll('input[name="flagHubMode"]');
 const apiBaseUrlInput = document.getElementById("apiBaseUrl");
 const saveButton = document.getElementById("save");
 const message = document.getElementById("message");
 
-const SYNC_API_BASE_KEY = "apiBaseUrl";
+const SYNC_API_BASE_KEY = S.SYNC_KEYS.apiBaseUrl;
+
+function selectedHubMode() {
+  for (const input of hubModeInputs) {
+    if (input.checked) return S.normalizeHubMode(input.value);
+  }
+  return S.HUB_MODES.DUCK;
+}
+
+function renderHubModeInputs(mode) {
+  for (const input of hubModeInputs) {
+    input.checked = input.value === mode;
+  }
+}
 
 async function init() {
   const stored = await chrome.storage.sync.get({
-    autoDownloadPdf: true,
-    autoUploadSheet: false,
+    ...S.syncDefaults(),
     [SYNC_API_BASE_KEY]: "",
   });
-  autoDownloadPdfInput.checked = Boolean(stored.autoDownloadPdf);
-  autoUploadSheetInput.checked = Boolean(stored.autoUploadSheet);
+  autoDownloadPdfInput.checked = Boolean(stored[S.SYNC_KEYS.autoDownloadPdf]);
+  autoUploadSheetInput.checked = Boolean(stored[S.SYNC_KEYS.autoUploadSheet]);
+  renderHubModeInputs(S.normalizeHubMode(stored[S.SYNC_KEYS.flagHubMode]));
   apiBaseUrlInput.value =
     typeof stored[SYNC_API_BASE_KEY] === "string" ? stored[SYNC_API_BASE_KEY] : "";
 }
@@ -21,6 +36,7 @@ async function init() {
 saveButton.addEventListener("click", async () => {
   const autoDownloadPdf = Boolean(autoDownloadPdfInput.checked);
   const autoUploadSheet = Boolean(autoUploadSheetInput.checked);
+  const flagHubMode = selectedHubMode();
   const apiRaw = apiBaseUrlInput.value.trim();
 
   if (apiRaw.length > 0 && !/^https?:\/\//i.test(apiRaw)) {
@@ -30,7 +46,11 @@ saveButton.addEventListener("click", async () => {
   }
 
   const normalized = apiRaw.replace(/\/$/, "");
-  const payload = { autoDownloadPdf, autoUploadSheet };
+  const payload = {
+    [S.SYNC_KEYS.autoDownloadPdf]: autoDownloadPdf,
+    [S.SYNC_KEYS.autoUploadSheet]: autoUploadSheet,
+    [S.SYNC_KEYS.flagHubMode]: flagHubMode,
+  };
   if (normalized.length > 0) {
     payload[SYNC_API_BASE_KEY] = normalized;
   } else {
@@ -39,7 +59,7 @@ saveButton.addEventListener("click", async () => {
   await chrome.storage.sync.set(payload);
 
   message.style.color = "#166534";
-  message.textContent = "저장되었습니다. 팝업을 다시 열면 API 주소가 반영됩니다.";
+  message.textContent = "저장되었습니다. YouTube 탭을 새로고침하면 UI 설정이 반영됩니다.";
 });
 
 void init();

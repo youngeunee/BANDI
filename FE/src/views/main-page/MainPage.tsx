@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   ChevronDown,
+  ChevronLeft,
+  Folder,
   History,
   LayoutGrid,
   Pencil,
@@ -18,8 +20,12 @@ import {
   Upload,
 } from "lucide-react";
 
+import {
+  groupSheetsBySourceUrl,
+  type SheetListGroup,
+} from "@/features/my-scores/model/groupSheetsBySourceUrl";
 import { useMyScoresSheetList } from "@/features/my-scores/model/useMyScoresSheetList";
-import { sheetViewerPath } from "@/shared/model/mock-sheet-library";
+import { sheetViewerPath, type SheetListItem } from "@/shared/model/mock-sheet-library";
 import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model/useSheetMusicGeneration";
 import { UploadSection } from "@/shared/ui/upload-section";
 
@@ -53,6 +59,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
   /** 디스크 목록은 그대로 두고, 이 세션에서만 목록에서 제외 */
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
+  const [openFolderKey, setOpenFolderKey] = useState<string | null>(null);
 
   const visibleSheets = useMemo(
     () => sheets.filter((s) => !removedIds.has(s.id)),
@@ -75,7 +82,8 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
         s.title.toLowerCase().includes(q) ||
         s.id.toLowerCase().includes(q) ||
         s.typeLabel.toLowerCase().includes(q) ||
-        s.updatedAtLabel.toLowerCase().includes(q),
+        s.updatedAtLabel.toLowerCase().includes(q) ||
+        s.sourceUrl.toLowerCase().includes(q),
     );
   }, [activeTab, visibleSheets, searchQuery]);
 
@@ -88,6 +96,33 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
     }
     return next;
   }, [listForView, sortBy]);
+
+  const groupedListForView = useMemo(
+    () => groupSheetsBySourceUrl(sortedListForView),
+    [sortedListForView],
+  );
+
+  const openFolderGroup = useMemo((): Extract<SheetListGroup, { kind: "folder" }> | null => {
+    if (openFolderKey == null) {
+      return null;
+    }
+    for (const group of groupedListForView) {
+      if (group.kind === "folder" && group.groupKey === openFolderKey) {
+        return group;
+      }
+    }
+    return null;
+  }, [groupedListForView, openFolderKey]);
+
+  useEffect(() => {
+    setOpenFolderKey(null);
+  }, [activeTab, searchQuery]);
+
+  useEffect(() => {
+    if (openFolderKey != null && openFolderGroup == null) {
+      setOpenFolderKey(null);
+    }
+  }, [openFolderKey, openFolderGroup]);
 
   const validIdSet = useMemo(
     () => new Set(listForView.map((s) => s.id)),
@@ -128,8 +163,12 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
   }, []);
 
   const selectAll = useCallback(() => {
+    if (openFolderGroup) {
+      setSelectedIds(new Set(openFolderGroup.sheets.map((s) => s.id)));
+      return;
+    }
     setSelectedIds(new Set(sortedListForView.map((s) => s.id)));
-  }, [sortedListForView]);
+  }, [openFolderGroup, sortedListForView]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -196,15 +235,105 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
         setSelectedIds(new Set());
         return;
       }
+      if (openFolderKey != null) {
+        setOpenFolderKey(null);
+        return;
+      }
       setAddMenuOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sheetModalOpen, addMenuOpen, selectMode, closeSheetModal]);
+  }, [sheetModalOpen, addMenuOpen, selectMode, closeSheetModal, openFolderKey]);
 
   const scrollToSheetLibrary = useCallback(() => {
     document.getElementById("sheet-library")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
+
+  const closeFolder = useCallback(() => {
+    setOpenFolderKey(null);
+  }, []);
+
+  const renderSheetCard = useCallback(
+    (item: SheetListItem) => {
+      const selected = effectiveSelected.has(item.id);
+      const thumbBlock = (
+        <div className={styles.thumb}>
+          {item.favorited ? (
+            <Star
+              size={16}
+              className={styles.favStar}
+              fill="currentColor"
+              strokeWidth={0}
+              aria-label="즐겨찾기"
+            />
+          ) : null}
+          <div className={styles.thumbInner}>
+            <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
+          </div>
+        </div>
+      );
+
+      return (
+        <li key={item.id} className={styles.gridCell}>
+          <article
+            className={`${styles.card} ${selectMode ? styles.itemInSelectMode : ""} ${selectMode && selected ? styles.itemSelected : ""}`}
+          >
+            {selectMode ? (
+              <label className={styles.selectCorner}>
+                <input
+                  type="checkbox"
+                  className={styles.selectNative}
+                  checked={selected}
+                  onChange={() => toggleSelect(item.id)}
+                  aria-label={`${item.title} 선택`}
+                />
+              </label>
+            ) : null}
+            {selectMode ? (
+              <button
+                type="button"
+                className={styles.thumbLink}
+                onClick={() => toggleSelect(item.id)}
+                aria-pressed={selected}
+                aria-label={`${item.title} 선택`}
+              >
+                {thumbBlock}
+              </button>
+            ) : (
+              <Link href={sheetViewerPath(item.id)} className={styles.thumbLink} aria-label={`${item.title} 열기`}>
+                {thumbBlock}
+              </Link>
+            )}
+            <div className={styles.meta}>
+              <div className={styles.titleRow}>
+                {selectMode ? (
+                  <button
+                    type="button"
+                    className={styles.itemTitleAsBtn}
+                    onClick={() => toggleSelect(item.id)}
+                    aria-pressed={selected}
+                  >
+                    {item.title}
+                  </button>
+                ) : (
+                  <Link href={sheetViewerPath(item.id)} className={styles.itemTitle}>
+                    {item.title}
+                  </Link>
+                )}
+                {!selectMode ? (
+                  <button type="button" className={styles.menuBtn} aria-label={`${item.title} 메뉴`}>
+                    <ChevronDown size={18} strokeWidth={2} aria-hidden />
+                  </button>
+                ) : null}
+              </div>
+              <p className={styles.timestamp}>{item.updatedAtLabel}</p>
+            </div>
+          </article>
+        </li>
+      );
+    },
+    [effectiveSelected, selectMode, styles, toggleSelect],
+  );
 
   const urlLooksValid = (() => {
     const t = urlInput.trim();
@@ -376,83 +505,50 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                   : SHEET_LIBRARY_COPY.emptyHiddenDesc}
             </p>
           </div>
+        ) : openFolderGroup ? (
+          <div className={styles.folderInterior}>
+            <div className={styles.folderInteriorBar}>
+              <button
+                type="button"
+                className={styles.folderBackBtn}
+                onClick={closeFolder}
+                aria-label={SHEET_LIBRARY_COPY.folderBack}
+              >
+                <ChevronLeft size={20} strokeWidth={2} aria-hidden />
+                <span>{SHEET_LIBRARY_COPY.folderBack}</span>
+              </button>
+              <div className={styles.folderInteriorMeta}>
+                <p className={styles.folderInteriorLabel}>{openFolderGroup.folderLabel}</p>
+                <p className={styles.folderInteriorHint}>{openFolderGroup.folderHint}</p>
+              </div>
+              <span className={styles.folderInteriorCount}>
+                {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
+              </span>
+            </div>
+            <ul className={styles.folderGrid}>
+              {openFolderGroup.sheets.map((item) => renderSheetCard(item))}
+            </ul>
+          </div>
         ) : (
-          <ul className={styles.grid}>
-            {sortedListForView.map((item) => {
-              const selected = effectiveSelected.has(item.id);
-              const thumbBlock = (
-                <div className={styles.thumb}>
-                  {item.favorited ? (
-                    <Star
-                      size={16}
-                      className={styles.favStar}
-                      fill="currentColor"
-                      strokeWidth={0}
-                      aria-label="즐겨찾기"
-                    />
-                  ) : null}
-                  <div className={styles.thumbInner}>
-                    <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
-                  </div>
-                </div>
-              );
+          <ul className={styles.folderIconGrid}>
+            {groupedListForView.map((group) => {
+              if (group.kind === "single") {
+                return renderSheetCard(group.sheet);
+              }
 
               return (
-                <li key={item.id} className={styles.gridCell}>
-                  <article
-                    className={`${styles.card} ${selectMode ? styles.itemInSelectMode : ""} ${selectMode && selected ? styles.itemSelected : ""}`}
+                <li key={group.groupKey} className={styles.folderIconCell}>
+                  <button
+                    type="button"
+                    className={styles.folderTile}
+                    onClick={() => setOpenFolderKey(group.groupKey)}
+                    aria-label={SHEET_LIBRARY_COPY.folderOpen(group.folderLabel)}
                   >
-                    {selectMode ? (
-                      <label className={styles.selectCorner}>
-                        <input
-                          type="checkbox"
-                          className={styles.selectNative}
-                          checked={selected}
-                          onChange={() => toggleSelect(item.id)}
-                          aria-label={`${item.title} 선택`}
-                        />
-                      </label>
-                    ) : null}
-                    {selectMode ? (
-                      <button
-                        type="button"
-                        className={styles.thumbLink}
-                        onClick={() => toggleSelect(item.id)}
-                        aria-pressed={selected}
-                        aria-label={`${item.title} 선택`}
-                      >
-                        {thumbBlock}
-                      </button>
-                    ) : (
-                      <Link href={sheetViewerPath(item.id)} className={styles.thumbLink} aria-label={`${item.title} 열기`}>
-                        {thumbBlock}
-                      </Link>
-                    )}
-                    <div className={styles.meta}>
-                      <div className={styles.titleRow}>
-                        {selectMode ? (
-                          <button
-                            type="button"
-                            className={styles.itemTitleAsBtn}
-                            onClick={() => toggleSelect(item.id)}
-                            aria-pressed={selected}
-                          >
-                            {item.title}
-                          </button>
-                        ) : (
-                          <Link href={sheetViewerPath(item.id)} className={styles.itemTitle}>
-                            {item.title}
-                          </Link>
-                        )}
-                        {!selectMode ? (
-                          <button type="button" className={styles.menuBtn} aria-label={`${item.title} 메뉴`}>
-                            <ChevronDown size={18} strokeWidth={2} aria-hidden />
-                          </button>
-                        ) : null}
-                      </div>
-                      <p className={styles.timestamp}>{item.updatedAtLabel}</p>
-                    </div>
-                  </article>
+                    <Folder size={34} strokeWidth={1.5} className={styles.folderTileIcon} aria-hidden />
+                    <span className={styles.folderTileBadge}>
+                      {SHEET_LIBRARY_COPY.folderItemCount(group.sheets.length)}
+                    </span>
+                  </button>
                 </li>
               );
             })}
@@ -460,6 +556,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
         )}
         </div>
       </main>
+
 
       {!selectMode ? (
         <>
