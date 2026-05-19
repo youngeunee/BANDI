@@ -331,7 +331,7 @@
   overflow: visible;
 }
 
-/* 메인(요청) 패널만 열릴 때 반원 아이콘 숨김 — 악기 미리보기 패널은 유지 */
+/* 메인(요청) 패널만 열릴 때 반원 아이콘 숨김 — 악기 진행 패널은 유지 */
 .flagRing.flagRing--expanded:not(.flagRing--instrument-panel) .flagRingArc,
 .flagRing.flagRing--expanded:not(.flagRing--instrument-panel):hover .flagRingArc,
 .flagRing.flagRing--expanded:not(.flagRing--instrument-panel).flagRing--hover .flagRingArc,
@@ -342,7 +342,7 @@
   pointer-events: none;
 }
 
-/* 악기 미리보기 패널 — :not(:hover) 숨김 규칙보다 우선 */
+/* 악기 진행 패널 — :not(:hover) 숨김 규칙보다 우선 */
 .flagRing.flagRing--instrument-panel .flagRingItem,
 .flagRing.flagRing--instrument-panel:not(:hover):not(.flagRing--hover):not(
     :has(.flagRingItem:hover)
@@ -647,95 +647,15 @@
   color: #f7f7f8;
 }
 
-.instrumentPreview {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 2px;
-  min-width: 0;
-}
-
-.instrumentPreviewBody {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.instrumentPreviewStage {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 210 / 297;
-  max-height: min(420px, 52vh);
-  overflow: hidden;
-  border-radius: 10px;
-  border: 1px solid rgba(113, 113, 122, 0.45);
-  background: #f4f4f5;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.instrumentPdfImage {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  background: #fff;
-  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.12);
-}
-
-.instrumentPreviewHint {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.instrumentStatus {
   margin: 0;
-  padding: 12px;
-  color: #71717a;
-  font-size: 11px;
-  line-height: 1.45;
-  text-align: center;
-  background: rgba(244, 244, 245, 0.92);
+  color: #a1a1aa;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.instrumentPdfNav {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-}
-
-.instrumentPdfNavBtn {
-  margin: 0;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid rgba(113, 113, 122, 0.5);
-  border-radius: 8px;
-  background: rgba(39, 39, 42, 0.9);
-  color: #e4e4e7;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.instrumentPdfNavBtn:hover:not(:disabled) {
-  border-color: rgba(134, 239, 172, 0.45);
-  color: #86efac;
-}
-
-.instrumentPdfNavBtn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.instrumentPdfPageLabel {
-  min-width: 3.2rem;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: #a6a8b2;
-  font-variant-numeric: tabular-nums;
+.flagPanel--instrument.isError .instrumentStatus {
+  color: #fca5a5;
 }
 
 .reloadNotice {

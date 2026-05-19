@@ -14,8 +14,39 @@ public final class JobOutputsCodec {
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final TypeReference<Map<String, String>> OUTPUTS_TYPE = new TypeReference<>() {};
+    public static final String STEM_OUTPUT_KEY_PREFIX = "stem_";
 
     private JobOutputsCodec() {
+    }
+
+    /**
+     * AI {@code stemUrls}를 기존 {@code outputs_json} 맵에 {@code stem_*} 키로 합칩니다 (DB 스키마 변경 없음).
+     */
+    public static Map<String, String> mergeOutputsAndStemUrls(
+            Map<String, String> outputs,
+            Map<String, String> stemUrls
+    ) {
+        Map<String, String> merged = new LinkedHashMap<>();
+        if (outputs != null) {
+            outputs.forEach((key, value) -> {
+                if (StringUtils.hasText(key) && StringUtils.hasText(value)) {
+                    merged.put(key.trim(), value.trim());
+                }
+            });
+        }
+        if (stemUrls != null) {
+            stemUrls.forEach((key, value) -> {
+                if (!StringUtils.hasText(key) || !StringUtils.hasText(value)) {
+                    return;
+                }
+                String stemKey = key.trim();
+                if (!stemKey.startsWith(STEM_OUTPUT_KEY_PREFIX)) {
+                    stemKey = STEM_OUTPUT_KEY_PREFIX + stemKey;
+                }
+                merged.put(stemKey, value.trim());
+            });
+        }
+        return merged;
     }
 
     public static String serialize(Map<String, String> outputs) {

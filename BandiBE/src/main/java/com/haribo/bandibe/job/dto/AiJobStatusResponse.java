@@ -10,6 +10,7 @@ public record AiJobStatusResponse(
         String stage,
         String s3Url,
         String errorMessage,
-        Map<String, String> outputs
+        Map<String, String> outputs,
+        Map<String, String> stemUrls
 ) {
 }

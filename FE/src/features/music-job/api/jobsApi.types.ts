@@ -9,6 +9,8 @@ export type JobResponseDto = {
   url: string;
   status: JobStatusDto;
   s3Url: string | null;
+  /** PDF·stem URL 맵 (`stem_*` 포함) */
+  outputs?: Record<string, string> | null;
   thumbnailUrl: string | null;
   resultPdfUrl: string | null;
   thumbnailImageUrl: string | null;
@@ -20,4 +22,8 @@ export type JobResponseDto = {
 
 export type PresignedDownloadResponseDto = {
   downloadUrl: string;
+};
+
+export type JobLibrarySaveResponseDto = {
+  savedCount: number;
 };

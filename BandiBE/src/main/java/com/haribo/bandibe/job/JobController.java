@@ -77,8 +77,6 @@ public class JobController {
         String fileName = resolveResultFileName(jobId, resultUrl);
         String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
 
-        scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, resultUrl, null);
-
         return ResponseEntity.status(HttpStatus.FOUND)
                 .location(java.net.URI.create(downloadUrl))
                 .build();
@@ -94,8 +92,6 @@ public class JobController {
         String resultUrl = resolvePrimaryResultUrl(job);
         String fileName = resolveResultFileName(jobId, resultUrl);
         String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
-
-        scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, resultUrl, null);
 
         return ResponseEntity.ok(new PresignedDownloadResponse(downloadUrl));
     }
@@ -124,12 +120,6 @@ public class JobController {
         MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
         List<JobResultDownloadItem> files = buildResultDownloadItems(jobId, job);
 
-        if (!files.isEmpty()) {
-            String primaryUrl = resolvePrimaryObjectUrl(job);
-            String primaryFileName = files.get(0).fileName();
-            scoreDownloadHistoryService.saveIfAuthenticated(principal, job, primaryFileName, primaryUrl, null);
-        }
-
         return ResponseEntity.ok(new JobResultDownloadsResponse(files));
     }
 
@@ -140,6 +130,7 @@ public class JobController {
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         ScoreResult scoreResult = musicJobService.getResult(jobId, resultId);
+        requirePdfScoreResult(scoreResult);
         String downloadUrl = s3PresignedFileService.resolveGetUrl(
                 scoreResult.getS3Url(),
                 scoreResult.getFileName(),
@@ -157,6 +148,7 @@ public class JobController {
             @AuthenticationPrincipal UserPrincipal principal
     ) {
         List<ScoreResultDownloadResponse> responses = musicJobService.getResults(jobId).stream()
+                .filter(this::isPdfScoreResult)
                 .map(scoreResult -> {
                     String downloadUrl = s3PresignedFileService.resolveGetUrl(
                             scoreResult.getS3Url(),
@@ -317,24 +309,17 @@ public class JobController {
         return files;
     }
 
-    private String resolvePrimaryObjectUrl(MusicJob job) {
-        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
-        if (!outputs.isEmpty()) {
-            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
-            if (StringUtils.hasText(primary)) {
-                return primary;
-            }
+    private boolean isPdfScoreResult(ScoreResult scoreResult) {
+        return JobOutputPdfResolver.looksLikePdf(scoreResult.getS3Url());
+    }
+
+    private void requirePdfScoreResult(ScoreResult scoreResult) {
+        if (!isPdfScoreResult(scoreResult)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "PDF result is not available for this part."
+            );
         }
-        if (StringUtils.hasText(job.getS3Url())
-                && !isMp3Result(job.getS3Url())
-                && JobOutputPdfResolver.looksLikePdf(job.getS3Url())) {
-            return job.getS3Url().trim();
-        }
-        return musicJobService.getResults(job.getId()).stream()
-                .map(ScoreResult::getS3Url)
-                .filter(JobOutputPdfResolver::looksLikePdf)
-                .findFirst()
-                .orElse(null);
     }
 
     private String resolvePrimaryResultUrl(MusicJob job) {

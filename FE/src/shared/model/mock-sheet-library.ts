@@ -11,6 +11,10 @@ export type SheetListItem = {
   assetUrl: string;
   /** 백엔드 등 Bearer가 필요한 원격 PDF일 때 pdf.js에 전달 */
   pdfHttpHeaders?: Record<string, string>;
+  /** stem 재생용 — 내 악보(`me/scores`)에 연결된 job */
+  jobId?: number | null;
+  outputKey?: string | null;
+  partType?: string | null;
 };
 
 export function sheetViewerPath(filename: string): string {

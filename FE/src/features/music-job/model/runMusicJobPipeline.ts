@@ -1,5 +1,10 @@
 import type { JobResponseDto } from "../api/jobsApi.types";
-import { createMusicJob, fetchMusicJobResultPresignedUrl, getMusicJob } from "../api/jobsApi";
+import {
+  createMusicJob,
+  fetchMusicJobResultPresignedUrl,
+  getMusicJob,
+  saveMusicJobScoresToLibrary,
+} from "../api/jobsApi";
 
 const POLL_INTERVAL_MS = 2000;
 const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -65,6 +70,16 @@ export async function runMusicJobPipeline(args: {
     }
 
     if (job.status === "DONE") {
+      const token = args.accessToken?.trim();
+      if (token) {
+        await saveMusicJobScoresToLibrary({
+          baseUrl: args.baseUrl,
+          jobId,
+          accessToken: token,
+          signal: args.signal,
+        });
+      }
+
       const { downloadUrl } = await fetchMusicJobResultPresignedUrl({
         baseUrl: args.baseUrl,
         jobId,

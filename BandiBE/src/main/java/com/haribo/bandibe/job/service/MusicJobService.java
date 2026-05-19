@@ -219,7 +219,8 @@ public class MusicJobService {
         }
 
         Map<String, String> outputs = aiStatus.outputs() == null ? Map.of() : aiStatus.outputs();
-        String outputsJson = JobOutputsCodec.serialize(outputs);
+        Map<String, String> storedOutputs = JobOutputsCodec.mergeOutputsAndStemUrls(outputs, aiStatus.stemUrls());
+        String outputsJson = JobOutputsCodec.serialize(storedOutputs);
         String resultUrl = JobOutputsCodec.resolvePrimaryResultUrl(aiStatus.s3Url(), outputs);
         JobStatus aiState = aiStatus.status();
         if (aiState == null && (resultUrl != null || StringUtils.hasText(outputsJson))) {

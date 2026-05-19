@@ -181,6 +181,9 @@ export function mapMyScoresToSheetListItems(
       sourceUrl: row.sourceUrl?.trim() ?? "",
       assetUrl: resolveScorePdfAssetUrl(row, apiBaseUrl),
       pdfHttpHeaders: headers,
+      jobId: row.jobId > 0 ? row.jobId : null,
+      outputKey: row.outputKey?.trim() ?? null,
+      partType: row.partType?.trim() ?? null,
     };
   });
 }

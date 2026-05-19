@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.12.14";
+  const SCRIPT_VERSION = "0.12.15";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -15,10 +15,6 @@
   }
   if (typeof BandiYoutubeRequestPanel === "undefined") {
     console.error("[Bandi] youtube-request-panel.js 가 로드되지 않았습니다.");
-    return;
-  }
-  if (typeof BandiInstrumentPdfViewer === "undefined") {
-    console.error("[Bandi] instrument-pdf-viewer.js 가 로드되지 않았습니다.");
     return;
   }
 
@@ -172,10 +168,7 @@
   let mainPanelWrap = null;
   let instrumentPanelWrap = null;
   let instrumentTitleEl = null;
-  let instrumentPreviewSection = null;
-  let instrumentPreviewMount = null;
-  let instrumentPdfViewer = null;
-  let instrumentPreviewLoadGen = 0;
+  let instrumentStatusEl = null;
   let instrumentTabEls = {};
   let activeTabId = null;
   let trackStates = {};
@@ -449,70 +442,6 @@
     applyRingDimensions();
   }
 
-  function resetInstrumentPreviewUi() {
-    instrumentPreviewLoadGen += 1;
-    if (instrumentPdfViewer) {
-      instrumentPdfViewer.destroy();
-    }
-    if (!instrumentPreviewSection) return;
-    instrumentPreviewSection.hidden = true;
-  }
-
-  function isInstrumentPreviewAvailable(instId) {
-    if (!isJobCompleteWithResults()) {
-      return false;
-    }
-    const outputKey = BandiJobCoordinator.INSTRUMENT_OUTPUT_KEYS?.[instId];
-    return typeof outputKey === "string" && outputKey.length > 0;
-  }
-
-  async function loadInstrumentPreview(instId) {
-    if (!instrumentPreviewSection || !instrumentPreviewMount) {
-      return;
-    }
-    if (!isInstrumentPreviewAvailable(instId)) {
-      resetInstrumentPreviewUi();
-      return;
-    }
-
-    if (!instrumentPdfViewer) {
-      instrumentPdfViewer = BandiInstrumentPdfViewer.create(instrumentPreviewMount);
-    }
-
-    const loadGen = ++instrumentPreviewLoadGen;
-    instrumentPreviewSection.hidden = false;
-    instrumentPdfViewer.showError("미리보기 불러오는 중…");
-
-    try {
-      const res = await sendExtensionMessage("BANDI_OPEN_INSTRUMENT_PDF_PREVIEW", {
-        jobId: currentJobId,
-        instrumentId: instId,
-      });
-      if (loadGen !== instrumentPreviewLoadGen) return;
-
-      if (!res?.ok) {
-        instrumentPdfViewer.showError(res?.error || "미리보기를 불러올 수 없습니다.");
-        return;
-      }
-
-      const loaded = await instrumentPdfViewer.openPreview(res.numPages, loadGen);
-      if (!loaded.ok && loadGen === instrumentPreviewLoadGen) {
-        instrumentPdfViewer.showError(
-          loaded.error || "미리보기를 표시하지 못했습니다.",
-        );
-      }
-    } catch (error) {
-      if (loadGen !== instrumentPreviewLoadGen) return;
-      const msg =
-        error instanceof Error ? error.message : "미리보기를 불러오지 못했습니다.";
-      instrumentPdfViewer.showError(
-        msg.includes("통신")
-          ? msg
-          : `${msg} (확장 설정의 API 주소·BE 배포도 확인해 주세요.)`,
-      );
-    }
-  }
-
   function initTrackStatesIdle() {
     trackStates = {};
     currentJobStatus = null;
@@ -530,7 +459,6 @@
     currentJobStatus = null;
     jobStartedAtMs = null;
     lastJobPollTick = null;
-    resetInstrumentPreviewUi();
     initTrackStatesIdle();
   }
 
@@ -657,6 +585,7 @@
     const inst = INSTRUMENTS.find((i) => i.id === instId);
     if (!inst || !instrumentTitleEl) return;
     const state = trackStates[instId] || { status: "IDLE" };
+    const view = getTrackView(instId, state.status);
     instrumentTitleEl.innerHTML = "";
     const titleIcon = document.createElement("img");
     titleIcon.className = "instrumentTitleIcon";
@@ -669,23 +598,14 @@
     if (instrumentPanelWrap) {
       instrumentPanelWrap.classList.toggle("isError", state.status === "FAILED");
     }
+    if (!instrumentStatusEl) return;
     if (state.status === "FAILED") {
-      if (instrumentPreviewSection) {
-        instrumentPreviewSection.hidden = false;
-      }
-      if (!instrumentPdfViewer && instrumentPreviewMount) {
-        instrumentPdfViewer = BandiInstrumentPdfViewer.create(instrumentPreviewMount);
-      }
-      if (instrumentPdfViewer) {
-        instrumentPdfViewer.showError(
-          state.errorMessage
-            ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
-            : "악보 생성에 실패했습니다.",
-        );
-      }
-      return;
+      instrumentStatusEl.textContent = state.errorMessage
+        ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
+        : "악보 생성에 실패했습니다.";
+    } else {
+      instrumentStatusEl.textContent = view.text;
     }
-    void loadInstrumentPreview(instId);
   }
 
   function applyPanelUi() {
@@ -741,7 +661,6 @@
   function closePanel() {
     panelOpen = false;
     activeTabId = null;
-    resetInstrumentPreviewUi();
     applyPanelUi();
   }
 
@@ -934,13 +853,9 @@
     instrumentShell.className = "shell shell--instrument";
     instrumentTitleEl = document.createElement("h2");
     instrumentTitleEl.className = "instrumentTitle";
-    instrumentPreviewSection = document.createElement("section");
-    instrumentPreviewSection.className = "instrumentPreview";
-    instrumentPreviewSection.hidden = true;
-    instrumentPreviewMount = document.createElement("div");
-    instrumentPreviewMount.className = "instrumentPreviewBody";
-    instrumentPreviewSection.append(instrumentPreviewMount);
-    instrumentShell.append(instrumentTitleEl, instrumentPreviewSection);
+    instrumentStatusEl = document.createElement("p");
+    instrumentStatusEl.className = "instrumentStatus";
+    instrumentShell.append(instrumentTitleEl, instrumentStatusEl);
     instrumentPanelWrap.appendChild(instrumentShell);
 
     flagRing = document.createElement("div");

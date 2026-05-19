@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import styles from "./PdfSpreadViewer.module.css";
@@ -14,6 +15,8 @@ type Props = {
   httpHeaders?: Record<string, string>;
   /** false이면 하단 툴바만 숨김(헤더는 부모에서 처리) */
   uiVisible?: boolean;
+  /** 페이지 넘기기 푸터 바로 위에 표시 (예: 스템 재생 바) */
+  stemBar?: ReactNode;
 };
 
 function maxSpreadIndex(numPages: number): number {
@@ -92,7 +95,7 @@ async function renderPdfPageToCanvas(
   return { cssW, cssH };
 }
 
-export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props) {
+export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -125,6 +128,10 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
 
   const paintSpread = useCallback(
     async (pdf: PDFDocumentProxy, spreadIdx: number, gen: number) => {
+      if (gen !== paintGen.current || pdfRef.current !== pdf) {
+        return;
+      }
+
       const leftCv = leftCanvasRef.current;
       const rightCv = rightCanvasRef.current;
       const wrap = containerRef.current;
@@ -234,9 +241,13 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
 
     paintRafRef.current = requestAnimationFrame(() => {
       paintRafRef.current = null;
+      const activePdf = pdfRef.current;
+      if (!activePdf || activePdf !== pdf) {
+        return;
+      }
       cancelPendingRenders();
       const gen = ++paintGen.current;
-      void paintSpread(pdf, spreadIndex, gen);
+      void paintSpread(activePdf, spreadIndex, gen);
     });
   }, [cancelPendingRenders, loadState, paintSpread, spreadIndex]);
 
@@ -304,7 +315,9 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
       const p = pdfRef.current;
       pdfRef.current = null;
       if (p) {
-        void p.destroy();
+        queueMicrotask(() => {
+          void p.destroy().catch(() => undefined);
+        });
       }
     };
   }, [pdfUrl, httpHeaders, cancelPendingRenders]);
@@ -380,6 +393,10 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true }: Props
           </div>
         ) : null}
       </div>
+
+      {stemBar ? (
+        <div className={`${styles.stemBar} ${!uiVisible ? styles.stemBarHidden : ""}`}>{stemBar}</div>
+      ) : null}
 
       <footer className={`${styles.toolbar} ${!uiVisible ? styles.toolbarHidden : ""}`}>
         <button

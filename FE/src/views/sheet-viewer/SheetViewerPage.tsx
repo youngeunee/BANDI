@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 
 import { PdfSpreadViewer } from "./PdfSpreadViewer";
+import { SheetViewerStemPlayer } from "./SheetViewerStemPlayer";
 import styles from "./SheetViewerPage.module.css";
 
 type SheetViewerPageProps = {
@@ -64,7 +65,22 @@ export function SheetViewerPage({ sheet }: SheetViewerPageProps) {
       ) : null}
 
       <div className={styles.viewerShell}>
-        <PdfSpreadViewer pdfUrl={sheet.assetUrl} httpHeaders={sheet.pdfHttpHeaders} uiVisible={uiVisible} />
+        <PdfSpreadViewer
+          pdfUrl={sheet.assetUrl}
+          httpHeaders={sheet.pdfHttpHeaders}
+          uiVisible={uiVisible}
+          stemBar={
+            sheet.jobId && sheet.outputKey !== "full_score_pdf" ? (
+              <SheetViewerStemPlayer
+                layout="bar"
+                jobId={sheet.jobId}
+                outputKey={sheet.outputKey}
+                partType={sheet.partType}
+                instrumentLabel={sheet.typeLabel || undefined}
+              />
+            ) : null
+          }
+        />
       </div>
       <p className={`${styles.kbdHint} ${!uiVisible ? styles.chromeHidden : ""}`}>
         ← → 펼침 이동 · 숨김 시 우측 상단「메뉴」· Esc 로 다시 표시

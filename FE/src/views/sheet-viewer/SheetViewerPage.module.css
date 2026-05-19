@@ -43,7 +43,7 @@
 .header {
   display: grid;
   align-items: center;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 0.5rem;
   flex-shrink: 0;
   padding: 0.55rem 0.75rem;
@@ -88,6 +88,9 @@
   align-items: center;
   gap: 0.35rem;
   justify-self: end;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .uiToggle {
