@@ -39,10 +39,17 @@ public class ScoreDownloadHistoryService {
 
         Long userId = principal.getId();
         Long jobId = job.getId();
-        UserDownloadedScore existingScore = userDownloadedScoreRepository.findByUser_IdAndMusicJob_Id(userId, jobId)
-                .orElse(null);
-        if (existingScore != null) {
-            existingScore.updateTarget(fileName, resultUrl, thumbnailUrl);
+        var existingScores = userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(userId, jobId);
+        if (!existingScores.isEmpty()) {
+            UserDownloadedScore jobLevel = existingScores.stream()
+                    .filter(score -> score.getScoreResult() == null)
+                    .findFirst()
+                    .orElse(null);
+            if (jobLevel != null) {
+                jobLevel.updateTarget(fileName, resultUrl, thumbnailUrl);
+                return;
+            }
+            // 파트별 저장(result-urls)이 이미 있으면 job 단위 중복 행을 만들지 않음
             return;
         }
 
