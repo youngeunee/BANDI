@@ -10,6 +10,7 @@ import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
+import com.haribo.bandibe.job.support.ScorePartCatalog;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
 import com.haribo.bandibe.score.dto.DownloadedScoreResponse;
 import com.haribo.bandibe.score.dto.FavoriteScoreResponse;
@@ -33,17 +34,17 @@ public class ScoreDownloadHistoryService {
     private final S3PresignedFileService s3PresignedFileService;
 
     @Transactional
-    public void saveIfAuthenticated(UserPrincipal principal, MusicJob job, String fileName) {
-        saveIfAuthenticated(principal, job, fileName, job.getS3Url(), job.getThumbnailUrl());
+    public boolean saveIfAuthenticated(UserPrincipal principal, MusicJob job, String fileName) {
+        return saveIfAuthenticated(principal, job, fileName, job.getS3Url(), job.getThumbnailUrl());
     }
 
     @Transactional
-    public void saveIfAuthenticated(UserPrincipal principal, MusicJob job, String fileName, String resultUrl, String thumbnailUrl) {
+    public boolean saveIfAuthenticated(UserPrincipal principal, MusicJob job, String fileName, String resultUrl, String thumbnailUrl) {
         if (principal == null) {
-            return;
+            return false;
         }
         if (!JobOutputFileNames.isPdfOutputEntry("result", resultUrl)) {
-            return;
+            return false;
         }
 
         Long userId = principal.getId();
@@ -56,22 +57,24 @@ public class ScoreDownloadHistoryService {
                     .orElse(null);
             if (jobLevel != null) {
                 jobLevel.updateTarget(fileName, resultUrl, thumbnailUrl);
-                return;
+                return true;
             }
             // 파트별 저장(result-urls)이 이미 있으면 job 단위 중복 행을 만들지 않음
-            return;
+            return false;
         }
 
-        userRepository.findById(userId).ifPresent(user -> saveIgnoringDuplicate(user, job, fileName, resultUrl, thumbnailUrl));
+        return userRepository.findById(userId)
+                .map(user -> saveIgnoringDuplicate(user, job, fileName, resultUrl, thumbnailUrl))
+                .orElse(false);
     }
 
     @Transactional
-    public void saveScoreResultIfAuthenticated(UserPrincipal principal, ScoreResult scoreResult) {
+    public boolean saveScoreResultIfAuthenticated(UserPrincipal principal, ScoreResult scoreResult) {
         if (principal == null) {
-            return;
+            return false;
         }
         if (!JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url())) {
-            return;
+            return false;
         }
 
         Long userId = principal.getId();
@@ -86,10 +89,72 @@ public class ScoreDownloadHistoryService {
                     scoreResult.getDisplayName(),
                     scoreResult.getOutputKey()
             );
-            return;
+            return true;
         }
 
-        userRepository.findById(userId).ifPresent(user -> saveIgnoringDuplicate(user, scoreResult));
+        return userRepository.findById(userId)
+                .map(user -> saveIgnoringDuplicate(user, scoreResult))
+                .orElse(false);
+    }
+
+    /**
+     * score_results 행이 없어도 job outputs의 PDF 파트를 library에 저장합니다.
+     */
+    @Transactional
+    public boolean saveOutputPartIfAuthenticated(
+            UserPrincipal principal,
+            MusicJob job,
+            String outputKey,
+            String objectUrl,
+            String thumbnailUrl
+    ) {
+        if (principal == null || !StringUtils.hasText(outputKey) || !StringUtils.hasText(objectUrl)) {
+            return false;
+        }
+        if (!JobOutputFileNames.isPdfOutputEntry(outputKey, objectUrl)) {
+            return false;
+        }
+
+        ScorePartCatalog.PartMeta meta = ScorePartCatalog.mapOutputKey(outputKey);
+        if (meta == null) {
+            return false;
+        }
+
+        String normalizedKey = outputKey.trim();
+        String resultUrl = objectUrl.trim();
+        String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), normalizedKey, resultUrl);
+        Long userId = principal.getId();
+
+        for (UserDownloadedScore existing : userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(userId, job.getId())) {
+            if (!normalizedKey.equals(existing.getOutputKey())) {
+                continue;
+            }
+            existing.updateTarget(
+                    fileName,
+                    resultUrl,
+                    thumbnailUrl,
+                    meta.partType(),
+                    meta.displayName(),
+                    normalizedKey
+            );
+            return true;
+        }
+
+        return userRepository.findById(userId)
+                .map(user -> saveIgnoringDuplicate(
+                        user,
+                        UserDownloadedScore.createPart(
+                                user,
+                                job,
+                                fileName,
+                                resultUrl,
+                                thumbnailUrl,
+                                meta.partType(),
+                                meta.displayName(),
+                                normalizedKey
+                        )
+                ))
+                .orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -197,19 +262,36 @@ public class ScoreDownloadHistoryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Score not found."));
     }
 
-    private void saveIgnoringDuplicate(User user, MusicJob job, String fileName, String resultUrl, String thumbnailUrl) {
+    private boolean saveIgnoringDuplicate(User user, MusicJob job, String fileName, String resultUrl, String thumbnailUrl) {
         try {
             userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, job, fileName, resultUrl, thumbnailUrl));
+            return true;
         } catch (DataIntegrityViolationException ignored) {
-            // Another request may have saved the same user/job pair first.
+            return userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(user.getId(), job.getId()).stream()
+                    .anyMatch(row -> row.getScoreResult() == null && fileName.equals(row.getFileName()));
         }
     }
 
-    private void saveIgnoringDuplicate(User user, ScoreResult scoreResult) {
+    private boolean saveIgnoringDuplicate(User user, ScoreResult scoreResult) {
         try {
             userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, scoreResult));
+            return true;
         } catch (DataIntegrityViolationException ignored) {
-            // Another request may have saved the same score result first.
+            return userDownloadedScoreRepository.findByUser_IdAndScoreResult_Id(user.getId(), scoreResult.getId())
+                    .isPresent();
+        }
+    }
+
+    private boolean saveIgnoringDuplicate(User user, UserDownloadedScore entity) {
+        try {
+            userDownloadedScoreRepository.saveAndFlush(entity);
+            return true;
+        } catch (DataIntegrityViolationException ignored) {
+            if (!StringUtils.hasText(entity.getOutputKey())) {
+                return false;
+            }
+            return userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(user.getId(), entity.getMusicJob().getId()).stream()
+                    .anyMatch(row -> entity.getOutputKey().equals(row.getOutputKey()));
         }
     }
 }

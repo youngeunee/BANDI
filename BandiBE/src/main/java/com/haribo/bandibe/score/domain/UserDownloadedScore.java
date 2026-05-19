@@ -110,6 +110,29 @@ public class UserDownloadedScore {
         return new UserDownloadedScore(user, musicJob, fileName, musicJob.getUrl(), resultUrl, thumbnailUrl, null, null, null);
     }
 
+    public static UserDownloadedScore createPart(
+            User user,
+            MusicJob musicJob,
+            String fileName,
+            String resultUrl,
+            String thumbnailUrl,
+            String partType,
+            String displayName,
+            String outputKey
+    ) {
+        return new UserDownloadedScore(
+                user,
+                musicJob,
+                fileName,
+                musicJob.getUrl(),
+                resultUrl,
+                thumbnailUrl,
+                partType,
+                displayName,
+                outputKey
+        );
+    }
+
     public static UserDownloadedScore create(User user, ScoreResult scoreResult) {
         UserDownloadedScore score = new UserDownloadedScore(
                 user,

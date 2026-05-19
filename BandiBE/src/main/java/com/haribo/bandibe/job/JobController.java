@@ -214,21 +214,43 @@ public class JobController {
 
         MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
         musicJobService.ensureScoreResultsFromOutputs(job);
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+
         int saved = 0;
         for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
             if (!isPdfScoreResult(scoreResult)) {
                 continue;
             }
-            scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult);
-            saved++;
+            if (scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult)) {
+                saved++;
+            }
         }
-        if (saved == 0
-                && StringUtils.hasText(job.getS3Url())
-                && !isMp3Result(job.getS3Url())
-                && JobOutputPdfResolver.looksLikePdf(job.getS3Url())) {
-            String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), "result", job.getS3Url());
-            scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, job.getS3Url(), job.getThumbnailUrl());
-            saved = 1;
+        if (saved == 0 && !outputs.isEmpty()) {
+            for (Map.Entry<String, String> entry : outputs.entrySet()) {
+                if (!JobOutputFileNames.isPdfDownloadOutput(entry.getKey(), entry.getValue(), outputs)) {
+                    continue;
+                }
+                if (scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
+                        principal,
+                        job,
+                        entry.getKey(),
+                        entry.getValue(),
+                        job.getThumbnailUrl()
+                )) {
+                    saved++;
+                }
+            }
+        }
+        if (saved == 0) {
+            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
+            if (StringUtils.hasText(primary)
+                    && JobOutputFileNames.isPdfOutputEntry("result", primary)
+                    && !isMp3Result(primary)) {
+                String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), "result", primary);
+                if (scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, primary, job.getThumbnailUrl())) {
+                    saved = 1;
+                }
+            }
         }
 
         return ResponseEntity.ok(new JobLibrarySaveResponse(saved));
