@@ -1,7 +1,13 @@
 import { joinApiBaseAndPath } from "@/shared/config/browser-api-base";
 import { HttpError } from "@/shared/lib/http/error";
 
-import type { JobCreateResponseDto, JobResponseDto, JobStatusDto, PresignedDownloadResponseDto } from "./jobsApi.types";
+import type {
+  JobCreateResponseDto,
+  JobLibrarySaveResponseDto,
+  JobResponseDto,
+  JobStatusDto,
+  PresignedDownloadResponseDto,
+} from "./jobsApi.types";
 
 const JOBS_BASE = "/api/v1/jobs";
 
@@ -136,7 +142,57 @@ export async function getMusicJob(args: {
 }
 
 /**
- * PDF presigned URL 발급. 인증 시 내 악보 저장 이력이 함께 기록됩니다.
+ * job outputs의 모든 악보 파트를 내 악보에 저장합니다.
+ * @see POST `/api/v1/jobs/{jobId}/library`
+ */
+export async function saveMusicJobScoresToLibrary(args: {
+  baseUrl: string;
+  jobId: number;
+  accessToken: string;
+  signal?: AbortSignal;
+}): Promise<JobLibrarySaveResponseDto> {
+  const token = args.accessToken.trim();
+  if (!token) {
+    throw new HttpError("Login is required to save scores.", 401);
+  }
+
+  const url = joinApiBaseAndPath(args.baseUrl, `${JOBS_BASE}/${args.jobId}/library`);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: buildHeaders(token),
+    cache: "no-store",
+    signal: args.signal,
+  });
+
+  const text = await res.text();
+  const payload = parseJsonSafe(text);
+
+  if (!res.ok) {
+    const msg = messageFromBody(payload, res.statusText || "Request failed");
+    const code =
+      isRecord(payload) && typeof payload.code === "string" ? payload.code : undefined;
+    throw new HttpError(msg, res.status, code);
+  }
+
+  const savedCount =
+    isRecord(payload) && typeof payload.savedCount === "number"
+      ? payload.savedCount
+      : isRecord(payload) && typeof payload.saved_count === "number"
+        ? payload.saved_count
+        : null;
+
+  if (savedCount == null) {
+    throw new HttpError("Unexpected response shape", res.status);
+  }
+  if (savedCount < 1) {
+    throw new HttpError("저장할 악보 결과가 없습니다. 작업이 완료된 뒤 잠시 후 다시 시도해 주세요.", res.status);
+  }
+
+  return { savedCount };
+}
+
+/**
+ * PDF presigned URL 발급 (대표 결과 다운로드용, 내 악보 저장은 `/library` 사용).
  * @see GET `/api/v1/jobs/{jobId}/result-url`
  */
 export async function fetchMusicJobResultPresignedUrl(args: {

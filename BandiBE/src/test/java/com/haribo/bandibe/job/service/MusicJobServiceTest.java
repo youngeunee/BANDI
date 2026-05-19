@@ -12,6 +12,7 @@ import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
+import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,6 +82,7 @@ class MusicJobServiceTest {
                         "SEPARATING_STEMS",
                         null,
                         null,
+                        null,
                         null
                 ));
 
@@ -112,7 +114,8 @@ class MusicJobServiceTest {
                         "https://example.com/result.mp3",
                         JobStatus.DONE,
                         "DONE",
-                        "https://example.com/full_score.musicxml",
+                        "https://example.com/full_score.pdf",
+                        null,
                         null,
                         null
                 ));
@@ -142,9 +145,10 @@ class MusicJobServiceTest {
                 .thenReturn(new AiJobStatusResponse(
                         "1",
                         "https://example.com/result.mp3",
+                        JobStatus.DONE,
+                        "DONE",
+                        "https://example.com/full_score.pdf",
                         null,
-                        null,
-                        "https://example.com/result.zip",
                         null,
                         null
                 ));
@@ -225,7 +229,8 @@ class MusicJobServiceTest {
                         "DONE",
                         null,
                         null,
-                        outputs
+                        outputs,
+                        null
                 ),
                 "https://example.com/thumb.png",
                 "Sample Video"
@@ -236,6 +241,42 @@ class MusicJobServiceTest {
         assertThat(captor.getAllValues()).extracting(ScoreResult::getPartType)
                 .containsExactlyInAnyOrder("BASS", "DRUMS");
         assertThat(job.getStatus()).isEqualTo(JobStatus.DONE);
+    }
+
+    @Test
+    void applyAiStatusMergesStemUrlsIntoOutputsJson() {
+        MusicJob job = MusicJob.pending("https://example.com/music");
+        ReflectionTestUtils.setField(job, "id", 7L);
+
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put("bass_pdf", "https://example.com/My_Song_bass.pdf");
+        Map<String, String> stemUrls = new LinkedHashMap<>();
+        stemUrls.put("bass", "https://example.com/stems/bass.wav");
+        stemUrls.put("drums", "https://example.com/stems/drums.wav");
+
+        ReflectionTestUtils.invokeMethod(
+                musicJobService,
+                "applyAiStatus",
+                job,
+                new AiJobStatusResponse(
+                        "7",
+                        "https://example.com/result.mp3",
+                        JobStatus.DONE,
+                        "DONE",
+                        "https://example.com/My_Song_full_score.pdf",
+                        null,
+                        outputs,
+                        stemUrls
+                ),
+                "https://example.com/thumb.png",
+                "Sample Video"
+        );
+
+        Map<String, String> stored = JobOutputsCodec.deserialize(job.getOutputsJson());
+        assertThat(stored.get("bass_pdf")).isEqualTo("https://example.com/My_Song_bass.pdf");
+        assertThat(stored.get("stem_bass")).isEqualTo("https://example.com/stems/bass.wav");
+        assertThat(stored.get("stem_drums")).isEqualTo("https://example.com/stems/drums.wav");
+        verify(scoreResultRepository).save(any());
     }
 
     @Test

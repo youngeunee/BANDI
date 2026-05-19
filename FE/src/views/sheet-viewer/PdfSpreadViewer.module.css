@@ -76,6 +76,29 @@
   border-radius: 2px;
 }
 
+.stemBar {
+  flex-shrink: 0;
+  width: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(32, 32, 34, 0.98);
+  max-height: 5.5rem;
+  overflow: hidden;
+  transition:
+    max-height 0.28s ease,
+    opacity 0.22s ease,
+    padding 0.28s ease,
+    border-width 0.28s ease;
+}
+
+.stemBarHidden {
+  max-height: 0 !important;
+  min-height: 0 !important;
+  padding-block: 0 !important;
+  border-top-width: 0 !important;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .toolbar {
   flex-shrink: 0;
   display: flex;

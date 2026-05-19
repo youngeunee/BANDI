@@ -28,9 +28,6 @@ public final class JobOutputsScoreResultSync {
             return List.of();
         }
 
-        boolean preferPdf = outputs.keySet().stream().anyMatch(key -> key.endsWith("_pdf"));
-        String requiredSuffix = preferPdf ? "_pdf" : "_musicxml";
-
         List<ScoreResultRequest> results = new ArrayList<>();
         outputs.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -40,13 +37,10 @@ public final class JobOutputsScoreResultSync {
                     if (!StringUtils.hasText(key) || !StringUtils.hasText(url)) {
                         return;
                     }
-                    if (SKIP_KEYS.contains(key) || key.startsWith("source_")) {
+                    if (SKIP_KEYS.contains(key) || key.startsWith("source_") || key.startsWith("stem_")) {
                         return;
                     }
-                    if (!key.endsWith(requiredSuffix)) {
-                        return;
-                    }
-                    if (preferPdf && !JobOutputFileNames.isPdfDownloadOutput(key, url, outputs)) {
+                    if (!JobOutputFileNames.isPdfDownloadOutput(key, url, outputs)) {
                         return;
                     }
 

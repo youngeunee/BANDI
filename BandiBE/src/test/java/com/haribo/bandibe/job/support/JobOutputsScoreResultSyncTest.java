@@ -53,7 +53,7 @@ class JobOutputsScoreResultSyncTest {
     }
 
     @Test
-    void fallsBackToMusicxmlWhenNoPdfOutputs() {
+    void skipsMusicxmlWhenNoPdfOutputs() {
         Map<String, String> outputs = new LinkedHashMap<>();
         outputs.put("bass_musicxml", "https://cdn.example.com/job/bass.musicxml");
 
@@ -64,8 +64,23 @@ class JobOutputsScoreResultSyncTest {
                 null
         );
 
+        assertThat(results).isEmpty();
+    }
+
+    @Test
+    void skipsStemKeysInOutputs() {
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put("drums_pdf", "https://cdn.example.com/bandi/25/자처_drums.pdf");
+        outputs.put("stem_drums", "https://cdn.example.com/bandi/25/stems/drums.wav");
+
+        List<ScoreResultRequest> results = JobOutputsScoreResultSync.toScoreResultRequests(
+                25L,
+                "자처",
+                outputs,
+                null
+        );
+
         assertThat(results).hasSize(1);
-        assertThat(results.get(0).fileName()).isEqualTo("bass.musicxml");
-        assertThat(results.get(0).outputKey()).isEqualTo("bass_musicxml");
+        assertThat(results.get(0).outputKey()).isEqualTo("drums_pdf");
     }
 }
