@@ -5,6 +5,7 @@
   --ring-radius: 88px;
   --ring-pad: 10px;
   --ring-bleed: 14px;
+  --ring-stroke-width: 2px;
   --flag-offset-right: calc(var(--ring-hub) / -2);
   --flag-offset-bottom: 68px;
   --ring-shift: 0px;
@@ -88,8 +89,8 @@
 /* ── Bandi 허브 뇌부: 진행 링 + 버튼이 한 컨테이너에서 같이 이동 ── */
 .flagRingHubCore {
   --progress: 0;
-  --progress-color: #9ca3af;
-  --ring-hub-ring: 5px;
+  --progress-color: #76d391;
+  --ring-hub-ring: 2px;
   position: absolute;
   left: auto;
   right: calc(var(--hub-core-right, var(--ring-pad)) - var(--ring-hub-ring));
@@ -113,28 +114,29 @@
   z-index: 0;
 }
 
-.flagRingHubProgress::before,
-.flagRingHubProgress::after {
+.flagRingHubProgress::before {
   content: "";
   position: absolute;
+  inset: 0;
   border-radius: 50%;
   pointer-events: none;
   transition: opacity 0.2s ease;
-}
-
-.flagRingHubProgress::before {
-  inset: 0;
   background: conic-gradient(
     from -90deg,
     var(--progress-color) calc(var(--progress) * 3.6deg),
-    rgba(255, 255, 255, 0.2) 0
+    transparent calc(var(--progress) * 3.6deg)
+  );
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-hub-ring)),
+    #000 calc(100% - var(--ring-hub-ring))
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-hub-ring)),
+    #000 calc(100% - var(--ring-hub-ring))
   );
   opacity: 0;
-}
-
-.flagRingHubProgress::after {
-  inset: var(--ring-hub-ring);
-  background: #18181c;
 }
 
 .flagRingHubCore.flagRingHubCore--progress .flagRingHubProgress::before {
@@ -262,44 +264,39 @@
   pointer-events: auto;
 }
 
-/* 진행률 링 — 호버·펼침 시에만 */
-.flagRingItem::before,
-.flagRingItem::after {
+/* 진행률 링 — 호버 시 링(호)만 표시 */
+.flagRingItem::before {
   content: "";
   position: absolute;
+  inset: 0;
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;
+  z-index: 0;
   transition: opacity 0.16s ease;
   transition-delay: var(--ring-stagger, 0s);
-}
-
-.flagRingItem::before {
-  inset: -4px;
   background: conic-gradient(
     from -90deg,
     var(--progress-color) calc(var(--progress) * 3.6deg),
-    rgba(255, 255, 255, 0.35) 0
+    transparent calc(var(--progress) * 3.6deg)
   );
-  z-index: 0;
-}
-
-.flagRingItem::after {
-  inset: 2px;
-  background: rgba(255, 255, 255, 0.82);
-  z-index: 0;
+  -webkit-mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-stroke-width)),
+    #000 calc(100% - var(--ring-stroke-width))
+  );
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - var(--ring-stroke-width)),
+    #000 calc(100% - var(--ring-stroke-width))
+  );
 }
 
 .flagRing:hover .flagRingItem::before,
 .flagRing.flagRing--hover .flagRingItem::before,
 .flagRing:has(.flagRingItem:hover) .flagRingItem::before,
 .flagRing:has(.flagRingHubCore:hover) .flagRingItem::before,
-.flagRing:has(.flagRingHub:hover) .flagRingItem::before,
-.flagRing:hover .flagRingItem::after,
-.flagRing.flagRing--hover .flagRingItem::after,
-.flagRing:has(.flagRingItem:hover) .flagRingItem::after,
-.flagRing:has(.flagRingHubCore:hover) .flagRingItem::after,
-.flagRing:has(.flagRingHub:hover) .flagRingItem::after {
+.flagRing:has(.flagRingHub:hover) .flagRingItem::before {
   opacity: 1;
 }
 
@@ -378,7 +375,6 @@
   .flagRing,
   .flagRingItem,
   .flagRingItem::before,
-  .flagRingItem::after,
   .flagRingHubProgress::before {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;

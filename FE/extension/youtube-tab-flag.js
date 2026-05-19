@@ -99,6 +99,18 @@
     .brandLogo { width:100px; }
   `;
 
+  const HUB_PROGRESS_COLOR = "#86efac";
+
+  function progressColorForInstrument(status) {
+    const normalized = BandiJobCoordinator.normalizeStatus(status);
+    if (normalized === "DONE") return "#52525b";
+    if (normalized === "FAILED") return "#a1a1aa";
+    if (normalized === "PROCESSING") return "#71717a";
+    if (normalized === "PENDING" || normalized === "DOWNLOADING")
+      return "#9ca3af";
+    return "#d4d4d8";
+  }
+
   const INSTRUMENTS = [
     {
       id: "guitar1",
@@ -540,16 +552,6 @@
     }
   }
 
-  function progressColorForStatus(status) {
-    const normalized = BandiJobCoordinator.normalizeStatus(status);
-    if (normalized === "DONE") return "#52525b";
-    if (normalized === "FAILED") return "#a1a1aa";
-    if (normalized === "PROCESSING") return "#71717a";
-    if (normalized === "PENDING" || normalized === "DOWNLOADING")
-      return "#9ca3af";
-    return "#d4d4d8";
-  }
-
   function renderInstrumentTab(inst) {
     const el = instrumentTabEls[inst.id];
     if (!el) return;
@@ -561,7 +563,7 @@
     el.btn.style.setProperty("--progress", String(view.progress));
     el.btn.style.setProperty(
       "--progress-color",
-      progressColorForStatus(state.status),
+      progressColorForInstrument(state.status),
     );
     if (el.trackBar) {
       el.trackBar.style.width = `${view.progress}%`;
@@ -600,10 +602,7 @@
     }
     const avg = Math.round(sum / INSTRUMENTS.length);
     hubCoreEl.style.setProperty("--progress", String(avg));
-    hubCoreEl.style.setProperty(
-      "--progress-color",
-      progressColorForStatus(currentJobStatus || "PENDING"),
-    );
+    hubCoreEl.style.setProperty("--progress-color", HUB_PROGRESS_COLOR);
     hubCoreEl.classList.add("flagRingHubCore--progress");
   }
 
@@ -648,6 +647,9 @@
           )
         : "작업 없음";
     instrumentProgressBar.style.width = `${view.progress}%`;
+    instrumentProgressBar.style.background = progressColorForInstrument(
+      state.status,
+    );
     instrumentStatusText.textContent = state.errorMessage
       ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
       : view.text;
@@ -867,6 +869,7 @@
             currentJobTitle,
           );
     progressBar.style.width = `${view.progress}%`;
+    progressBar.style.background = HUB_PROGRESS_COLOR;
     statusText.textContent = view.text;
   }
 
