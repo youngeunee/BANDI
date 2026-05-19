@@ -16,6 +16,7 @@ import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobLibrarySaveResponse;
 import com.haribo.bandibe.job.service.MusicJobService;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
+import com.haribo.bandibe.score.service.LibraryScoreSaveService;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,13 +40,21 @@ class JobControllerLibrarySaveTest {
     @Mock
     private ScoreDownloadHistoryService scoreDownloadHistoryService;
     @Mock
+    private LibraryScoreSaveService libraryScoreSaveService;
+    @Mock
     private ResourcePatternResolver resourcePatternResolver;
 
     private JobController jobController;
 
     @BeforeEach
     void setUp() {
-        jobController = new JobController(musicJobService, scoreDownloadHistoryService, s3PresignedFileService, resourcePatternResolver);
+        jobController = new JobController(
+                musicJobService,
+                scoreDownloadHistoryService,
+                libraryScoreSaveService,
+                s3PresignedFileService,
+                resourcePatternResolver
+        );
     }
 
     @Test
@@ -74,10 +83,16 @@ class JobControllerLibrarySaveTest {
         User user = User.social(AuthProvider.GOOGLE, "google-1", "u@example.com", "tester", null);
         ReflectionTestUtils.setField(user, "id", 1L);
         UserPrincipal principal = new UserPrincipal(user);
-        when(musicJobService.getResultPdfAvailableJob(10L)).thenReturn(job);
+        when(musicJobService.getJobForLibrarySave(10L)).thenReturn(job);
         when(musicJobService.getResults(10L)).thenReturn(List.of(bass));
-        when(scoreDownloadHistoryService.saveScoreResultIfAuthenticated(eq(principal), eq(job), eq(bass))).thenReturn(true);
-        when(scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
+        when(libraryScoreSaveService.saveOutputPart(
+                eq(principal),
+                eq(job),
+                eq("bass_pdf"),
+                eq(outputs.get("bass_pdf")),
+                any()
+        )).thenReturn(true);
+        when(libraryScoreSaveService.saveOutputPart(
                 eq(principal),
                 eq(job),
                 eq("drums_pdf"),
@@ -88,8 +103,14 @@ class JobControllerLibrarySaveTest {
         ResponseEntity<JobLibrarySaveResponse> response = jobController.saveToLibrary(10L, principal);
 
         assertThat(response.getBody().savedCount()).isEqualTo(2);
-        verify(musicJobService).mergeStemOutputsFromAiIfMissing(job);
-        verify(scoreDownloadHistoryService).saveOutputPartIfAuthenticated(
+        verify(libraryScoreSaveService).saveOutputPart(
+                eq(principal),
+                eq(job),
+                eq("bass_pdf"),
+                eq(outputs.get("bass_pdf")),
+                any()
+        );
+        verify(libraryScoreSaveService).saveOutputPart(
                 eq(principal),
                 eq(job),
                 eq("drums_pdf"),

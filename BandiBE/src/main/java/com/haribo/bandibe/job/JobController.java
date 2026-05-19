@@ -19,6 +19,7 @@ import com.haribo.bandibe.job.service.MusicJobService;
 import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
+import com.haribo.bandibe.score.service.LibraryScoreSaveService;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -55,6 +56,7 @@ public class JobController {
 
     private final MusicJobService musicJobService;
     private final ScoreDownloadHistoryService scoreDownloadHistoryService;
+    private final LibraryScoreSaveService libraryScoreSaveService;
     private final S3PresignedFileService s3PresignedFileService;
     private final ResourcePatternResolver resourcePatternResolver;
 
@@ -216,24 +218,12 @@ public class JobController {
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.UNAUTHORIZED, "Login is required.");
         }
 
-        MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
-        musicJobService.mergeStemOutputsFromAiIfMissing(job);
+        MusicJob job = musicJobService.getJobForLibrarySave(jobId);
         musicJobService.ensureScoreResultsFromOutputs(job);
         Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
 
         Set<String> savedOutputKeys = new HashSet<>();
         int saved = 0;
-        for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
-            if (!isPdfScoreResult(scoreResult)) {
-                continue;
-            }
-            if (scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, job, scoreResult)) {
-                saved++;
-                if (StringUtils.hasText(scoreResult.getOutputKey())) {
-                    savedOutputKeys.add(scoreResult.getOutputKey().trim());
-                }
-            }
-        }
         for (Map.Entry<String, String> entry : outputs.entrySet()) {
             String outputKey = entry.getKey();
             if (!StringUtils.hasText(outputKey) || savedOutputKeys.contains(outputKey.trim())) {
@@ -242,7 +232,7 @@ public class JobController {
             if (!JobOutputFileNames.isPdfDownloadOutput(outputKey, entry.getValue(), outputs)) {
                 continue;
             }
-            if (scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
+            if (libraryScoreSaveService.saveOutputPart(
                     principal,
                     job,
                     outputKey,
@@ -251,6 +241,21 @@ public class JobController {
             )) {
                 saved++;
                 savedOutputKeys.add(outputKey.trim());
+            }
+        }
+        for (ScoreResult scoreResult : musicJobService.getResults(jobId)) {
+            if (!isPdfScoreResult(scoreResult)) {
+                continue;
+            }
+            String outputKey = scoreResult.getOutputKey();
+            if (StringUtils.hasText(outputKey) && savedOutputKeys.contains(outputKey.trim())) {
+                continue;
+            }
+            if (libraryScoreSaveService.saveScoreResultPart(principal, job, scoreResult)) {
+                saved++;
+                if (StringUtils.hasText(outputKey)) {
+                    savedOutputKeys.add(outputKey.trim());
+                }
             }
         }
         if (saved == 0) {

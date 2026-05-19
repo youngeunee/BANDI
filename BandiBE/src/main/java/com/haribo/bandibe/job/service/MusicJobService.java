@@ -109,6 +109,25 @@ public class MusicJobService {
         getResultPdfAvailableJob(jobId);
     }
 
+    /**
+     * 완료된 job을 library 저장용으로 조회합니다. GET /jobs 와 같이 worker 동기화는 best-effort(false)입니다.
+     */
+    @Transactional
+    public MusicJob getJobForLibrarySave(Long jobId) {
+        MusicJob job = findJob(jobId);
+        synchronizeWorkerStatus(job, false);
+        mergeStemOutputsFromAiIfMissing(job);
+        if (job.getStatus() != JobStatus.DONE) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result PDF is not ready.");
+        }
+        if (!StringUtils.hasText(job.getS3Url())
+                && !JobOutputsCodec.hasOutputs(job.getOutputsJson())
+                && scoreResultRepository.findByMusicJob_IdOrderByIdAsc(jobId).isEmpty()) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result URL is not ready.");
+        }
+        return job;
+    }
+
     @Transactional
     public MusicJob getResultPdfAvailableJob(Long jobId) {
         MusicJob job = findJob(jobId);

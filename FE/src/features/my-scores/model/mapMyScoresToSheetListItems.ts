@@ -124,6 +124,19 @@ function resolveSongTitle(row: MeScoreDto): string {
   return "악보";
 }
 
+function instrumentLabelFromFileName(fileName: string): string | null {
+  const base = fileName.trim().replace(/\.pdf$/i, "");
+  for (const slug of INSTRUMENT_FILE_SUFFIXES) {
+    if (base.endsWith(`_${slug}`)) {
+      const key = `${slug}_pdf` as keyof typeof OUTPUT_KEY_LABELS;
+      if (OUTPUT_KEY_LABELS[key]) {
+        return OUTPUT_KEY_LABELS[key];
+      }
+    }
+  }
+  return null;
+}
+
 function resolveInstrumentLabel(row: MeScoreDto): string | null {
   const displayName = row.displayName?.trim();
   if (displayName) {
@@ -138,6 +151,11 @@ function resolveInstrumentLabel(row: MeScoreDto): string | null {
   const outputKey = row.outputKey?.trim();
   if (outputKey && OUTPUT_KEY_LABELS[outputKey]) {
     return OUTPUT_KEY_LABELS[outputKey];
+  }
+
+  const fromFile = row.fileName ? instrumentLabelFromFileName(row.fileName) : null;
+  if (fromFile) {
+    return fromFile;
   }
 
   return null;

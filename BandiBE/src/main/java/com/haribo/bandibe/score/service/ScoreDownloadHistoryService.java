@@ -95,7 +95,9 @@ public class ScoreDownloadHistoryService {
         String outputKey = scoreResult.getOutputKey();
         if (StringUtils.hasText(outputKey)) {
             UserDownloadedScore existingByOutputKey = userDownloadedScoreRepository
-                    .findByUser_IdAndMusicJob_IdAndOutputKey(userId, job.getId(), outputKey.trim())
+                    .findAllByUser_IdAndMusicJob_Id(userId, job.getId()).stream()
+                    .filter(row -> outputKey.trim().equals(row.getOutputKey()))
+                    .findFirst()
                     .orElse(null);
             if (existingByOutputKey != null) {
                 existingByOutputKey.updateTarget(
@@ -143,8 +145,9 @@ public class ScoreDownloadHistoryService {
         String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), normalizedKey, resultUrl);
         Long userId = principal.getId();
 
-        UserDownloadedScore existing = userDownloadedScoreRepository
-                .findByUser_IdAndMusicJob_IdAndOutputKey(userId, job.getId(), normalizedKey)
+        UserDownloadedScore existing = userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(userId, job.getId()).stream()
+                .filter(row -> normalizedKey.equals(row.getOutputKey()))
+                .findFirst()
                 .orElse(null);
         if (existing != null) {
             existing.updateTarget(
@@ -296,9 +299,8 @@ public class ScoreDownloadHistoryService {
             return true;
         } catch (DataIntegrityViolationException ignored) {
             if (StringUtils.hasText(scoreResult.getOutputKey())) {
-                return userDownloadedScoreRepository
-                        .findByUser_IdAndMusicJob_IdAndOutputKey(user.getId(), job.getId(), scoreResult.getOutputKey().trim())
-                        .isPresent();
+                return userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(user.getId(), job.getId()).stream()
+                        .anyMatch(row -> scoreResult.getOutputKey().trim().equals(row.getOutputKey()));
             }
             return userDownloadedScoreRepository.findByUser_IdAndScoreResult_Id(user.getId(), scoreResult.getId())
                     .isPresent();
