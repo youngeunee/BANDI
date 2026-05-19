@@ -244,8 +244,15 @@ async function pollAndPersistActiveJob() {
     });
     if (C.TERMINAL_STATUSES.includes(status)) {
       stopJobPolling();
-      if (status === "DONE" && prevStatus !== "DONE") {
-        void handleJobCompleted(jobId, payload);
+      if (status === "DONE") {
+        const downloadedMark = await chrome.storage.local.get({
+          [JOB_PDF_DOWNLOADED_ID_KEY]: null,
+        });
+        const alreadyDownloaded =
+          String(downloadedMark[JOB_PDF_DOWNLOADED_ID_KEY] ?? "") === String(jobId);
+        if (prevStatus !== "DONE" || !alreadyDownloaded) {
+          void handleJobCompleted(jobId, payload);
+        }
       }
     }
     return payload;
@@ -599,6 +606,8 @@ async function handleJobCompleted(jobId, payload) {
   });
   const autoUploadSheet = Boolean(settings.autoUploadSheet);
 
+  const downloadResult = await maybeAutoDownloadJobResult(jobId, payload, token);
+
   if (autoUploadSheet) {
     if (token) {
       try {
@@ -616,7 +625,7 @@ async function handleJobCompleted(jobId, payload) {
     }
   }
 
-  return maybeAutoDownloadJobResult(jobId, payload, token);
+  return downloadResult;
 }
 
 function notify(title, message) {

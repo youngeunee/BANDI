@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.10.58";
+  const SCRIPT_VERSION = "0.10.59";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -184,6 +184,8 @@
   let jobStartedAtMs = null;
   let lastJobPollTick = null;
   let progressAnimTimer = null;
+  /** jobId별 자동 PC 다운로드 1회 트리거 */
+  let jobAutoDownloadHandledForId = null;
 
   function isExtensionAlive() {
     try {
@@ -933,10 +935,31 @@
     } else if (currentJobStatus === "DONE") {
       generationUiActive = false;
       updateInstrumentTabsVisibility();
-      await renderJob(currentJobStatus, {
-        message:
-          "악보가 준비되었습니다. 자동 다운로드는 확장 백그라운드에서 진행됩니다.",
-      });
+      if (autoDownloadPdf && jobAutoDownloadHandledForId !== currentJobId) {
+        jobAutoDownloadHandledForId = currentJobId;
+        void requestJobPdfDownload(false).then((res) => {
+          if (res?.ok && !res?.skipped) {
+            const count = typeof res.count === "number" ? res.count : 1;
+            void renderJob("DONE", {
+              message: `악보가 준비되었습니다. 결과 ${count}개 파일을 PC로 받는 중입니다.`,
+            });
+            return;
+          }
+          if (res?.skipped && res.reason === "auto_download_off") {
+            void renderJob("DONE", {
+              message: "악보가 준비되었습니다. 자동 다운로드가 꺼져 있습니다.",
+            });
+            return;
+          }
+          void renderJob("DONE", {
+            message: "악보가 준비되었습니다.",
+          });
+        });
+      } else {
+        await renderJob(currentJobStatus, {
+          message: "악보가 준비되었습니다.",
+        });
+      }
     }
 
     if (BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates)) {
@@ -1132,6 +1155,7 @@
 
     submitting = true;
     setSubmitDisabled(true);
+    jobAutoDownloadHandledForId = null;
     currentJobId = null;
     currentJobTitle =
       BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl) || null;
