@@ -22,6 +22,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
       GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
       GOOGLE_FRONTEND_CALLBACK_URL: ${GOOGLE_FRONTEND_CALLBACK_URL}
+      AI_BASE_URL: ${AI_BASE_URL}
 
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
@@ -32,7 +33,6 @@ services:
         condition: service_started
     networks:
       - bandi-network
-
 
   redis:
     image: redis:7
@@ -54,7 +54,6 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       BASE_URL: ${BASE_URL}
 
-
     networks:
       - bandi-network
 
@@ -65,7 +64,7 @@ services:
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT_INTERNAL://kafka:29092
     healthcheck:
-      test: [ "CMD-SHELL", "cub kafka-ready -b kafka:29092 1 20" ]
+      test: ["CMD-SHELL", "cub kafka-ready -b kafka:29092 1 20"]
       interval: 15s
       timeout: 30s
       retries: 10

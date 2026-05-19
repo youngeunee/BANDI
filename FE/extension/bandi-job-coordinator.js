@@ -210,6 +210,194 @@
     }
   }
 
+  /** watch?v= / shorts / youtu.be 경로에서 영상 ID 추출 */
+  function extractYoutubeVideoId(url) {
+    const trimmed = String(url ?? "").trim();
+    if (!trimmed) return null;
+    try {
+      const u = new URL(trimmed);
+      const host = u.hostname.replace(/^www\./, "").toLowerCase();
+      if (host === "youtu.be") {
+        const id = u.pathname.replace(/^\//, "").split("/")[0];
+        return id || null;
+      }
+      if (
+        host === "youtube.com" ||
+        host === "m.youtube.com" ||
+        host === "music.youtube.com"
+      ) {
+        const fromQuery = u.searchParams.get("v");
+        if (fromQuery) return fromQuery;
+        if (u.pathname.startsWith("/shorts/")) {
+          const id = u.pathname.slice("/shorts/".length).split("/")[0];
+          return id || null;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  /** SPA 이동 직후 DOM 제목이 이전 영상일 수 있어 videoId별로 캐시 */
+  const titleByVideoId = Object.create(null);
+
+  function rememberYouTubePageTitle() {
+    const pageUrl = getYouTubePageUrl();
+    const videoId = extractYoutubeVideoId(pageUrl);
+    if (!videoId) return;
+    const title = readYoutubeVideoTitleForUrl(pageUrl);
+    if (title) titleByVideoId[videoId] = title;
+  }
+
+  /**
+   * 전송 URL 결정 — 입력란(탭 URL 이벤트)과 location.href 불일치 시
+   * chrome.tabs.onUpdated 로 동기화된 입력값을 우선합니다.
+   */
+  function resolveYoutubeJobUrl(inputUrl, livePageUrl) {
+    const normalizedInput = normalizeJobUrl(inputUrl);
+    const normalizedLive = normalizeJobUrl(livePageUrl);
+    const inputOk = isAcceptableJobUrl(normalizedInput);
+    const liveOk = isAcceptableJobUrl(normalizedLive);
+    if (!inputOk && !liveOk) return normalizedInput;
+    if (!inputOk) return normalizedLive;
+    if (!liveOk) return normalizedInput;
+
+    const inputId = extractYoutubeVideoId(normalizedInput);
+    const liveId = extractYoutubeVideoId(normalizedLive);
+    if (inputId && liveId) {
+      if (inputId === liveId) return normalizedLive;
+      return normalizedInput;
+    }
+    return normalizedLive || normalizedInput;
+  }
+
+  function readYoutubeVideoTitleForUrl(expectedUrl) {
+    const expectedId = extractYoutubeVideoId(normalizeJobUrl(expectedUrl));
+    if (!expectedId) return readYoutubeVideoTitle();
+    const pageId = extractYoutubeVideoId(getYouTubePageUrl());
+    if (pageId && pageId !== expectedId) {
+      return "";
+    }
+    try {
+      const ogUrl = document.querySelector('meta[property="og:url"]')?.content;
+      const canonical = document.querySelector('link[rel="canonical"]')?.href;
+      for (const raw of [ogUrl, canonical]) {
+        if (!raw) continue;
+        const metaId = extractYoutubeVideoId(normalizeJobUrl(raw));
+        if (metaId && metaId !== expectedId) {
+          return "";
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return readYoutubeVideoTitle();
+  }
+
+  function resolveYoutubeTitleForJobUrl(jobUrl) {
+    const videoId = extractYoutubeVideoId(normalizeJobUrl(jobUrl));
+    if (videoId && titleByVideoId[videoId]) {
+      return titleByVideoId[videoId];
+    }
+    return readYoutubeVideoTitleForUrl(jobUrl);
+  }
+
+  /** SPA 이동 시에도 location.href 우선 (canonical은 갱신이 늦을 수 있음) */
+  function getYouTubePageUrl() {
+    let href = "";
+    try {
+      href = window.location.href.split("#")[0];
+    } catch {
+      return "";
+    }
+    try {
+      const topHref = window.top?.location?.href?.split("#")[0];
+      if (
+        topHref &&
+        (topHref.includes("youtube.com") || topHref.includes("youtu.be"))
+      ) {
+        href = topHref;
+      }
+    } catch {
+      /* cross-origin top */
+    }
+    return normalizeJobUrl(href);
+  }
+
+  /** 유튜브 SPA·history 변경 감지 */
+  function watchYouTubePageNavigation(onNavigate) {
+    if (typeof onNavigate !== "function") return () => {};
+    const win = typeof window !== "undefined" ? window : null;
+    if (!win) return () => {};
+
+    const notify = () => {
+      try {
+        const pageUrl = getYouTubePageUrl();
+        rememberYouTubePageTitle();
+        onNavigate(pageUrl);
+      } catch {
+        /* ignore */
+      }
+    };
+
+    win.addEventListener("yt-navigate-finish", notify, true);
+    win.addEventListener("yt-navigate-start", notify, true);
+    win.addEventListener("yt-page-data-updated", notify, true);
+    win.addEventListener("popstate", notify);
+    win.addEventListener("hashchange", notify);
+
+    const patchHistory = (method) => {
+      const original = history[method];
+      if (typeof original !== "function") return;
+      history[method] = function patched(...args) {
+        const result = original.apply(this, args);
+        win.setTimeout(notify, 0);
+        return result;
+      };
+    };
+    patchHistory("pushState");
+    patchHistory("replaceState");
+
+    let canonicalObserver = null;
+    const attachCanonicalObserver = () => {
+      const canonical = document.querySelector('link[rel="canonical"]');
+      if (!canonical || typeof MutationObserver === "undefined") return;
+      if (canonical.dataset.bandiCanonicalWatch === "1") return;
+      canonical.dataset.bandiCanonicalWatch = "1";
+      canonicalObserver?.disconnect();
+      canonicalObserver = new MutationObserver(notify);
+      canonicalObserver.observe(canonical, { attributes: true, attributeFilter: ["href"] });
+    };
+    attachCanonicalObserver();
+
+    let headObserver = null;
+    if (typeof MutationObserver !== "undefined" && document.head) {
+      headObserver = new MutationObserver(() => {
+        attachCanonicalObserver();
+      });
+      headObserver.observe(document.head, { childList: true, subtree: true });
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") notify();
+    });
+
+    const intervalId = win.setInterval(notify, 500);
+    notify();
+
+    return () => {
+      win.removeEventListener("yt-navigate-finish", notify, true);
+      win.removeEventListener("yt-navigate-start", notify, true);
+      win.removeEventListener("yt-page-data-updated", notify, true);
+      win.removeEventListener("popstate", notify);
+      win.removeEventListener("hashchange", notify);
+      win.clearInterval(intervalId);
+      canonicalObserver?.disconnect();
+      headObserver?.disconnect();
+    };
+  }
+
   function getJobView(status, details = {}) {
     const normalized = normalizeStatus(status);
     const view = STATUS_VIEW[normalized] || {
@@ -299,6 +487,13 @@
     formatJobMessage,
     normalizeJobUrl,
     isAcceptableJobUrl,
+    extractYoutubeVideoId,
+    rememberYouTubePageTitle,
+    resolveYoutubeJobUrl,
+    readYoutubeVideoTitleForUrl,
+    resolveYoutubeTitleForJobUrl,
+    getYouTubePageUrl,
+    watchYouTubePageNavigation,
   };
 
   global.BandiJobCoordinator = api;

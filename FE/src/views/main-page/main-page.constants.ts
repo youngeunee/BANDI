@@ -6,7 +6,7 @@ export const SHEET_LIBRARY_COPY = {
   listLoading: "목록을 불러오는 중…",
   emptyRemoteTitle: "저장된 악보가 없어요",
   emptyNoTokenTitle: "로그인이 필요해요",
-  emptyNoTokenDesc: "계정으로 로그인하면 서버에 저장된 내 악보를 불러옵니다.",
+  emptyNoTokenDesc: "3초만에 구글 로그인으로 악보를 연동하고 확인해보세요.",
   emptyNoApiBaseTitle: "악보 서버 주소가 필요해요",
   emptyNoApiBaseDesc: "배포 환경에서 BASE_URL을 설정해 주세요.",
   emptyHiddenTitle: "표시할 악보가 없습니다",
@@ -16,7 +16,8 @@ export const SHEET_LIBRARY_COPY = {
   emptySearchNoMatch: "일치하는 악보가 없어요",
   emptyFavorites: "즐겨찾기한 악보가 없어요",
   emptyFavoritesDesc: "문서 목록에서 즐겨찾기가 있는 항목만 여기에 모입니다.",
-  emptySearchNoMatchDesc: "제목·파일명·형식에 포함된 글자로 찾습니다. 다른 검색어를 입력해 보세요.",
+  emptySearchNoMatchDesc:
+    "제목·파일명·형식에 포함된 글자로 찾습니다. 다른 검색어를 입력해 보세요.",
   sortByDate: "날짜",
   sortByTitle: "제목",
 } as const;

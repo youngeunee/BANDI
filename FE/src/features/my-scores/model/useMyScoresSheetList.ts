@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
+import {
+  BACKEND_ACCESS_TOKEN_STORAGE_KEY,
+  clearBackendAccessTokenInBrowserStorage,
+} from "@/shared/constants/backend-auth";
 import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 import { isHttpError } from "@/shared/lib/http/error";
@@ -87,6 +90,13 @@ export function useMyScoresSheetList(serverApiBaseUrl?: string | null): {
           setSheets(mapMyScoresToSheetListItems(base, dto, token));
         } catch (e) {
           if (cancelled) {
+            return;
+          }
+          if (isHttpError(e) && e.status === 401) {
+            clearBackendAccessTokenInBrowserStorage();
+            setNoFetchReason("no_token");
+            setRemoteLoadError(null);
+            setSheets([]);
             return;
           }
           const msg = isHttpError(e) ? e.message : e instanceof Error ? e.message : "목록을 불러오지 못했습니다.";

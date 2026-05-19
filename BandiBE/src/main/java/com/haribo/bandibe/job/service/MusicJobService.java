@@ -15,10 +15,12 @@ import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
+import com.haribo.bandibe.job.support.JobOutputsScoreResultSync;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -211,6 +213,7 @@ public class MusicJobService {
             }
             job.updateStatus(JobStatus.DONE, resultUrl, thumbnailUrl, job.getDuration(), null, videoTitle);
             job.updateOutputs(outputsJson);
+            syncScoreResultsFromOutputs(job, outputs, thumbnailUrl);
             return;
         }
 
@@ -289,6 +292,33 @@ public class MusicJobService {
         }
 
         replaceScoreResults(job, results);
+    }
+
+    private void syncScoreResultsFromOutputs(MusicJob job, Map<String, String> outputs, String thumbnailUrl) {
+        if (outputs == null || outputs.isEmpty()) {
+            return;
+        }
+
+        List<ScoreResultRequest> requests = JobOutputsScoreResultSync.toScoreResultRequests(
+                job.getId(),
+                outputs,
+                thumbnailUrl
+        );
+        for (ScoreResultRequest request : requests) {
+            validateScoreResult(request);
+            String partType = normalizeRequired(request.partType(), "INVALID_SCORE_RESULT", "partType is required.")
+                    .toUpperCase(Locale.ROOT);
+            scoreResultRepository.findByMusicJob_IdAndPartType(job.getId(), partType)
+                    .ifPresent(scoreResultRepository::delete);
+            scoreResultRepository.save(ScoreResult.create(
+                    job,
+                    partType,
+                    normalizeRequired(request.displayName(), "INVALID_SCORE_RESULT", "displayName is required."),
+                    normalizeRequired(request.fileName(), "INVALID_SCORE_RESULT", "fileName is required."),
+                    normalizeRequired(request.s3Url(), "INVALID_SCORE_RESULT", "s3Url is required."),
+                    normalizeNullable(request.thumbnailUrl())
+            ));
+        }
     }
 
     private void validateScoreResult(ScoreResultRequest result) {
