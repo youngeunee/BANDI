@@ -29,7 +29,8 @@ def process_one(job_id: str) -> None:
         job_dir = config.WORK_DIR / job_id
         musicxml_urls = upload_job_musicxml_results(job_id, job_dir, job, outputs)
         stem_urls = upload_job_stem_results(job_id, job_dir, job)
-        s3_url = musicxml_urls.get("full_score_musicxml") or next(iter(musicxml_urls.values()))
+        # s3_url = musicxml_urls.get("full_score_musicxml") or next(iter(musicxml_urls.values()))
+        s3_url = musicxml_urls.get("full_score_pdf") or next(iter(musicxml_urls.values()))
         update_job(
             client,
             job_id,
