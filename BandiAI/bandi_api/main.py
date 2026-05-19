@@ -33,6 +33,9 @@ def read_job(job_id: str) -> dict[str, object]:
     job = get_job(client, job_id)
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found.")
+    analysis = job.get("analysis")
+    if isinstance(analysis, dict):
+        analysis = {key: value for key, value in analysis.items() if key != "beatTimes"}
     return {
         "jobId": str(job.get("jobId", job_id)),
         "url": job.get("url"),
@@ -40,7 +43,8 @@ def read_job(job_id: str) -> dict[str, object]:
         "stage": job.get("stage"),
         "s3Url": job.get("s3Url"),
         "errorMessage": job.get("errorMessage"),
-        "analysis": job.get("analysis"),
+        "analysis": analysis,
         "outputs": job.get("outputs"),
+        "stemUrls": job.get("stemUrls"),
     }
 

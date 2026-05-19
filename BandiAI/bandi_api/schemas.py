@@ -27,4 +27,5 @@ class JobRecord(BaseModel):
     error_message: Optional[str] = Field(default=None, alias="errorMessage")
     analysis: Optional[dict[str, Any]] = None
     outputs: Optional[dict[str, str]] = None
+    stem_urls: Optional[dict[str, str]] = Field(default=None, alias="stemUrls")
     updated_at: float = Field(alias="updatedAt")

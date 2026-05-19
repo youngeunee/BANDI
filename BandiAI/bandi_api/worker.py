@@ -29,12 +29,17 @@ def process_one(job_id: str) -> None:
         job_dir = config.WORK_DIR / job_id
         musicxml_urls = upload_job_musicxml_results(job_id, job_dir, job, outputs)
         stem_urls = upload_job_stem_results(job_id, job_dir, job)
-        # s3_url = musicxml_urls.get("full_score_musicxml") or next(iter(musicxml_urls.values()))
-        s3_url = musicxml_urls.get("full_score_pdf") or next(iter(musicxml_urls.values()))
-        response_outputs = {
+        pdf_urls = {
             name: url
             for name, url in musicxml_urls.items()
-            if not name.endswith("_musicxml")
+            if name.endswith("_pdf")
+        }
+        s3_url = pdf_urls.get("full_score_pdf") or next(iter(pdf_urls.values()), None)
+        if s3_url is None:
+            raise FileNotFoundError(f"No PDF result uploaded for job={job_id}.")
+        response_outputs = {
+            name: url
+            for name, url in pdf_urls.items()
         }
         update_job(
             client,

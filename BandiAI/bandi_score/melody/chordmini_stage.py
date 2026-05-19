@@ -278,6 +278,28 @@ def _notes_to_midi(note_events: List[Dict[str, Any]], output_mid: Path, tempo_bp
     return output_mid
 
 
+def _cap_note_durations_by_bars(
+    note_events: List[Dict[str, Any]],
+    *,
+    bpm: float,
+    beats_per_bar: int = 4,
+    max_bars: float = 2.0,
+) -> List[Dict[str, Any]]:
+    if bpm <= 0 or beats_per_bar <= 0 or max_bars <= 0:
+        return [dict(event) for event in note_events]
+
+    max_duration = (60.0 / float(bpm)) * float(beats_per_bar) * float(max_bars)
+    capped: List[Dict[str, Any]] = []
+    for event in note_events:
+        cur = dict(event)
+        onset = float(cur.get("onset", 0.0))
+        offset = float(cur.get("offset", onset + 0.1))
+        if offset - onset > max_duration:
+            cur["offset"] = onset + max_duration
+        capped.append(cur)
+    return capped
+
+
 def process_melody(
     input_audio: Path,
     work_dir: Path,
@@ -312,11 +334,18 @@ def process_melody(
             tempo_bpm=float(bpm) if bpm is not None else None,
         )
         note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
+        tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
+        beats_per_bar = int(result.get("beatsPerMeasure", 4) or 4)
         if correct_octave:
             note_events = _correct_octave_continuity(note_events)
             note_events = _correct_segment_octave(note_events)
             note_events = _correct_octave_with_pyin(note_events, transcription_audio)
-        tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
+        note_events = _cap_note_durations_by_bars(
+            note_events,
+            bpm=tempo_bpm,
+            beats_per_bar=beats_per_bar,
+            max_bars=2.0,
+        )
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
         if with_lyrics:
