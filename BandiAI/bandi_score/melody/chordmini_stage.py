@@ -12,7 +12,7 @@ except ModuleNotFoundError as exc:
 
 if __package__:
     from .chordmini_melody.service import SheetSageRuntime
-    from .vocal_stage import _extract_lyrics
+    from .vocal_stage import _extract_lyrics, _run_bve
 else:
     import sys
 
@@ -20,7 +20,7 @@ else:
     if str(THIS_DIR) not in sys.path:
         sys.path.insert(0, str(THIS_DIR))
     from chordmini_melody.service import SheetSageRuntime  # type: ignore
-    from vocal_stage import _extract_lyrics  # type: ignore
+    from vocal_stage import _extract_lyrics, _run_bve  # type: ignore
 
 
 def ensure_dir(path: Path) -> None:
@@ -284,25 +284,38 @@ def process_melody(
     with_lyrics: bool = True,
     bpm: float | None = None,
     correct_octave: bool = False,
+    use_bve: bool = False,
+    bve_model: str = "UVR-BVE-4B_SN-44100-2.pth",
+    bve_device: str = "cpu",
 ) -> Path:
     if bpm is not None and bpm <= 0:
         raise ValueError("bpm must be a positive number")
     input_audio = input_audio.resolve()
     song_name = input_audio.stem if input_audio.suffix else input_audio.name
     out_mid = work_dir / song_name / "midi" / "melody.mid"
+    transcription_audio = input_audio
+
+    if use_bve:
+        transcription_audio = _run_bve(
+            vocals_wav=input_audio,
+            work_dir=work_dir,
+            song_name=song_name,
+            model_name=bve_model,
+            device=bve_device,
+        ).resolve()
 
     runtime = SheetSageRuntime()
     try:
         result = runtime.transcribe_file(
-            str(input_audio),
-            source_name=input_audio.name,
+            str(transcription_audio),
+            source_name=transcription_audio.name,
             tempo_bpm=float(bpm) if bpm is not None else None,
         )
         note_events: List[Dict[str, Any]] = result.get("noteEvents", [])
         if correct_octave:
             note_events = _correct_octave_continuity(note_events)
             note_events = _correct_segment_octave(note_events)
-            note_events = _correct_octave_with_pyin(note_events, input_audio)
+            note_events = _correct_octave_with_pyin(note_events, transcription_audio)
         tempo_bpm = float(bpm) if bpm is not None else float(result.get("tempoBpm", 120))
         _notes_to_midi(note_events, out_mid, tempo_bpm=tempo_bpm)
 
@@ -327,6 +340,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--no-lyrics", action="store_true", help="Do not attach lyrics to MIDI")
     parser.add_argument("--bpm", type=float, default=None, help="Tempo BPM to use instead of SheetSage's detected tempo")
     parser.add_argument("--correct-octave", action="store_true", help="Apply octave-continuity correction to melody notes")
+    parser.add_argument("--bve", action="store_true", help="Run Backing Vocal Extractor before SheetSage")
+    parser.add_argument("--bve-model", type=str, default="UVR-BVE-4B_SN-44100-2.pth", help="BVE model filename")
+    parser.add_argument("--bve-device", type=str, default="cpu", help="BVE device")
     return parser.parse_args(argv)
 
 
@@ -343,6 +359,9 @@ def main(argv: list[str] | None = None) -> int:
             with_lyrics=not args.no_lyrics,
             bpm=args.bpm,
             correct_octave=args.correct_octave,
+            use_bve=args.bve,
+            bve_model=args.bve_model,
+            bve_device=args.bve_device,
         )
     except Exception as exc:
         import traceback

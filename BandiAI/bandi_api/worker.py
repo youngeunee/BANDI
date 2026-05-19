@@ -31,6 +31,11 @@ def process_one(job_id: str) -> None:
         stem_urls = upload_job_stem_results(job_id, job_dir, job)
         # s3_url = musicxml_urls.get("full_score_musicxml") or next(iter(musicxml_urls.values()))
         s3_url = musicxml_urls.get("full_score_pdf") or next(iter(musicxml_urls.values()))
+        response_outputs = {
+            name: url
+            for name, url in musicxml_urls.items()
+            if not name.endswith("_musicxml")
+        }
         update_job(
             client,
             job_id,
@@ -38,7 +43,7 @@ def process_one(job_id: str) -> None:
             stage="DONE",
             s3_url=s3_url,
             analysis=analysis,
-            outputs=musicxml_urls,
+            outputs=response_outputs,
             stem_urls=stem_urls,
         )
         print(f"[bandi-ai-worker] done job={job_id}", flush=True)

@@ -65,8 +65,7 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
     seen: set[Path] = set()
 
     for name, value in sorted(outputs.items()):
-        # if not name.endswith("_musicxml") and not name.endswith("_pdf"):
-        if not name.endswith("_pdf"):
+        if not name.endswith("_musicxml") and not name.endswith("_pdf"):
             continue
         path = Path(value)
         if not path.is_file():
@@ -78,8 +77,7 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
 
     # Fallback: upload any MusicXML/PDF generated under the job folder even if it was
     # not listed in outputs for some reason.
-    # for path in sorted([*job_dir.rglob("*.musicxml"), *job_dir.rglob("*.pdf")]):
-    for path in sorted(job_dir.rglob("*.pdf")):
+    for path in sorted([*job_dir.rglob("*.musicxml"), *job_dir.rglob("*.pdf")]):
         resolved = path.resolve()
         if resolved in seen:
             continue
@@ -88,7 +86,7 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
         uploaded[path.stem] = upload_file_to_s3(path, bucket=bucket, key=key)
 
     if not uploaded:
-        raise FileNotFoundError(f"No PDF files found to upload for job={job_id}: {job_dir}")
+        raise FileNotFoundError(f"No MusicXML/PDF files found to upload for job={job_id}: {job_dir}")
     return uploaded
 
 

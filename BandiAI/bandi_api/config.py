@@ -9,6 +9,13 @@ def _env(name: str, default: str) -> str:
     return default if value is None or value.strip() == "" else value.strip()
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None or value.strip() == "":
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
 REDIS_URL = _env("REDIS_URL", "redis://localhost:6379/0")
 REDIS_QUEUE_KEY = _env("REDIS_QUEUE_KEY", "bandi:ai:jobs")
 REDIS_JOB_KEY_PREFIX = _env("REDIS_JOB_KEY_PREFIX", "bandi:ai:job:")
@@ -22,6 +29,9 @@ ARRANGEMENT_PIANO_MODEL = _env("BANDI_ARRANGEMENT_PIANO_MODEL", "LongshenOu/m2m_
 DEFAULT_BEATS = int(_env("BANDI_DEFAULT_BEATS", "4"))
 DEFAULT_BEAT_TYPE = int(_env("BANDI_DEFAULT_BEAT_TYPE", "4"))
 BEAT_DIVISION = int(_env("BANDI_BEAT_DIVISION", "4"))
+VOCAL_MELODY_USE_BVE = _env_bool("BANDI_VOCAL_MELODY_USE_BVE", False)
+VOCAL_MELODY_BVE_MODEL = _env("BANDI_VOCAL_MELODY_BVE_MODEL", "UVR-BVE-4B_SN-44100-2.pth")
+VOCAL_MELODY_BVE_DEVICE = _env("BANDI_VOCAL_MELODY_BVE_DEVICE", "cpu")
 
 S3_RESULT_BUCKET = _env("BANDI_RESULT_BUCKET", "bandi-s3-bucket")
 S3_RESULT_PREFIX = _env("BANDI_RESULT_PREFIX", "bandi")
