@@ -33,6 +33,26 @@ class JobOutputsScoreResultSyncTest {
     }
 
     @Test
+    void skipsSourceStemKeysWhenSyncingPdfOutputs() {
+        Map<String, String> outputs = new LinkedHashMap<>();
+        outputs.put("drums_pdf", "https://cdn.example.com/bandi/25/자처_drums.pdf");
+        outputs.put(
+                "source_최종_drums",
+                "https://cdn.example.com/bandi/25/score_source_최종_drums.musicxml"
+        );
+
+        List<ScoreResultRequest> results = JobOutputsScoreResultSync.toScoreResultRequests(
+                25L,
+                "자처",
+                outputs,
+                null
+        );
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).outputKey()).isEqualTo("drums_pdf");
+    }
+
+    @Test
     void fallsBackToMusicxmlWhenNoPdfOutputs() {
         Map<String, String> outputs = new LinkedHashMap<>();
         outputs.put("bass_musicxml", "https://cdn.example.com/job/bass.musicxml");

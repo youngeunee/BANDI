@@ -6,7 +6,8 @@ export type SheetListGroup =
       kind: "folder";
       groupKey: string;
       sourceUrl: string;
-      folderLabel: string;
+      /** 그룹 내 악보 카드 제목(곡명) 기준 */
+      folderTitle: string;
       folderHint: string;
       sheets: SheetListItem[];
     };
@@ -68,6 +69,45 @@ export function folderLabelFromSourceUrl(sourceUrl: string): string {
   }
 }
 
+const PLACEHOLDER_TITLES = new Set(["source", "untitled", "bandi"]);
+
+function isPlaceholderTitle(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.length === 0 || PLACEHOLDER_TITLES.has(normalized);
+}
+
+/** 같은 출처 폴더에 표시할 곡 제목 — 악보 `title` 다수결, 없으면 출처 라벨 */
+export function folderTitleFromSheets(sheets: SheetListItem[]): string {
+  const counts = new Map<string, number>();
+  for (const sheet of sheets) {
+    const title = sheet.title?.trim();
+    if (!title || isPlaceholderTitle(title)) {
+      continue;
+    }
+    counts.set(title, (counts.get(title) ?? 0) + 1);
+  }
+
+  let bestTitle = "";
+  let bestCount = 0;
+  for (const [title, count] of counts) {
+    if (count > bestCount) {
+      bestTitle = title;
+      bestCount = count;
+    }
+  }
+  if (bestTitle) {
+    return bestTitle;
+  }
+
+  const firstTitle = sheets[0]?.title?.trim();
+  if (firstTitle) {
+    return firstTitle;
+  }
+
+  const sourceUrl = sheets[0]?.sourceUrl?.trim() ?? "";
+  return folderLabelFromSourceUrl(sourceUrl);
+}
+
 function folderHintFromSourceUrl(sourceUrl: string): string {
   const trimmed = sourceUrl.trim();
   if (!trimmed) {
@@ -116,7 +156,7 @@ export function groupSheetsBySourceUrl(sheets: SheetListItem[]): SheetListGroup[
       kind: "folder",
       groupKey,
       sourceUrl,
-      folderLabel: folderLabelFromSourceUrl(sourceUrl),
+      folderTitle: folderTitleFromSheets(orderedItems),
       folderHint: folderHintFromSourceUrl(sourceUrl),
       sheets: orderedItems,
     });

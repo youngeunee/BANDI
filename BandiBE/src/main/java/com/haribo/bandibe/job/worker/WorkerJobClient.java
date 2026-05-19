@@ -3,6 +3,7 @@ package com.haribo.bandibe.job.worker;
 import com.haribo.bandibe.job.config.WorkerClientProperties;
 import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -25,11 +26,13 @@ public class WorkerJobClient {
     private final RestClient.Builder restClientBuilder;
     private final WorkerClientProperties workerClientProperties;
 
-    public void submit(Long jobId, String url) {
-        Map<String, String> payload = Map.of(
-                "jobId", String.valueOf(jobId),
-                "url", url
-        );
+    public void submit(Long jobId, String url, String title) {
+        Map<String, String> payload = new LinkedHashMap<>();
+        payload.put("jobId", String.valueOf(jobId));
+        payload.put("url", url);
+        if (StringUtils.hasText(title)) {
+            payload.put("title", title.trim());
+        }
 
         try {
             restClientBuilder.clone()

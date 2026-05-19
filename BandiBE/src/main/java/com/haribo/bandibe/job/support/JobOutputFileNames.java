@@ -2,6 +2,7 @@ package com.haribo.bandibe.job.support;
 
 import java.net.URI;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.util.StringUtils;
 
 /** AI S3 URL·곡 제목·output 키 → `{title}_{악기}.pdf` 파일명 */
@@ -11,18 +12,19 @@ public final class JobOutputFileNames {
     }
 
     public static String resolveDownloadFileName(String jobTitle, String outputKey, String objectUrl) {
+        String normalizedKey = normalizeOutputKey(outputKey);
         String fromUrl = fileNameFromObjectUrl(objectUrl);
         if (StringUtils.hasText(fromUrl)) {
-            return sanitizeFileName(fromUrl);
+            return ensureExtensionForOutputKey(sanitizeFileName(fromUrl), normalizedKey);
         }
 
-        ScorePartCatalog.PartMeta meta = ScorePartCatalog.mapOutputKey(outputKey);
+        ScorePartCatalog.PartMeta meta = ScorePartCatalog.mapOutputKey(normalizedKey);
         String instrumentSlug = meta != null ? meta.instrumentSlug() : "score";
         String title = sanitizeTitleSegment(jobTitle);
         if (!StringUtils.hasText(title)) {
             title = "bandi";
         }
-        return title + "_" + instrumentSlug + extensionForUrl(objectUrl, outputKey);
+        return title + "_" + instrumentSlug + extensionForOutputKey(normalizedKey, objectUrl);
     }
 
     public static String fileNameFromObjectUrl(String objectUrl) {
@@ -42,18 +44,105 @@ public final class JobOutputFileNames {
         }
     }
 
-    private static String extensionForUrl(String objectUrl, String outputKey) {
-        String lower = objectUrl == null ? "" : objectUrl.toLowerCase(Locale.ROOT);
-        if (lower.contains(".musicxml") || lower.contains(".mxl")) {
-            return ".musicxml";
+    /** outputs 키·URL 기준으로 PDF만 내려받을지 판별 */
+    public static boolean isPdfDownloadOutput(String outputKey, String objectUrl) {
+        return isPdfDownloadOutput(outputKey, objectUrl, null);
+    }
+
+    /**
+     * PDF 다운로드 대상 여부.
+     * {@code outputs}에 {@code *_pdf}가 하나라도 있으면 {@code *_pdf} 키만 허용합니다.
+     */
+    public static boolean isPdfDownloadOutput(String outputKey, String objectUrl, Map<String, String> outputs) {
+        if (!StringUtils.hasText(objectUrl)) {
+            return false;
         }
-        if (lower.contains(".zip")) {
-            return ".zip";
+        String key = normalizeOutputKey(outputKey);
+        if (StringUtils.hasText(key) && isNonScoreDownloadKey(key)) {
+            return false;
+        }
+        if (looksLikeMusicXmlUrl(objectUrl)) {
+            return false;
+        }
+        if (outputs != null && !outputs.isEmpty() && hasPdfOutputKeys(outputs)) {
+            return StringUtils.hasText(key) && key.endsWith("_pdf");
+        }
+        if (StringUtils.hasText(key) && key.endsWith("_pdf")) {
+            return true;
+        }
+        return JobOutputPdfResolver.looksLikePdf(objectUrl);
+    }
+
+    private static boolean hasPdfOutputKeys(Map<String, String> outputs) {
+        return outputs.keySet().stream().anyMatch(key -> key != null && key.endsWith("_pdf"));
+    }
+
+    private static boolean isNonScoreDownloadKey(String key) {
+        return key.endsWith("_musicxml")
+                || "manifest".equals(key)
+                || "source_mp3".equals(key)
+                || key.startsWith("source_");
+    }
+
+    private static boolean looksLikeMusicXmlUrl(String objectUrl) {
+        String lower = objectUrl.trim().toLowerCase(Locale.ROOT);
+        return lower.contains(".musicxml") || lower.contains(".mxl");
+    }
+
+    private static String extensionForOutputKey(String outputKey, String objectUrl) {
+        if (outputKey != null && outputKey.endsWith("_pdf")) {
+            return ".pdf";
         }
         if (outputKey != null && outputKey.endsWith("_musicxml")) {
             return ".musicxml";
         }
-        return ".pdf";
+        String fromPath = extensionFromBasename(fileNameFromObjectUrl(objectUrl));
+        return fromPath != null ? fromPath : ".pdf";
+    }
+
+    private static String extensionFromBasename(String basename) {
+        if (!StringUtils.hasText(basename)) {
+            return null;
+        }
+        int dot = basename.lastIndexOf('.');
+        if (dot < 0 || dot >= basename.length() - 1) {
+            return null;
+        }
+        String ext = basename.substring(dot).toLowerCase(Locale.ROOT);
+        return switch (ext) {
+            case ".pdf" -> ".pdf";
+            case ".musicxml", ".mxl" -> ".musicxml";
+            case ".zip" -> ".zip";
+            default -> null;
+        };
+    }
+
+    private static String ensureExtensionForOutputKey(String fileName, String outputKey) {
+        if (!StringUtils.hasText(fileName)) {
+            return fileName;
+        }
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        if (outputKey != null && outputKey.endsWith("_pdf")) {
+            if (lower.endsWith(".pdf")) {
+                return fileName;
+            }
+            int dot = fileName.lastIndexOf('.');
+            String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+            return base + ".pdf";
+        }
+        if (outputKey != null && outputKey.endsWith("_musicxml")) {
+            if (lower.endsWith(".musicxml") || lower.endsWith(".mxl")) {
+                return fileName;
+            }
+            int dot = fileName.lastIndexOf('.');
+            String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+            return base + ".musicxml";
+        }
+        return fileName;
+    }
+
+    private static String normalizeOutputKey(String outputKey) {
+        return outputKey == null ? null : outputKey.trim();
     }
 
     private static String sanitizeTitleSegment(String title) {

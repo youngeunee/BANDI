@@ -27,20 +27,20 @@ public class AiJobClient {
     /**
      * AI job이 없으면 POST /jobs 로 등록하고 응답(동기 s3Url 포함 가능)을 반환합니다.
      */
-    public AiJobStatusResponse ensureSubmitted(Long jobId, String mp3Url) {
+    public AiJobStatusResponse ensureSubmitted(Long jobId, String mp3Url, String title) {
         AiJobStatusResponse existing = getStatus(jobId);
         if (existing != null) {
             return existing;
         }
-        return submit(jobId, mp3Url);
+        return submit(jobId, mp3Url, title);
     }
 
     /**
      * 악보 생성 파이프라인에 job 등록.
      * RunPod 등은 POST 응답 본문에 {@code s3Url}·{@code status}를 바로 내려줄 수 있습니다.
      */
-    public AiJobStatusResponse submit(Long jobId, String mp3Url) {
-        AiJobSubmitRequest payload = buildSubmitRequest(jobId, mp3Url);
+    public AiJobStatusResponse submit(Long jobId, String mp3Url, String title) {
+        AiJobSubmitRequest payload = buildSubmitRequest(jobId, mp3Url, title);
 
         try {
             return restClientBuilder.clone()
@@ -110,14 +110,15 @@ public class AiJobClient {
         }
     }
 
-    private AiJobSubmitRequest buildSubmitRequest(Long jobId, String mp3Url) {
+    private AiJobSubmitRequest buildSubmitRequest(Long jobId, String mp3Url, String title) {
         String bucket = normalizeNullable(aiClientProperties.getResultBucket());
         String keyPrefix = resolveResultKeyPrefix(jobId);
         return new AiJobSubmitRequest(
                 String.valueOf(jobId),
                 mp3Url,
                 bucket,
-                keyPrefix
+                keyPrefix,
+                normalizeNullable(title)
         );
     }
 

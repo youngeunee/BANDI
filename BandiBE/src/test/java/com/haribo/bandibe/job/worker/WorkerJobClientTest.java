@@ -47,7 +47,7 @@ class WorkerJobClientTest {
                 .andExpect(jsonPath("$.url").value("https://example.com/music"))
                 .andRespond(withAccepted());
 
-        workerJobClient.submit(123L, "https://example.com/music");
+        workerJobClient.submit(123L, "https://example.com/music", null);
 
         server.verify();
     }
