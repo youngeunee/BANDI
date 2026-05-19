@@ -9,6 +9,7 @@ import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
 import com.haribo.bandibe.score.repository.UserDownloadedScoreRepository;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,11 +51,25 @@ class ScoreDownloadHistoryServiceTest {
         User user = user();
         MusicJob job = doneJob();
         UserDownloadedScore existingScore = UserDownloadedScore.create(user, job, "old.pdf", "https://example.com/old.pdf", null);
-        when(userDownloadedScoreRepository.findByUser_IdAndMusicJob_Id(1L, 10L)).thenReturn(Optional.of(existingScore));
+        when(userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(1L, 10L))
+                .thenReturn(List.of(existingScore));
 
         scoreDownloadHistoryService.saveIfAuthenticated(new UserPrincipal(user), job, "result.pdf");
 
         verify(userRepository, never()).findById(1L);
+        verify(userDownloadedScoreRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void saveIfAuthenticatedSkipsWhenPartScoresAlreadySaved() {
+        User user = user();
+        MusicJob job = doneJob();
+        UserDownloadedScore partScore = UserDownloadedScore.create(user, doneJob(), "part.musicxml");
+        when(userDownloadedScoreRepository.findAllByUser_IdAndMusicJob_Id(1L, 10L))
+                .thenReturn(List.of(partScore));
+
+        scoreDownloadHistoryService.saveIfAuthenticated(new UserPrincipal(user), job, "result.pdf");
+
         verify(userDownloadedScoreRepository, never()).saveAndFlush(any());
     }
 

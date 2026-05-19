@@ -66,6 +66,13 @@ public class ScoreResult {
         return new ScoreResult(musicJob, partType, displayName, fileName, s3Url, thumbnailUrl);
     }
 
+    public void updateFrom(String displayName, String fileName, String s3Url, String thumbnailUrl) {
+        this.displayName = displayName;
+        this.fileName = fileName;
+        this.s3Url = s3Url;
+        this.thumbnailUrl = thumbnailUrl;
+    }
+
     @PrePersist
     void prePersist() {
         this.createdAt = LocalDateTime.now();
