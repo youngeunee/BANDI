@@ -42,5 +42,6 @@ def read_job(job_id: str) -> dict[str, object]:
         "errorMessage": job.get("errorMessage"),
         "analysis": job.get("analysis"),
         "outputs": job.get("outputs"),
+        "stemUrls": job.get("stemUrls"),
     }
 
