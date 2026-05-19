@@ -115,7 +115,7 @@ class ScoreDownloadHistoryServiceTest {
                 (String) null,
                 "bass_pdf"
         );
-        UserDownloadedScore score = UserDownloadedScore.create(user, scoreResult);
+        UserDownloadedScore score = UserDownloadedScore.create(user, job, scoreResult);
         ReflectionTestUtils.setField(score, "id", 100L);
         when(userDownloadedScoreRepository.findByIdAndUser_Id(100L, 1L)).thenReturn(Optional.of(score));
         when(s3PresignedFileService.fetchObject(eq("https://bucket.s3.ap-northeast-2.amazonaws.com/My_Song_bass.pdf")))

@@ -76,7 +76,7 @@ class JobControllerLibrarySaveTest {
         UserPrincipal principal = new UserPrincipal(user);
         when(musicJobService.getResultPdfAvailableJob(10L)).thenReturn(job);
         when(musicJobService.getResults(10L)).thenReturn(List.of(bass));
-        when(scoreDownloadHistoryService.saveScoreResultIfAuthenticated(eq(principal), eq(bass))).thenReturn(true);
+        when(scoreDownloadHistoryService.saveScoreResultIfAuthenticated(eq(principal), eq(job), eq(bass))).thenReturn(true);
         when(scoreDownloadHistoryService.saveOutputPartIfAuthenticated(
                 eq(principal),
                 eq(job),

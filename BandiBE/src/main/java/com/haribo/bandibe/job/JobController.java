@@ -139,7 +139,8 @@ public class JobController {
                 true
         );
 
-        scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult);
+        MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
+        scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, job, scoreResult);
 
         return ResponseEntity.ok(new PresignedDownloadResponse(downloadUrl));
     }
@@ -149,6 +150,7 @@ public class JobController {
             @PathVariable Long jobId,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
+        MusicJob job = musicJobService.getResultPdfAvailableJob(jobId);
         List<ScoreResultDownloadResponse> responses = musicJobService.getResults(jobId).stream()
                 .filter(this::isPdfScoreResult)
                 .map(scoreResult -> {
@@ -157,7 +159,7 @@ public class JobController {
                             scoreResult.getFileName(),
                             true
                     );
-                    scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult);
+                    scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, job, scoreResult);
                     return new ScoreResultDownloadResponse(
                             scoreResult.getId(),
                             scoreResult.getPartType(),
@@ -225,7 +227,7 @@ public class JobController {
             if (!isPdfScoreResult(scoreResult)) {
                 continue;
             }
-            if (scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, scoreResult)) {
+            if (scoreDownloadHistoryService.saveScoreResultIfAuthenticated(principal, job, scoreResult)) {
                 saved++;
                 if (StringUtils.hasText(scoreResult.getOutputKey())) {
                     savedOutputKeys.add(scoreResult.getOutputKey().trim());

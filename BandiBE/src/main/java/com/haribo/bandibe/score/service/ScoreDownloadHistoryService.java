@@ -69,8 +69,8 @@ public class ScoreDownloadHistoryService {
     }
 
     @Transactional
-    public boolean saveScoreResultIfAuthenticated(UserPrincipal principal, ScoreResult scoreResult) {
-        if (principal == null) {
+    public boolean saveScoreResultIfAuthenticated(UserPrincipal principal, MusicJob job, ScoreResult scoreResult) {
+        if (principal == null || job == null || scoreResult == null) {
             return false;
         }
         if (!JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url())) {
@@ -92,8 +92,26 @@ public class ScoreDownloadHistoryService {
             return true;
         }
 
+        String outputKey = scoreResult.getOutputKey();
+        if (StringUtils.hasText(outputKey)) {
+            UserDownloadedScore existingByOutputKey = userDownloadedScoreRepository
+                    .findByUser_IdAndMusicJob_IdAndOutputKey(userId, job.getId(), outputKey.trim())
+                    .orElse(null);
+            if (existingByOutputKey != null) {
+                existingByOutputKey.updateTarget(
+                        scoreResult.getFileName(),
+                        scoreResult.getS3Url(),
+                        scoreResult.getThumbnailUrl(),
+                        scoreResult.getPartType(),
+                        scoreResult.getDisplayName(),
+                        outputKey.trim()
+                );
+                return true;
+            }
+        }
+
         return userRepository.findById(userId)
-                .map(user -> saveIgnoringDuplicate(user, scoreResult))
+                .map(user -> saveIgnoringDuplicate(user, job, scoreResult))
                 .orElse(false);
     }
 
@@ -272,11 +290,16 @@ public class ScoreDownloadHistoryService {
         }
     }
 
-    private boolean saveIgnoringDuplicate(User user, ScoreResult scoreResult) {
+    private boolean saveIgnoringDuplicate(User user, MusicJob job, ScoreResult scoreResult) {
         try {
-            userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, scoreResult));
+            userDownloadedScoreRepository.saveAndFlush(UserDownloadedScore.create(user, job, scoreResult));
             return true;
         } catch (DataIntegrityViolationException ignored) {
+            if (StringUtils.hasText(scoreResult.getOutputKey())) {
+                return userDownloadedScoreRepository
+                        .findByUser_IdAndMusicJob_IdAndOutputKey(user.getId(), job.getId(), scoreResult.getOutputKey().trim())
+                        .isPresent();
+            }
             return userDownloadedScoreRepository.findByUser_IdAndScoreResult_Id(user.getId(), scoreResult.getId())
                     .isPresent();
         }

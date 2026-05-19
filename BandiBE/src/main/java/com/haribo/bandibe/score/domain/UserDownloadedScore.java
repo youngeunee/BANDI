@@ -133,12 +133,12 @@ public class UserDownloadedScore {
         );
     }
 
-    public static UserDownloadedScore create(User user, ScoreResult scoreResult) {
+    public static UserDownloadedScore create(User user, MusicJob musicJob, ScoreResult scoreResult) {
         UserDownloadedScore score = new UserDownloadedScore(
                 user,
-                scoreResult.getMusicJob(),
+                musicJob,
                 scoreResult.getFileName(),
-                scoreResult.getMusicJob().getUrl(),
+                musicJob.getUrl(),
                 scoreResult.getS3Url(),
                 scoreResult.getThumbnailUrl(),
                 scoreResult.getPartType(),
