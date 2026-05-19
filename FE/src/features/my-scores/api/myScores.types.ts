@@ -9,8 +9,6 @@ export type MeScoreDto = {
   displayName?: string | null;
   outputKey?: string | null;
   instrumentId?: string | null;
-  /** 표시용 곡 제목 (있으면 우선) */
-  title?: string | null;
   fileName: string;
   sourceUrl: string;
   downloadUrl: string;

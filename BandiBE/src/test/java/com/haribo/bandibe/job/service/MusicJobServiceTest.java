@@ -1,5 +1,6 @@
 package com.haribo.bandibe.job.service;
 
+import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.ai.AiJobClient;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
@@ -36,6 +37,7 @@ class MusicJobServiceTest {
     private ScoreResultRepository scoreResultRepository;
     private WorkerJobClient workerJobClient;
     private AiJobClient aiJobClient;
+    private S3PresignedFileService s3PresignedFileService;
     private MusicJobService musicJobService;
 
     @BeforeEach
@@ -44,7 +46,14 @@ class MusicJobServiceTest {
         scoreResultRepository = mock(ScoreResultRepository.class);
         workerJobClient = mock(WorkerJobClient.class);
         aiJobClient = mock(AiJobClient.class);
-        musicJobService = new MusicJobService(musicJobRepository, scoreResultRepository, workerJobClient, aiJobClient);
+        s3PresignedFileService = mock(S3PresignedFileService.class);
+        musicJobService = new MusicJobService(
+                musicJobRepository,
+                scoreResultRepository,
+                workerJobClient,
+                aiJobClient,
+                s3PresignedFileService
+        );
     }
 
     @Test
@@ -64,7 +73,7 @@ class MusicJobServiceTest {
                         null,
                         null
                 ));
-        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3", null))
                 .thenReturn(new AiJobStatusResponse(
                         "1",
                         "https://example.com/result.mp3",
@@ -97,7 +106,7 @@ class MusicJobServiceTest {
                         null,
                         null
                 ));
-        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3", null))
                 .thenReturn(new AiJobStatusResponse(
                         "1",
                         "https://example.com/result.mp3",
@@ -109,7 +118,7 @@ class MusicJobServiceTest {
                 ));
 
         assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
-        verify(aiJobClient).ensureSubmitted(1L, "https://example.com/result.mp3");
+        verify(aiJobClient).ensureSubmitted(1L, "https://example.com/result.mp3", null);
     }
 
     @Test
@@ -129,7 +138,7 @@ class MusicJobServiceTest {
                         null,
                         null
                 ));
-        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3"))
+        when(aiJobClient.ensureSubmitted(1L, "https://example.com/result.mp3", null))
                 .thenReturn(new AiJobStatusResponse(
                         "1",
                         "https://example.com/result.mp3",

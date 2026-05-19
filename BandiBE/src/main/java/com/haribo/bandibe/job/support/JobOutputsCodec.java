@@ -57,29 +57,21 @@ public final class JobOutputsCodec {
     public static String resolvePrimaryResultUrl(String s3Url, Map<String, String> outputs) {
         if (outputs != null && !outputs.isEmpty()) {
             String fullScorePdf = outputs.get("full_score_pdf");
-            if (StringUtils.hasText(fullScorePdf)) {
+            if (StringUtils.hasText(fullScorePdf)
+                    && JobOutputFileNames.isPdfDownloadOutput("full_score_pdf", fullScorePdf, outputs)) {
                 return fullScorePdf.trim();
             }
-            String anyPdf = outputs.entrySet().stream()
-                    .filter(entry -> entry.getKey().endsWith("_pdf"))
+            return outputs.entrySet().stream()
+                    .filter(entry -> JobOutputFileNames.isPdfDownloadOutput(entry.getKey(), entry.getValue(), outputs))
                     .map(Map.Entry::getValue)
                     .filter(StringUtils::hasText)
                     .map(String::trim)
                     .findFirst()
                     .orElse(null);
-            if (StringUtils.hasText(anyPdf)) {
-                return anyPdf;
-            }
-            String fullScore = outputs.get("full_score_musicxml");
-            if (StringUtils.hasText(fullScore)) {
-                return fullScore.trim();
-            }
-            return outputs.values().stream()
-                    .filter(StringUtils::hasText)
-                    .map(String::trim)
-                    .findFirst()
-                    .orElse(null);
         }
-        return StringUtils.hasText(s3Url) ? s3Url.trim() : null;
+        if (StringUtils.hasText(s3Url) && JobOutputPdfResolver.looksLikePdf(s3Url)) {
+            return s3Url.trim();
+        }
+        return null;
     }
 }

@@ -3,7 +3,7 @@
  * 배지·툴팁만 사용합니다.
  * job 상태 폴링은 이 서비스 워커만 수행하고 chrome.storage.local 에 기록합니다.
  */
-importScripts("bandi-job-coordinator.js");
+importScripts("bandi-job-coordinator.js", "pdf-preview-idb.js");
 
 const C = BandiJobCoordinator;
 const DEFAULT_API_BASE_URL = "https://bandi.io.kr";
@@ -456,59 +456,59 @@ function authHeaders(token) {
 async function registerJobScoresForUser(jobId, token) {
   const accessToken = String(token ?? "").trim();
   if (!accessToken) {
-    throw new Error("로그인이 필요합니다.");
+    throw new Error("로그인이 필요합니다. 확장 설정에서 로그인해 주세요.");
   }
 
   const base = await getResolvedApiBaseUrl();
   const id = encodeURIComponent(String(jobId));
   const headers = authHeaders(accessToken);
 
+  try {
+    await fetchJobStatusFromApi(jobId);
+  } catch {
+    // library 시도는 계속 — BE가 동기화할 수 있음
+  }
+
   const libraryResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/library`), {
     method: "POST",
     headers,
   });
   const libraryBody = await readResponsePayload(libraryResponse);
-  if (libraryResponse.ok) {
-    const savedCount =
-      typeof libraryBody?.savedCount === "number"
-        ? libraryBody.savedCount
-        : typeof libraryBody?.saved_count === "number"
-          ? libraryBody.saved_count
-          : 0;
-    if (savedCount > 1) {
-      return { ok: true, mode: "multi", count: savedCount };
-    }
-    if (savedCount === 1) {
-      return { ok: true, mode: "primary" };
-    }
-  }
-
-  const multiResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/results/result-urls`), {
-    method: "GET",
-    headers,
-  });
-  if (multiResponse.ok) {
-    const multiBody = await readResponsePayload(multiResponse);
-    if (Array.isArray(multiBody) && multiBody.length > 0) {
-      return { ok: true, mode: "multi", count: multiBody.length };
-    }
-  }
-
-  const singleResponse = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/result-url`), {
-    method: "GET",
-    headers,
-  });
-  const singleBody = await readResponsePayload(singleResponse);
-  if (!singleResponse.ok) {
+  if (!libraryResponse.ok) {
     const errMsg =
       libraryBody?.message ||
       libraryBody?.error ||
-      singleBody?.message ||
-      singleBody?.error ||
-      "내 계정에 악보를 저장하지 못했습니다.";
+      (libraryResponse.status === 401
+        ? "로그인이 필요합니다. 확장 설정에서 로그인해 주세요."
+        : "내 계정에 악보를 저장하지 못했습니다.");
     throw new Error(errMsg);
   }
+
+  const savedCount =
+    typeof libraryBody?.savedCount === "number"
+      ? libraryBody.savedCount
+      : typeof libraryBody?.saved_count === "number"
+        ? libraryBody.saved_count
+        : 0;
+  if (savedCount < 1) {
+    throw new Error(
+      "저장할 악보 결과가 없습니다. 작업이 완료된 뒤 잠시 후 다시 시도해 주세요.",
+    );
+  }
+  if (savedCount > 1) {
+    return { ok: true, mode: "multi", count: savedCount };
+  }
   return { ok: true, mode: "primary" };
+}
+
+async function readActiveJobOutputs(jobId) {
+  const K = C.STORAGE_KEYS;
+  const local = await chrome.storage.local.get({ [K.activeJobOutputs]: null });
+  const outputs = local[K.activeJobOutputs];
+  if (!outputs || typeof outputs !== "object") {
+    return null;
+  }
+  return outputs;
 }
 
 async function resolveInstrumentPreviewFile(jobId, instrumentId, token) {
@@ -516,31 +516,315 @@ async function resolveInstrumentPreviewFile(jobId, instrumentId, token) {
   if (!outputKey) {
     throw new Error("알 수 없는 악기입니다.");
   }
-  const files = await fetchResultDownloadFiles(jobId, token);
-  const xmlFallbackKey =
-    typeof outputKey === "string" && outputKey.endsWith("_pdf")
-      ? outputKey.replace(/_pdf$/, "_musicxml")
-      : null;
-  const file =
-    files.find((item) => item?.name === outputKey) ||
-    files.find((item) => String(item?.name ?? "").toLowerCase() === outputKey) ||
-    (xmlFallbackKey
-      ? files.find((item) => item?.name === xmlFallbackKey)
-      : null);
-  if (!file) {
-    throw new Error("이 악기 결과 파일이 없습니다.");
+
+  const base = await getResolvedApiBaseUrl();
+  const id = encodeURIComponent(String(jobId));
+  const key = encodeURIComponent(outputKey);
+  const previewApiUrl = buildApiUrl(base, `/api/v1/jobs/${id}/outputs/${key}/pdf`);
+
+  const outputs = await readActiveJobOutputs(jobId);
+  const directObjectUrl =
+    outputs && typeof outputs[outputKey] === "string" ? outputs[outputKey].trim() : null;
+
+  let fileName = `${outputKey}.pdf`;
+  if (directObjectUrl) {
+    try {
+      const path = new URL(directObjectUrl).pathname;
+      const baseName = path.split("/").pop();
+      if (baseName) {
+        fileName = baseName;
+      }
+    } catch {
+      // ignore — fallback fileName
+    }
+  } else {
+    try {
+      const files = await fetchResultDownloadFiles(jobId, token);
+      const file =
+        files.find((item) => item?.name === outputKey) ||
+        files.find((item) => String(item?.name ?? "").toLowerCase() === outputKey);
+      if (file) {
+        fileName =
+          typeof file.fileName === "string" && file.fileName.length > 0
+            ? file.fileName
+            : fileName;
+      }
+    } catch {
+      // result-downloads 실패 시 API 스트리밍 URL만 사용
+    }
   }
-  const fileName =
-    typeof file.fileName === "string" && file.fileName.length > 0
-      ? file.fileName
-      : outputKey;
-  const isPdf = /\.pdf$/i.test(fileName);
+
   return {
-    downloadUrl: file.downloadUrl,
+    downloadUrl: previewApiUrl,
     fileName,
-    isPdf,
+    isPdf: true,
     outputKey,
+    useAuth: true,
   };
+}
+
+function isPdfBytes(buffer) {
+  if (!buffer || buffer.byteLength < 4) {
+    return false;
+  }
+  const head = new Uint8Array(buffer, 0, 4);
+  return (
+    head[0] === 0x25 &&
+    head[1] === 0x50 &&
+    head[2] === 0x44 &&
+    head[3] === 0x46
+  );
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToUint8Array(base64) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function previewPdfStorageKey(jobId, instrumentId) {
+  return `preview-${String(jobId)}-${String(instrumentId)}`;
+}
+
+function previewFetchErrorMessage(status, bodyText) {
+  if (status === 404) {
+    return "PDF를 찾을 수 없습니다. 작업이 완료됐는지·BE 배포 여부를 확인해 주세요.";
+  }
+  if (status === 401 || status === 403) {
+    return "로그인이 만료됐을 수 있습니다. 확장 팝업에서 다시 로그인해 주세요.";
+  }
+  if (status >= 500) {
+    return "서버 오류로 PDF를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  }
+  const snippet = String(bodyText ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return snippet
+    ? `PDF 요청 실패 (${status}): ${snippet}`
+    : `PDF 요청 실패 (HTTP ${status})`;
+}
+
+/**
+ * YouTube 콘텐츠 스크립트는 Origin이 youtube.com이라 BE CORS에 막힘 → SW에서 PDF fetch.
+ */
+async function fetchInstrumentPreviewPdf(jobId, instrumentId, token) {
+  const outputKey = C.INSTRUMENT_OUTPUT_KEYS[instrumentId];
+  if (!outputKey) {
+    throw new Error("알 수 없는 악기입니다.");
+  }
+
+  const accessToken = String(token ?? "").trim() || (await getBandiAccessToken());
+  const preview = await resolveInstrumentPreviewFile(jobId, instrumentId, accessToken);
+  const headers = authHeaders(accessToken);
+
+  let response = await fetch(preview.downloadUrl, { headers });
+  let bodyText = "";
+
+  if (!response.ok) {
+    try {
+      bodyText = await response.text();
+    } catch {
+      bodyText = "";
+    }
+
+    const outputs = await readActiveJobOutputs(jobId);
+    const fallbackUrl =
+      outputs && typeof outputs[outputKey] === "string" ? outputs[outputKey].trim() : "";
+    if (fallbackUrl && /^https?:\/\//i.test(fallbackUrl)) {
+      response = await fetch(fallbackUrl);
+      bodyText = "";
+    }
+  }
+
+  if (!response.ok) {
+    if (!bodyText) {
+      try {
+        bodyText = await response.text();
+      } catch {
+        bodyText = "";
+      }
+    }
+    throw new Error(previewFetchErrorMessage(response.status, bodyText));
+  }
+
+  const buffer = await response.arrayBuffer();
+  if (!isPdfBytes(buffer)) {
+    throw new Error("응답이 PDF 형식이 아닙니다. API 주소·배포 상태를 확인해 주세요.");
+  }
+
+  return {
+    pdfBase64: arrayBufferToBase64(buffer),
+    fileName: preview.fileName,
+    outputKey: preview.outputKey,
+  };
+}
+
+/** PDF fetch·Offscreen 초기화를 SW에서만 수행 (YouTube 페이지 storage/iframe 제한 회피) */
+async function openInstrumentPdfPreview(jobId, instrumentId, token) {
+  await closeInstrumentPdfPreview().catch(() => {});
+  const { pdfBase64, fileName, outputKey } = await fetchInstrumentPreviewPdf(
+    jobId,
+    instrumentId,
+    token,
+  );
+  const storageKey = previewPdfStorageKey(jobId, instrumentId);
+  const db = globalThis.BandiPdfPreviewDb;
+  if (!db?.putPdfBytes) {
+    throw new Error("PDF 저장소를 초기화하지 못했습니다. 확장을 새로고침해 주세요.");
+  }
+  await db.putPdfBytes(storageKey, base64ToUint8Array(pdfBase64));
+  try {
+    const opened = await initInstrumentPdfPreview(storageKey);
+    return {
+      numPages: opened.numPages,
+      fileName,
+      outputKey,
+    };
+  } catch (error) {
+    await db.removePdfBytes(storageKey).catch(() => {});
+    throw error;
+  }
+}
+
+const OFFSCREEN_PDF_URL = "offscreen-pdf.html";
+const OFFSCREEN_PDF_READY_TIMEOUT_MS = 12000;
+const OFFSCREEN_PDF_RENDER_TIMEOUT_MS = 90000;
+let offscreenCreatePromise = null;
+let offscreenEngineReady = false;
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function postOffscreenMessage(payload, timeoutMs) {
+  const limit = timeoutMs ?? OFFSCREEN_PDF_RENDER_TIMEOUT_MS;
+  const requestId = `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(new Error("PDF 렌더 시간이 초과되었습니다. 잠시 후 다시 시도해 주세요."));
+    }, limit);
+    chrome.runtime.sendMessage({ ...payload, requestId }, (res) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      const err = chrome.runtime.lastError;
+      if (err) {
+        reject(new Error(err.message || String(err)));
+        return;
+      }
+      if (!res?.ok) {
+        reject(new Error(res?.error || "PDF 렌더에 실패했습니다."));
+        return;
+      }
+      resolve(res);
+    });
+  });
+}
+
+/** Service Worker에서는 dynamic import() 불가 → Offscreen Document에서 pdf.js 실행 */
+async function ensureOffscreenDocumentCreated() {
+  if (!offscreenCreatePromise) {
+    offscreenCreatePromise = (async () => {
+      const offscreenUrl = chrome.runtime.getURL(OFFSCREEN_PDF_URL);
+      const contexts = await chrome.runtime.getContexts({
+        contextTypes: ["OFFSCREEN_DOCUMENT"],
+        documentUrls: [offscreenUrl],
+      });
+      if (contexts.length === 0) {
+        if (!chrome.offscreen?.createDocument) {
+          throw new Error("Offscreen API를 사용할 수 없습니다. Chrome을 업데이트해 주세요.");
+        }
+        await chrome.offscreen.createDocument({
+          url: OFFSCREEN_PDF_URL,
+          reasons: ["DOM_PARSER"],
+          justification: "YouTube 악보 PDF 미리보기 렌더",
+        });
+      }
+    })();
+  }
+  try {
+    await offscreenCreatePromise;
+  } catch (error) {
+    offscreenCreatePromise = null;
+    throw error;
+  }
+}
+
+async function waitForOffscreenPdfReady() {
+  const deadline = Date.now() + OFFSCREEN_PDF_READY_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const pong = await postOffscreenMessage({ type: "OFFSCREEN_PDF_PING" }, 3000);
+      if (pong?.ok) {
+        return;
+      }
+    } catch {
+      // offscreen 모듈 로드 중 — 잠시 후 재시도
+    }
+    await sleep(120);
+  }
+  throw new Error("PDF 미리보기 엔진 준비 시간이 초과되었습니다.");
+}
+
+async function ensureOffscreenPdfEngine() {
+  await ensureOffscreenDocumentCreated();
+  if (!offscreenEngineReady) {
+    await waitForOffscreenPdfReady();
+    offscreenEngineReady = true;
+  }
+}
+
+function sendOffscreenMessage(payload, timeoutMs) {
+  return ensureOffscreenPdfEngine().then(() => postOffscreenMessage(payload, timeoutMs));
+}
+
+async function initInstrumentPdfPreview(storageKey) {
+  const key = String(storageKey ?? "").trim();
+  if (!key) {
+    throw new Error("PDF 데이터가 비어 있습니다.");
+  }
+  return sendOffscreenMessage(
+    { type: "OFFSCREEN_PDF_INIT", storageKey: key },
+    OFFSCREEN_PDF_RENDER_TIMEOUT_MS,
+  );
+}
+
+function renderInstrumentPdfPage(pageNumber, targetWidth) {
+  return sendOffscreenMessage(
+    {
+      type: "OFFSCREEN_PDF_RENDER_PAGE",
+      page: pageNumber,
+      width: targetWidth,
+    },
+    OFFSCREEN_PDF_RENDER_TIMEOUT_MS,
+  );
+}
+
+function closeInstrumentPdfPreview() {
+  return sendOffscreenMessage({ type: "OFFSCREEN_PDF_CLOSE" }, 5000).catch(() => {});
 }
 
 async function fetchResultDownloadFiles(jobId, token) {
@@ -556,21 +840,51 @@ async function fetchResultDownloadFiles(jobId, token) {
   }
   const files = Array.isArray(body?.files) ? body.files : [];
   return files.filter(
-    (file) => typeof file?.downloadUrl === "string" && file.downloadUrl.length > 0,
+    (file) =>
+      typeof file?.downloadUrl === "string" &&
+      file.downloadUrl.length > 0 &&
+      isPdfResultDownloadFile(file),
   );
 }
 
+function isPdfResultDownloadFile(file) {
+  const name = String(file?.name ?? "").toLowerCase();
+  if (
+    name.endsWith("_musicxml") ||
+    name === "manifest" ||
+    name === "source_mp3" ||
+    name.startsWith("source_")
+  ) {
+    return false;
+  }
+  const url = String(file?.downloadUrl ?? "").toLowerCase();
+  if (url.includes(".musicxml") || url.includes(".mxl")) {
+    return false;
+  }
+  if (name.endsWith("_pdf")) {
+    return url.includes(".pdf");
+  }
+  return url.includes(".pdf");
+}
+
+function isPdfResultUrl(url) {
+  const lower = String(url ?? "").toLowerCase();
+  return lower.includes(".pdf") && !lower.includes(".musicxml") && !lower.includes(".mxl");
+}
+
 function resolveDownloadFilename(jobId, file) {
-  if (typeof file?.fileName === "string" && file.fileName.length > 0) {
-    return file.fileName;
+  const outputKey = String(file?.name ?? "");
+  let name =
+    typeof file?.fileName === "string" && file.fileName.length > 0 ? file.fileName : "";
+  if (name) {
+    if (!name.toLowerCase().endsWith(".pdf")) {
+      const dot = name.lastIndexOf(".");
+      name = `${dot > 0 ? name.slice(0, dot) : name}.pdf`;
+    }
+    return name;
   }
-  const safeName = String(file?.name || "result").replace(/[^a-zA-Z0-9._-]+/g, "_");
-  const nameLower = String(file?.name ?? "").toLowerCase();
-  const urlLower = String(file?.downloadUrl ?? "").toLowerCase();
-  if (nameLower.endsWith("_pdf") || urlLower.includes(".pdf")) {
-    return `bandi-${jobId}-${safeName}.pdf`;
-  }
-  return `bandi-${jobId}-${safeName}.musicxml`;
+  const safeName = outputKey.replace(/[^a-zA-Z0-9._-]+/g, "_") || "result";
+  return `bandi-${jobId}-${safeName.replace(/_pdf$/i, "")}.pdf`;
 }
 
 async function startChromeDownload(url, filename) {
@@ -593,6 +907,24 @@ async function startChromeDownload(url, filename) {
   });
 }
 
+async function fetchPrimaryResultDownloadUrl(jobId, token) {
+  const base = await getResolvedApiBaseUrl();
+  const id = encodeURIComponent(String(jobId));
+  const response = await fetch(buildApiUrl(base, `/api/v1/jobs/${id}/result-url`), {
+    method: "GET",
+    headers: authHeaders(token),
+  });
+  const body = await readResponsePayload(response);
+  if (!response.ok) {
+    throw new Error(body?.message || body?.error || "대표 결과 URL을 가져오지 못했습니다.");
+  }
+  const downloadUrl = body?.downloadUrl;
+  if (typeof downloadUrl !== "string" || downloadUrl.length === 0) {
+    throw new Error("대표 결과 URL이 비어 있습니다.");
+  }
+  return downloadUrl;
+}
+
 async function downloadJobResults(jobId, payload, options = {}) {
   const force = Boolean(options.force);
   const token = options.token != null ? options.token : await getBandiAccessToken();
@@ -606,18 +938,48 @@ async function downloadJobResults(jobId, payload, options = {}) {
   }
 
   try {
+    try {
+      await fetchJobStatusFromApi(jobId);
+    } catch {
+      // result-downloads 시도는 계속
+    }
+
     let files = await fetchResultDownloadFiles(jobId, token);
-    if (files.length === 0 && typeof payload?.s3Url === "string" && /^https?:\/\//i.test(payload.s3Url)) {
+    if (files.length === 0) {
+      files = await fetchResultDownloadFiles(jobId, token);
+    }
+    if (files.length === 0 && token) {
+      try {
+        const downloadUrl = await fetchPrimaryResultDownloadUrl(jobId, token);
+        files = [
+          {
+            name: "result",
+            downloadUrl,
+            fileName: `bandi-${jobId}-result.pdf`,
+          },
+        ];
+      } catch {
+        // 아래 공통 오류로 처리
+      }
+    }
+    if (
+      files.length === 0 &&
+      typeof payload?.s3Url === "string" &&
+      /^https?:\/\//i.test(payload.s3Url) &&
+      isPdfResultUrl(payload.s3Url)
+    ) {
       files = [
         {
           name: "result",
           downloadUrl: payload.s3Url,
-          fileName: `bandi-${jobId}-result.musicxml`,
+          fileName: `bandi-${jobId}-result.pdf`,
         },
       ];
     }
     if (files.length === 0) {
-      throw new Error("다운로드할 결과 파일이 없습니다.");
+      throw new Error(
+        "다운로드할 결과 파일이 없습니다. 작업이 완료된 뒤 잠시 후 다시 시도해 주세요.",
+      );
     }
 
     const downloadIds = [];
@@ -845,6 +1207,9 @@ async function runGoogleOAuthInBackground() {
 }
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (String(message?.type ?? "").startsWith("OFFSCREEN_PDF_")) {
+    return false;
+  }
   if (message?.type === "BANDI_PING") {
     sendResponse({ ok: true });
     return false;
@@ -971,6 +1336,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })();
     return true;
   }
+  if (message?.type === "BANDI_GET_ACCESS_TOKEN") {
+    void (async () => {
+      try {
+        const token = await getBandiAccessToken();
+        if (!token) {
+          sendResponse({ ok: false, error: "로그인이 필요합니다." });
+          return;
+        }
+        sendResponse({ ok: true, token });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
   if (message?.type === "BANDI_GET_INSTRUMENT_PREVIEW") {
     void (async () => {
       try {
@@ -989,6 +1370,106 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
         const preview = await resolveInstrumentPreviewFile(jobId, instrumentId, token);
         sendResponse({ ok: true, ...preview });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_FETCH_INSTRUMENT_PREVIEW_PDF") {
+    void (async () => {
+      try {
+        const K = C.STORAGE_KEYS;
+        const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+        const jobId = message.jobId ?? local[K.activeJobId];
+        const instrumentId = String(message.instrumentId ?? "").trim();
+        if (jobId == null) {
+          sendResponse({ ok: false, error: "jobId가 없습니다." });
+          return;
+        }
+        if (!instrumentId) {
+          sendResponse({ ok: false, error: "instrumentId가 없습니다." });
+          return;
+        }
+        const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
+        const pdf = await fetchInstrumentPreviewPdf(jobId, instrumentId, token);
+        sendResponse({ ok: true, ...pdf });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_OPEN_INSTRUMENT_PDF_PREVIEW") {
+    void (async () => {
+      try {
+        const K = C.STORAGE_KEYS;
+        const local = await chrome.storage.local.get({ [K.activeJobId]: null });
+        const jobId = message.jobId ?? local[K.activeJobId];
+        const instrumentId = String(message.instrumentId ?? "").trim();
+        if (jobId == null) {
+          sendResponse({ ok: false, error: "jobId가 없습니다." });
+          return;
+        }
+        if (!instrumentId) {
+          sendResponse({ ok: false, error: "instrumentId가 없습니다." });
+          return;
+        }
+        const token = String(message.token ?? "").trim() || (await getBandiAccessToken());
+        const opened = await openInstrumentPdfPreview(jobId, instrumentId, token);
+        sendResponse({ ok: true, ...opened });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error("[Bandi] PDF open failed:", msg);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_PDF_PREVIEW_INIT") {
+    void (async () => {
+      try {
+        const key = String(message.storageKey ?? "").trim();
+        if (!key && typeof message.pdfBase64 === "string" && message.pdfBase64.length > 8) {
+          const tempKey = `preview-temp-${Date.now()}`;
+          await globalThis.BandiPdfPreviewDb.putPdfBytes(
+            tempKey,
+            base64ToUint8Array(message.pdfBase64),
+          );
+          const opened = await initInstrumentPdfPreview(tempKey);
+          sendResponse({ ok: true, numPages: opened.numPages });
+          return;
+        }
+        const opened = await initInstrumentPdfPreview(key);
+        sendResponse({ ok: true, numPages: opened.numPages });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error("[Bandi] PDF init failed:", msg);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_RENDER_INSTRUMENT_PDF_PAGE") {
+    void (async () => {
+      try {
+        const rendered = await renderInstrumentPdfPage(message.page, message.width);
+        sendResponse({ ok: true, ...rendered });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.error("[Bandi] PDF render failed:", msg);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_PDF_PREVIEW_CLOSE") {
+    void (async () => {
+      try {
+        await closeInstrumentPdfPreview();
+        sendResponse({ ok: true });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         sendResponse({ ok: false, error: msg });

@@ -14,6 +14,9 @@ import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
+import com.haribo.bandibe.file.dto.S3ObjectContent;
+import com.haribo.bandibe.file.service.S3PresignedFileService;
+import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.support.JobOutputsScoreResultSync;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
@@ -25,6 +28,7 @@ import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -39,14 +43,18 @@ public class MusicJobService {
     private final ScoreResultRepository scoreResultRepository;
     private final WorkerJobClient workerJobClient;
     private final AiJobClient aiJobClient;
+    private final S3PresignedFileService s3PresignedFileService;
 
     @Transactional
     public JobCreateResponse create(JobCreateRequest request) {
         String url = normalizeUrl(request.url());
         validateHttpUrl(url, "INVALID_JOB_URL", "Only valid HTTP/HTTPS music URLs are allowed.");
 
-        MusicJob job = musicJobRepository.save(MusicJob.pending(url));
-        submitToWorkerAfterCommit(job.getId(), url);
+        String title = normalizeNullable(request.title());
+        MusicJob job = musicJobRepository.save(
+                title != null ? MusicJob.pending(url, title) : MusicJob.pending(url)
+        );
+        submitToWorkerAfterCommit(job.getId(), url, title);
 
         return new JobCreateResponse(job.getId());
     }
@@ -116,6 +124,37 @@ public class MusicJobService {
         return scoreResultRepository.findByMusicJob_IdOrderByIdAsc(jobId);
     }
 
+    /**
+     * AI outputs(JSON)만 있고 score_results 행이 아직 없을 때 library·다운로드 전에 동기화합니다.
+     */
+    @Transactional
+    public void ensureScoreResultsFromOutputs(MusicJob job) {
+        if (job.getStatus() != JobStatus.DONE) {
+            return;
+        }
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        if (outputs.isEmpty()) {
+            return;
+        }
+        syncScoreResultsFromOutputs(job, outputs, job.getThumbnailUrl());
+    }
+
+    @Transactional(readOnly = true)
+    public S3ObjectContent loadOutputPdf(Long jobId, String outputKey) {
+        MusicJob job = getResultPdfAvailableJob(jobId);
+        String normalizedKey = normalizeRequired(outputKey, "INVALID_OUTPUT_KEY", "outputKey is required.");
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        String pdfObjectUrl = JobOutputPdfResolver.resolvePdfUrlByOutputKey(outputs, normalizedKey);
+        if (!StringUtils.hasText(pdfObjectUrl)) {
+            throw new JobException(HttpStatus.NOT_FOUND, "JOB_OUTPUT_PDF_NOT_FOUND", "PDF output is not available for this instrument.");
+        }
+        S3ObjectContent content = s3PresignedFileService.fetchObject(pdfObjectUrl);
+        if (!JobOutputPdfResolver.isPdfBytes(content.bytes())) {
+            throw new JobException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "JOB_OUTPUT_NOT_PDF", "Output file is not a PDF.");
+        }
+        return new S3ObjectContent(content.bytes(), MediaType.APPLICATION_PDF_VALUE);
+    }
+
     private MusicJob findJob(Long jobId) {
         return musicJobRepository.findById(jobId)
                 .orElseThrow(() -> new JobException(HttpStatus.NOT_FOUND, "JOB_NOT_FOUND", "Job not found."));
@@ -157,7 +196,7 @@ public class MusicJobService {
             throw new JobException(HttpStatus.BAD_GATEWAY, "WORKER_RESULT_REQUIRED", "Worker completed without an MP3 result URL.");
         }
 
-        AiJobStatusResponse aiStatus = aiJobClient.ensureSubmitted(job.getId(), mp3Url);
+        AiJobStatusResponse aiStatus = aiJobClient.ensureSubmitted(job.getId(), mp3Url, job.getTitle());
         if (aiStatus == null || (aiStatus.status() == null && !StringUtils.hasText(aiStatus.s3Url()) && !hasAiOutputs(aiStatus))) {
             aiStatus = aiJobClient.getStatus(job.getId());
         }
@@ -216,16 +255,16 @@ public class MusicJobService {
         job.updateStatus(JobStatus.PROCESSING, null, thumbnailUrl, job.getDuration(), null, videoTitle);
     }
 
-    private void submitToWorkerAfterCommit(Long jobId, String url) {
+    private void submitToWorkerAfterCommit(Long jobId, String url, String title) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            workerJobClient.submit(jobId, url);
+            workerJobClient.submit(jobId, url, title);
             return;
         }
 
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                workerJobClient.submit(jobId, url);
+                workerJobClient.submit(jobId, url, title);
             }
         });
     }

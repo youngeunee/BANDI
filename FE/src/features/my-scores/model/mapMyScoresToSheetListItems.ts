@@ -2,6 +2,7 @@ import { joinApiBaseAndPath, resolveApiAssetUrl } from "@/shared/config/browser-
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 
 import type { MeScoreDto } from "../api/myScores.types";
+import { folderLabelFromSourceUrl } from "./groupSheetsBySourceUrl";
 
 /** `{title}_{instrument}.pdf` 에서 악기 slug (긴 것부터 매칭) */
 const INSTRUMENT_FILE_SUFFIXES = [
@@ -13,6 +14,28 @@ const INSTRUMENT_FILE_SUFFIXES = [
   "bass",
   "piano",
 ] as const;
+
+const PLACEHOLDER_TITLES = new Set(["source", "untitled", "bandi"]);
+
+const PART_TYPE_LABELS: Record<string, string> = {
+  DRUMS: "드럼",
+  BASS: "베이스",
+  GUITAR1: "기타 멜로디",
+  GUITAR2: "기타 코드",
+  PIANO: "피아노",
+  VOCAL: "보컬",
+  FULL_SCORE: "풀 스코어",
+};
+
+const OUTPUT_KEY_LABELS: Record<string, string> = {
+  drums_pdf: "드럼",
+  bass_pdf: "베이스",
+  guitar_melody_pdf: "기타 멜로디",
+  guitar_chords_pdf: "기타 코드",
+  piano_pdf: "피아노",
+  vocal_melody_pdf: "보컬",
+  full_score_pdf: "풀 스코어",
+};
 
 function formatDownloadedAtLabel(iso: string): string {
   const t = Date.parse(iso);
@@ -29,6 +52,11 @@ function humanizeUnderscores(value: string): string {
   return value.replace(/_/g, " ").replace(/\s+/g, " ").trim();
 }
 
+function isPlaceholderTitle(value: string): boolean {
+  const normalized = value.trim().toLowerCase();
+  return normalized.length === 0 || PLACEHOLDER_TITLES.has(normalized);
+}
+
 function parseScoreFileName(fileName: string): { songTitle: string } {
   const base = fileName.trim().replace(/\.pdf$/i, "");
   for (const slug of INSTRUMENT_FILE_SUFFIXES) {
@@ -43,16 +71,76 @@ function parseScoreFileName(fileName: string): { songTitle: string } {
   return { songTitle: humanizeUnderscores(base) || "악보" };
 }
 
+function fallbackTitleFromSourceUrl(sourceUrl: string): string | null {
+  const trimmed = sourceUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    const url = new URL(trimmed);
+    const host = url.hostname.replace(/^www\./i, "").toLowerCase();
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "music.youtube.com" ||
+      host === "youtu.be"
+    ) {
+      const videoId =
+        url.searchParams.get("v") ||
+        (host === "youtu.be" ? url.pathname.replace(/^\//, "").split("/")[0] : null) ||
+        /^\/shorts\/([^/?#]+)/.exec(url.pathname)?.[1];
+      if (videoId) {
+        return `YouTube · ${videoId}`;
+      }
+      return "YouTube 악보";
+    }
+  } catch {
+    // ignore
+  }
+  const label = folderLabelFromSourceUrl(trimmed);
+  return label === "출처 없음" ? null : label;
+}
+
 function resolveSongTitle(row: MeScoreDto): string {
-  const fromApiTitle = row.title?.trim();
-  if (fromApiTitle && fromApiTitle.length > 0) {
-    return fromApiTitle;
+  const candidates = [
+    row.jobTitle?.trim(),
+    parseScoreFileName(row.fileName).songTitle,
+  ].filter((value): value is string => Boolean(value));
+
+  for (const candidate of candidates) {
+    if (!isPlaceholderTitle(candidate)) {
+      return candidate;
+    }
   }
-  const fromJob = row.jobTitle?.trim();
-  if (fromJob && fromJob.length > 0) {
-    return fromJob;
+
+  const fromSource = row.sourceUrl ? fallbackTitleFromSourceUrl(row.sourceUrl) : null;
+  if (fromSource) {
+    return fromSource;
   }
-  return parseScoreFileName(row.fileName).songTitle;
+
+  if (row.jobId) {
+    return `악보 #${row.jobId}`;
+  }
+  return "악보";
+}
+
+function resolveInstrumentLabel(row: MeScoreDto): string | null {
+  const displayName = row.displayName?.trim();
+  if (displayName) {
+    return displayName;
+  }
+
+  const partType = row.partType?.trim().toUpperCase();
+  if (partType && PART_TYPE_LABELS[partType]) {
+    return PART_TYPE_LABELS[partType];
+  }
+
+  const outputKey = row.outputKey?.trim();
+  if (outputKey && OUTPUT_KEY_LABELS[outputKey]) {
+    return OUTPUT_KEY_LABELS[outputKey];
+  }
+
+  return null;
 }
 
 /** PDF 뷰어 URL — 운영 BE `/api/v1/.../pdf`, 로컬은 Next 프록시 폴백 */
@@ -81,10 +169,7 @@ export function mapMyScoresToSheetListItems(
   return scores.map((row) => {
     const downloadedMs = Date.parse(row.downloadedAt);
     const updatedAt = Number.isNaN(downloadedMs) ? 0 : downloadedMs;
-    const instrumentLabel =
-      typeof row.displayName === "string" && row.displayName.trim().length > 0
-        ? row.displayName.trim()
-        : "내 악보";
+    const instrumentLabel = resolveInstrumentLabel(row);
 
     return {
       id: String(row.id),
@@ -92,7 +177,7 @@ export function mapMyScoresToSheetListItems(
       updatedAt,
       updatedAtLabel: formatDownloadedAtLabel(row.downloadedAt),
       favorited: false,
-      typeLabel: instrumentLabel,
+      typeLabel: instrumentLabel ?? "",
       sourceUrl: row.sourceUrl?.trim() ?? "",
       assetUrl: resolveScorePdfAssetUrl(row, apiBaseUrl),
       pdfHttpHeaders: headers,

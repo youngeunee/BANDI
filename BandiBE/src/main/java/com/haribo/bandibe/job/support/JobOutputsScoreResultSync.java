@@ -40,10 +40,13 @@ public final class JobOutputsScoreResultSync {
                     if (!StringUtils.hasText(key) || !StringUtils.hasText(url)) {
                         return;
                     }
-                    if (SKIP_KEYS.contains(key)) {
+                    if (SKIP_KEYS.contains(key) || key.startsWith("source_")) {
                         return;
                     }
                     if (!key.endsWith(requiredSuffix)) {
+                        return;
+                    }
+                    if (preferPdf && !JobOutputFileNames.isPdfDownloadOutput(key, url, outputs)) {
                         return;
                     }
 

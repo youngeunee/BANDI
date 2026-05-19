@@ -11,6 +11,7 @@ public record AiJobSubmitRequest(
         String jobId,
         String url,
         String bucket,
-        String key
+        String key,
+        String title
 ) {
 }

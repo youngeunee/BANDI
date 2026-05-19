@@ -270,6 +270,9 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
           <div className={styles.thumbInner}>
             <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
           </div>
+          {item.typeLabel ? (
+            <span className={styles.instrumentTag}>{item.typeLabel}</span>
+          ) : null}
         </div>
       );
 
@@ -518,7 +521,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                 <span>{SHEET_LIBRARY_COPY.folderBack}</span>
               </button>
               <div className={styles.folderInteriorMeta}>
-                <p className={styles.folderInteriorLabel}>{openFolderGroup.folderLabel}</p>
+                <p className={styles.folderInteriorLabel}>{openFolderGroup.folderTitle}</p>
                 <p className={styles.folderInteriorHint}>{openFolderGroup.folderHint}</p>
               </div>
               <span className={styles.folderInteriorCount}>
@@ -542,12 +545,15 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                     type="button"
                     className={styles.folderTile}
                     onClick={() => setOpenFolderKey(group.groupKey)}
-                    aria-label={SHEET_LIBRARY_COPY.folderOpen(group.folderLabel)}
+                    aria-label={SHEET_LIBRARY_COPY.folderOpen(group.folderTitle)}
                   >
-                    <Folder size={34} strokeWidth={1.5} className={styles.folderTileIcon} aria-hidden />
-                    <span className={styles.folderTileBadge}>
-                      {SHEET_LIBRARY_COPY.folderItemCount(group.sheets.length)}
+                    <span className={styles.folderTileVisual}>
+                      <Folder size={34} strokeWidth={1.5} className={styles.folderTileIcon} aria-hidden />
+                      <span className={styles.folderTileBadge}>
+                        {SHEET_LIBRARY_COPY.folderItemCount(group.sheets.length)}
+                      </span>
                     </span>
+                    <span className={styles.folderTileTitle}>{group.folderTitle}</span>
                   </button>
                 </li>
               );

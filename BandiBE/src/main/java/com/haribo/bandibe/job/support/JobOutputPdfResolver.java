@@ -10,6 +10,23 @@ public final class JobOutputPdfResolver {
     private JobOutputPdfResolver() {
     }
 
+    public static String resolvePdfUrlByOutputKey(Map<String, String> outputs, String outputKey) {
+        if (outputs == null || outputs.isEmpty() || !StringUtils.hasText(outputKey)) {
+            return null;
+        }
+        String key = outputKey.trim();
+        String direct = outputs.get(key);
+        if (StringUtils.hasText(direct)) {
+            return direct.trim();
+        }
+        if (key.endsWith("_pdf")) {
+            return null;
+        }
+        String pdfKey = key + "_pdf";
+        String pdfUrl = outputs.get(pdfKey);
+        return StringUtils.hasText(pdfUrl) ? pdfUrl.trim() : null;
+    }
+
     public static String resolvePdfUrl(String storedResultUrl, Map<String, String> outputs, String partType) {
         if (looksLikePdf(storedResultUrl)) {
             return storedResultUrl.trim();

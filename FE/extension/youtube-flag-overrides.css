@@ -37,7 +37,8 @@
 :host:has(.flagRingItem:hover),
 :host:has(.flagRingHubCore:hover),
 :host:has(.flagRingHub:hover),
-:host:has(.flagRing.flagRing--expanded) {
+:host:has(.flagRing.flagRing--expanded),
+:host:has(.flagRing.flagRing--complete) {
   --ring-shift: -28px;
   --ring-spread: 1;
 }
@@ -99,11 +100,13 @@
   opacity: 0;
 }
 
-.flagRing.flagRing--peek {
+.flagRing.flagRing--peek,
+.flagRing.flagRing--complete {
   left: 0;
 }
 
-.flagRing.flagRing--peek::before {
+.flagRing.flagRing--peek::before,
+.flagRing.flagRing--complete::before {
   opacity: 0 !important;
 }
 
@@ -328,14 +331,28 @@
   overflow: visible;
 }
 
-.flagRing.flagRing--expanded .flagRingArc,
-.flagRing.flagRing--expanded:hover .flagRingArc,
-.flagRing.flagRing--expanded.flagRing--hover .flagRingArc,
-.flagRing.flagRing--expanded:has(.flagRingItem:hover) .flagRingArc,
-.flagRing.flagRing--expanded:has(.flagRingHubCore:hover) .flagRingArc,
-.flagRing.flagRing--expanded:has(.flagRingHub:hover) .flagRingArc {
+/* 메인(요청) 패널만 열릴 때 반원 아이콘 숨김 — 악기 미리보기 패널은 유지 */
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel) .flagRingArc,
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel):hover .flagRingArc,
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel).flagRing--hover .flagRingArc,
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel):has(.flagRingItem:hover) .flagRingArc,
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel):has(.flagRingHubCore:hover) .flagRingArc,
+.flagRing.flagRing--expanded:not(.flagRing--instrument-panel):has(.flagRingHub:hover) .flagRingArc {
   opacity: 0;
   pointer-events: none;
+}
+
+/* 악기 미리보기 패널 — :not(:hover) 숨김 규칙보다 우선 */
+.flagRing.flagRing--instrument-panel .flagRingItem,
+.flagRing.flagRing--instrument-panel:not(:hover):not(.flagRing--hover):not(
+    :has(.flagRingItem:hover)
+  ):not(:has(.flagRingHubCore:hover)):not(:has(.flagRingHub:hover))
+  .flagRingItem {
+  opacity: 1;
+  pointer-events: auto;
+  background: #ffffff;
+  border-color: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
 }
 
 .flagRingItem {
@@ -616,8 +633,8 @@
 }
 
 .shell--instrument {
-  gap: 12px;
-  padding: 16px;
+  gap: 10px;
+  padding: 14px 16px 16px;
 }
 
 .instrumentTitle {
@@ -630,45 +647,42 @@
   color: #f7f7f8;
 }
 
-.instrumentMeta {
-  margin: 0;
-  font-size: 11px;
-  color: #a6a8b2;
-}
-
 .instrumentPreview {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 4px;
-}
-
-.instrumentPreviewTab {
-  align-self: flex-start;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: rgba(134, 239, 172, 0.14);
-  color: #86efac;
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  gap: 8px;
+  margin-top: 2px;
+  min-width: 0;
 }
 
 .instrumentPreviewBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.instrumentPreviewStage {
   position: relative;
-  height: 220px;
+  width: 100%;
+  aspect-ratio: 210 / 297;
+  max-height: min(420px, 52vh);
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid rgba(113, 113, 122, 0.45);
-  background: #111114;
+  background: #f4f4f5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.instrumentPreviewFrame {
+.instrumentPdfImage {
   display: block;
   width: 100%;
   height: 100%;
-  border: 0;
+  object-fit: contain;
   background: #fff;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.12);
 }
 
 .instrumentPreviewHint {
@@ -679,10 +693,49 @@
   justify-content: center;
   margin: 0;
   padding: 12px;
-  color: #a6a8b2;
+  color: #71717a;
   font-size: 11px;
   line-height: 1.45;
   text-align: center;
+  background: rgba(244, 244, 245, 0.92);
+}
+
+.instrumentPdfNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.instrumentPdfNavBtn {
+  margin: 0;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid rgba(113, 113, 122, 0.5);
+  border-radius: 8px;
+  background: rgba(39, 39, 42, 0.9);
+  color: #e4e4e7;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.instrumentPdfNavBtn:hover:not(:disabled) {
+  border-color: rgba(134, 239, 172, 0.45);
+  color: #86efac;
+}
+
+.instrumentPdfNavBtn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.instrumentPdfPageLabel {
+  min-width: 3.2rem;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #a6a8b2;
+  font-variant-numeric: tabular-nums;
 }
 
 .reloadNotice {

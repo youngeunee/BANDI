@@ -66,6 +66,14 @@ public class MusicJob {
         return new MusicJob(url);
     }
 
+    public static MusicJob pending(String url, String title) {
+        MusicJob job = new MusicJob(url);
+        if (title != null && !title.isBlank()) {
+            job.title = title.trim();
+        }
+        return job;
+    }
+
     public void updateStatus(
             JobStatus status,
             String s3Url,
