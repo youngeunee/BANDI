@@ -316,6 +316,15 @@ def _with_retry(fn, *args, max_attempts: int = 3, delay: float = 2.0, **kwargs):
             time.sleep(delay)
 
 
+def _warm_torch_import() -> None:
+    """Register PyTorch extension modules before worker threads import model code."""
+    try:
+        import torch  # noqa: F401
+        import torch.distributed.rpc  # noqa: F401
+    except ModuleNotFoundError:
+        return
+
+
 def _move_path(src: Path, dst: Path) -> Path:
     src = Path(src)
     dst = Path(dst)
@@ -863,6 +872,7 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
     outputs: dict[str, Path] = {"source_mp3": source_mp3}
 
     stage("TRANSCRIBING_PARTS")
+    _warm_torch_import()
     with ThreadPoolExecutor(max_workers=4) as executor:
         f_drums = executor.submit(_with_retry, _run_drums, stem_dir, job_dir, analysis)
         f_vocal = executor.submit(_with_retry, _run_vocal_melody, stem_dir, job_dir, analysis)
