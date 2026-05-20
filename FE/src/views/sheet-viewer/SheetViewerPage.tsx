@@ -11,9 +11,11 @@ import styles from "./SheetViewerPage.module.css";
 
 type SheetViewerPageProps = {
   sheet: SheetListItem;
+  /** 서버 `getBasicUrl()` — stem·PDF가 BE(8080)를 가리키도록 */
+  apiBaseUrl?: string | null;
 };
 
-export function SheetViewerPage({ sheet }: SheetViewerPageProps) {
+export function SheetViewerPage({ sheet, apiBaseUrl }: SheetViewerPageProps) {
   const [uiVisible, setUiVisible] = useState(true);
 
   const toggleUi = useCallback(() => {
@@ -77,6 +79,7 @@ export function SheetViewerPage({ sheet }: SheetViewerPageProps) {
                 outputKey={sheet.outputKey}
                 partType={sheet.partType}
                 instrumentLabel={sheet.typeLabel || undefined}
+                apiBaseUrl={apiBaseUrl}
               />
             ) : null
           }

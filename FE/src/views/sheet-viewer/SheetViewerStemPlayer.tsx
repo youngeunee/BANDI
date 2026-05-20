@@ -4,6 +4,7 @@ import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
+import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
 
 import styles from "./SheetViewerStemPlayer.module.css";
 
@@ -16,6 +17,8 @@ type Props = {
   partType?: string | null;
   instrumentLabel?: string;
   layout?: Layout;
+  /** 서버 `getBasicUrl()` — 없으면 same-origin `/api/v1/me/...` (Next dev 프록시) */
+  apiBaseUrl?: string | null;
 };
 
 function readAccessToken(): string | null {
@@ -46,6 +49,7 @@ export function SheetViewerStemPlayer({
   partType,
   instrumentLabel,
   layout = "compact",
+  apiBaseUrl,
 }: Props) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const blobUrlRef = useRef<string | null>(null);
@@ -104,7 +108,10 @@ export function SheetViewerStemPlayer({
       releaseAudio();
 
       try {
-        const res = await fetch(`/api/me/jobs/${jobId}/stem-audio?${params.toString()}`, {
+        const base = resolveApiBaseUrl(apiBaseUrl)?.replace(/\/$/, "") ?? "";
+        const stemPath = `/api/v1/me/jobs/${jobId}/stem-audio?${params.toString()}`;
+        const stemUrl = base ? `${base}${stemPath}` : stemPath;
+        const res = await fetch(stemUrl, {
           method: "GET",
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
@@ -159,7 +166,7 @@ export function SheetViewerStemPlayer({
       controller.abort();
       releaseAudio();
     };
-  }, [jobId, outputKey, partType, hasPartKey, accessToken, releaseAudio]);
+  }, [jobId, outputKey, partType, hasPartKey, accessToken, apiBaseUrl, releaseAudio]);
 
   const togglePlay = useCallback(async () => {
     const audio = audioRef.current;

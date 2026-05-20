@@ -19,6 +19,7 @@ import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.support.JobOutputsScoreResultSync;
+import com.haribo.bandibe.job.support.StemOutputKeyResolver;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -211,6 +212,32 @@ public class MusicJobService {
             throw new JobException(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "JOB_OUTPUT_NOT_PDF", "Output file is not a PDF.");
         }
         return new S3ObjectContent(content.bytes(), MediaType.APPLICATION_PDF_VALUE);
+    }
+
+    /**
+     * 악보 뷰어 stem 재생 — job {@code outputs}의 {@code stem_*} WAV/MP3를 S3에서 읽어 스트리밍합니다.
+     */
+    @Transactional(readOnly = true)
+    public S3ObjectContent loadStemAudioForJob(Long jobId, String outputKey, String partType) {
+        MusicJob job = findJob(jobId);
+        synchronizeWorkerStatus(job, false);
+        mergeStemOutputsFromAiIfMissing(job);
+        if (job.getStatus() != JobStatus.DONE) {
+            throw new JobException(HttpStatus.CONFLICT, "JOB_RESULT_NOT_READY", "Job result is not ready.");
+        }
+
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        String stemUrl = StemOutputKeyResolver.pickStemUrl(
+                outputs,
+                StemOutputKeyResolver.resolveCandidates(outputKey, partType)
+        );
+        if (!StringUtils.hasText(stemUrl)) {
+            throw new JobException(HttpStatus.NOT_FOUND, "STEM_AUDIO_NOT_FOUND", "Stem audio not found for this score part");
+        }
+
+        S3ObjectContent content = s3PresignedFileService.fetchObject(stemUrl);
+        String contentType = StemOutputKeyResolver.resolveStemContentType(stemUrl, content.contentType());
+        return new S3ObjectContent(content.bytes(), contentType);
     }
 
     private MusicJob findJob(Long jobId) {
