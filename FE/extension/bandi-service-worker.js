@@ -223,15 +223,21 @@ async function pollAndPersistActiveJob() {
       [K.activeJobStartedAt]: null,
       [K.activeJobProgressMax]: 0,
     });
+    const coalescedStatus = C.coalesceJobStatus(
+      prevSnapshot[K.activeJobStatus],
+      status,
+      payload,
+    );
     const coalescedStage = C.advancePipelineStage(
       prevSnapshot[K.activeJobStage],
       pipelineStage,
-      status,
+      coalescedStatus,
     );
     const tracks = C.mergeTrackStates(
       prevSnapshot[K.activeJobTracks],
       C.tracksFromJobPayload({
         ...payload,
+        status: coalescedStatus,
         stage: coalescedStage || pipelineStage || payload?.stage,
       }),
     );
@@ -245,34 +251,34 @@ async function pollAndPersistActiveJob() {
         ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
         : undefined;
     const prevProgressMax = Number(prevSnapshot[K.activeJobProgressMax]) || 0;
-    const jobView = C.getJobView(status, {
+    const jobView = C.getJobView(coalescedStatus, {
       pipelineStage: coalescedStage || null,
       pollTick: Date.now(),
       progressMax: prevProgressMax,
       elapsedSec,
     });
-    const nextProgressMax = C.TERMINAL_STATUSES.includes(status)
+    const nextProgressMax = C.TERMINAL_STATUSES.includes(coalescedStatus)
       ? jobView.progress
-      : Math.max(prevProgressMax, jobView.progress);
+      : C.clampInProgressProgress(jobView.progress, prevProgressMax);
     await chrome.storage.local.set({
       [K.activeJobTracks]: tracks,
-      [K.activeJobStatus]: status,
+      [K.activeJobStatus]: coalescedStatus,
       [K.activeJobStage]: coalescedStage || null,
       [K.activeJobMessage]: payload?.errorMessage || null,
       [K.activeJobTitle]: nextTitle,
       [K.activeJobOutputs]: outputs,
       [K.activeJobProgressMax]: nextProgressMax,
       [K.activeJobResultPdfUrl]:
-        status === "DONE"
+        coalescedStatus === "DONE"
           ? payload?.s3Url ||
             payload?.resultPdfUrl ||
             `/api/v1/jobs/${jobId}/result.pdf`
           : null,
       [K.activeJobPollTick]: Date.now(),
     });
-    if (C.TERMINAL_STATUSES.includes(status)) {
+    if (C.TERMINAL_STATUSES.includes(coalescedStatus)) {
       stopJobPolling();
-      if (status === "DONE") {
+      if (coalescedStatus === "DONE") {
         const downloadedMark = await chrome.storage.local.get({
           [JOB_PDF_DOWNLOADED_ID_KEY]: null,
         });
@@ -1424,6 +1430,7 @@ async function runCreateJobFromUrl(url, options = {}, tabId) {
         : null,
       [K.activeJobStartedAt]: Date.now(),
       [K.activeJobCancelled]: null,
+      [K.activeJobProgressMax]: 0,
       [JOB_PDF_DOWNLOADED_ID_KEY]: null,
     });
     if (immediateDone) {

@@ -195,6 +195,13 @@
   let jobStartedAtMs = null;
   let lastJobPollTick = null;
   let progressAnimTimer = null;
+  const trackProgressMax = Object.create(null);
+
+  function resetTrackProgressMax() {
+    for (const key of Object.keys(trackProgressMax)) {
+      delete trackProgressMax[key];
+    }
+  }
 
   function isExtensionAlive() {
     try {
@@ -490,6 +497,7 @@
     currentJobProgressMax = 0;
     jobStartedAtMs = null;
     lastJobPollTick = null;
+    resetTrackProgressMax();
     initTrackStatesIdle();
   }
 
@@ -511,10 +519,20 @@
 
   function getTrackView(instId, status) {
     const state = trackStates[instId] || {};
-    return BandiJobCoordinator.getTrackView(instId, status, {
+    const normalized = BandiJobCoordinator.normalizeStatus(status);
+    const view = BandiJobCoordinator.getTrackView(instId, status, {
       ...getJobProgressContext(),
       pipelineStage: state.pipelineStage || currentJobStage,
+      progressMax: trackProgressMax[instId] || 0,
     });
+    if (BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(normalized)) {
+      trackProgressMax[instId] = view.progress;
+    } else if (normalized === "DONE") {
+      trackProgressMax[instId] = 100;
+    } else {
+      trackProgressMax[instId] = 0;
+    }
+    return view;
   }
 
   function refreshInProgressBars() {
@@ -892,6 +910,7 @@
         currentJobProgressMax =
           typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
       },
+      getCurrentJobProgressMax: () => currentJobProgressMax,
       getTrackStates: () => trackStates,
       setTrackStatesFromStorage: (tracks) => {
         trackStates =

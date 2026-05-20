@@ -215,6 +215,59 @@
     return normalized;
   }
 
+  const JOB_STATUS_RANK = {
+    PENDING: 0,
+    DOWNLOADING: 1,
+    PROCESSING: 2,
+    DONE: 3,
+    FAILED: 3,
+  };
+
+  function jobHasCompletionPayload(payload) {
+    if (!payload || typeof payload !== "object") return false;
+    const outputs = payload.outputs;
+    if (outputs && typeof outputs === "object" && Object.keys(outputs).length > 0) {
+      return true;
+    }
+    const url =
+      payload.s3Url ||
+      payload.resultPdfUrl ||
+      payload.resultUrl ||
+      payload.result_pdf_url;
+    return typeof url === "string" && url.trim().length > 0;
+  }
+
+  /** worker/AI가 status=DONE 을 일찍 주어도 결과 없으면 진행 중으로 유지 */
+  function coalesceJobStatus(prevStatus, nextStatus, payload) {
+    const prev = normalizeStatus(prevStatus);
+    let next = normalizeStatus(nextStatus);
+    if (next === "DONE" && !jobHasCompletionPayload(payload)) {
+      next = IN_PROGRESS_STATUSES.includes(prev) ? prev : "PROCESSING";
+    }
+    if (prev === "FAILED" || prev === "DONE") {
+      return prev;
+    }
+    if (next === "FAILED") {
+      return "FAILED";
+    }
+    const prevRank = JOB_STATUS_RANK[prev] ?? 0;
+    const nextRank = JOB_STATUS_RANK[next] ?? 0;
+    if (
+      IN_PROGRESS_STATUSES.includes(prev) &&
+      IN_PROGRESS_STATUSES.includes(next) &&
+      nextRank < prevRank
+    ) {
+      return prev;
+    }
+    return next;
+  }
+
+  function clampInProgressProgress(progress, progressMax) {
+    const value = Math.min(99, Math.round(Number(progress) || 0));
+    const floor = Math.min(99, Math.round(Number(progressMax) || 0));
+    return Math.max(floor, value);
+  }
+
   function mergeTrackStates(prevTracks, nextTracks) {
     const merged =
       nextTracks && typeof nextTracks === "object" ? { ...nextTracks } : {};
@@ -415,6 +468,13 @@
     return Math.min(99, Math.max(...candidates));
   }
 
+  function clampInProgressProgressForView(progress, details) {
+    if (typeof details.progressMax !== "number" || !Number.isFinite(details.progressMax)) {
+      return Math.min(99, Math.round(Number(progress) || 0));
+    }
+    return clampInProgressProgress(progress, details.progressMax);
+  }
+
   function getTrackView(instId, status, details = {}) {
     const normalized = normalizeStatus(status);
     const pipelineStage = sanitizePipelineStageForJobStatus(
@@ -443,7 +503,10 @@
     }
 
     const progress = IN_PROGRESS_STATUSES.includes(normalized)
-      ? resolveInProgressProgress(normalized, instId, details, pipelineStage, stageMeta)
+      ? clampInProgressProgressForView(
+          resolveInProgressProgress(normalized, instId, details, pipelineStage, stageMeta),
+          details,
+        )
       : view.progress;
 
     return { label, progress, text };
@@ -829,12 +892,9 @@
     }
 
     if (IN_PROGRESS_STATUSES.includes(normalized)) {
-      progress = resolveInProgressProgress(
-        normalized,
-        null,
+      progress = clampInProgressProgressForView(
+        resolveInProgressProgress(normalized, null, details, pipelineStage, stageMeta),
         details,
-        pipelineStage,
-        stageMeta,
       );
     }
 
@@ -924,6 +984,8 @@
     pipelineStageIndex,
     advancePipelineStage,
     sanitizePipelineStageForJobStatus,
+    coalesceJobStatus,
+    clampInProgressProgress,
     mergeTrackStates,
     pipelineStageMeta,
     deriveTrackStatus,

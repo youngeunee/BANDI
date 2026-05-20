@@ -95,21 +95,50 @@ var BandiYoutubeRequestPanel = (function () {
 
   async function renderJob(status, details = {}) {
     if (!refs.jobPanel || !bridge) return;
+    const normalized = BandiJobCoordinator.normalizeStatus(status);
+    const inProgress = BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(normalized);
+
     let elapsedSec = details.elapsedSec;
     if (
       elapsedSec == null &&
-      BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(
-        BandiJobCoordinator.normalizeStatus(status),
-      )
+      inProgress
     ) {
       elapsedSec = await jobElapsedSec();
     }
+
+    const pipelineStage =
+      details.pipelineStage != null
+        ? details.pipelineStage
+        : typeof bridge.getCurrentJobStage === "function"
+          ? bridge.getCurrentJobStage()
+          : null;
+
+    let progressMax =
+      typeof details.progressMax === "number"
+        ? details.progressMax
+        : typeof bridge.getCurrentJobProgressMax === "function"
+          ? bridge.getCurrentJobProgressMax()
+          : 0;
+
     const view = BandiJobCoordinator.getJobView(status, {
       ...details,
       elapsedSec,
       pollTick: bridge.getLastJobPollTick(),
-      pipelineStage: details.pipelineStage,
+      pipelineStage,
+      progressMax,
     });
+
+    let displayProgress = view.progress;
+    if (inProgress) {
+      displayProgress = BandiJobCoordinator.clampInProgressProgress(
+        view.progress,
+        progressMax,
+      );
+      if (typeof bridge.setCurrentJobProgressMax === "function") {
+        bridge.setCurrentJobProgressMax(displayProgress);
+      }
+    }
+
     updateDismissJobButton(status);
     updateCancelJobButton(status);
     refs.jobPanel.hidden = false;
@@ -120,7 +149,7 @@ var BandiYoutubeRequestPanel = (function () {
       bridge.getCurrentJobTitle(),
     );
     if (refs.progressBar) {
-      refs.progressBar.style.width = `${view.progress}%`;
+      refs.progressBar.style.width = `${displayProgress}%`;
       refs.progressBar.style.background = bridge.hubProgressColor;
     }
     if (refs.statusText) refs.statusText.textContent = view.text;
@@ -496,6 +525,14 @@ var BandiYoutubeRequestPanel = (function () {
     void renderJob(status, {
       elapsedSec,
       pollTick: bridge.getLastJobPollTick(),
+      pipelineStage:
+        typeof bridge.getCurrentJobStage === "function"
+          ? bridge.getCurrentJobStage()
+          : null,
+      progressMax:
+        typeof bridge.getCurrentJobProgressMax === "function"
+          ? bridge.getCurrentJobProgressMax()
+          : 0,
     });
   }
 
