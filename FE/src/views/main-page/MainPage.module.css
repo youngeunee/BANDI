@@ -539,6 +539,11 @@
   letter-spacing: -0.01em;
 }
 
+.folderVideoBlock {
+  margin: 0 0 0.85rem;
+  padding: 0 0.15rem;
+}
+
 .folderMetaRow {
   display: flex;
   align-items: center;
@@ -576,6 +581,7 @@
 
 .folderInteriorCount {
   flex-shrink: 0;
+  align-self: center;
   font-size: 0.72rem;
   color: var(--label);
   white-space: nowrap;

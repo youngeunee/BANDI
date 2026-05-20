@@ -389,6 +389,58 @@ async function getResolvedApiBaseUrl() {
   return DEFAULT_API_BASE_URL;
 }
 
+/** API 베이스 → Bandi 웹(Next) 오리진 — 로컬은 8080→3000 */
+function getResolvedWebBaseUrl(apiBase) {
+  const fallback = DEFAULT_API_BASE_URL.replace(/\/$/, "");
+  const raw = String(apiBase ?? fallback).trim().replace(/\/$/, "");
+  try {
+    const url = new URL(raw);
+    if (
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1") &&
+      url.port === "8080"
+    ) {
+      url.port = "3000";
+    }
+    return url.origin;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildSheetViewerUrl(webBase, scoreId) {
+  const id = String(scoreId ?? "").trim();
+  if (!/^\d+$/.test(id)) {
+    return null;
+  }
+  return `${String(webBase).replace(/\/$/, "")}/sheet/${encodeURIComponent(id)}`;
+}
+
+async function fetchMeScoresRows(token) {
+  const base = await getResolvedApiBaseUrl();
+  const response = await fetch(buildApiUrl(base, "/api/v1/me/scores"), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    return null;
+  }
+  const rows = await readResponsePayload(response);
+  return Array.isArray(rows) ? rows : null;
+}
+
+async function findScoreIdForJobPart(token, jobId, partType, outputKey) {
+  const rows = await fetchMeScoresRows(token);
+  if (!rows?.length) {
+    return null;
+  }
+  const match = rows.find(
+    (row) =>
+      String(row?.jobId) === String(jobId) &&
+      (String(row?.partType ?? "").toUpperCase() === partType ||
+        String(row?.outputKey ?? "") === outputKey),
+  );
+  return match?.id ?? null;
+}
+
 async function readResponsePayload(response) {
   const text = await response.text();
   return text ? JSON.parse(text) : null;
@@ -823,6 +875,188 @@ async function resolvePanelJobTitle(panelUrl, options = {}) {
     return fromMessage;
   }
   return resolveTitleForPanelUrl(panelUrl, options.tabId ?? null);
+}
+
+const INSTRUMENT_PART_TYPES = {
+  guitar1: "GUITAR1",
+  guitar2: "GUITAR2",
+  drums: "DRUMS",
+  bass: "BASS",
+  piano: "PIANO",
+};
+
+function outputKeyHasPdf(outputs, outputKey) {
+  if (!outputs || typeof outputs !== "object" || !outputKey) {
+    return false;
+  }
+  const entry = outputs[outputKey];
+  if (entry == null) {
+    return false;
+  }
+  if (typeof entry === "string") {
+    return entry.toLowerCase().includes(".pdf") || entry.length > 0;
+  }
+  if (typeof entry === "object") {
+    const url = String(entry.url ?? entry.s3Url ?? entry.path ?? "").toLowerCase();
+    const name = String(entry.fileName ?? entry.name ?? "").toLowerCase();
+    return url.includes(".pdf") || name.includes(".pdf") || Boolean(url || name);
+  }
+  return true;
+}
+
+async function fetchLatestLibraryJobScores(token) {
+  const base = await getResolvedApiBaseUrl();
+  const response = await fetch(buildApiUrl(base, "/api/v1/me/scores"), {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    return null;
+  }
+  const rows = await readResponsePayload(response);
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return null;
+  }
+
+  let latestJobId = null;
+  let latestMs = -1;
+  let jobTitle = null;
+  for (const row of rows) {
+    const jobId = row?.jobId;
+    if (jobId == null) continue;
+    const ms = Date.parse(String(row.downloadedAt ?? ""));
+    const scoreMs = Number.isNaN(ms) ? 0 : ms;
+    if (scoreMs >= latestMs) {
+      latestMs = scoreMs;
+      latestJobId = jobId;
+      jobTitle = row?.jobTitle ?? jobTitle;
+    }
+  }
+  if (latestJobId == null) {
+    return null;
+  }
+  const parts = rows.filter((row) => String(row?.jobId) === String(latestJobId));
+  return { jobId: latestJobId, jobTitle, parts };
+}
+
+async function resolveInstrumentPreviewPayload(instrumentId) {
+  const inst = String(instrumentId ?? "").trim();
+  const outputKey = C.INSTRUMENT_OUTPUT_KEYS[inst];
+  const partType = INSTRUMENT_PART_TYPES[inst];
+  if (!outputKey || !partType) {
+    return { ok: false, error: "알 수 없는 악기입니다." };
+  }
+
+  const K = C.STORAGE_KEYS;
+  const local = await chrome.storage.local.get({
+    [K.activeJobId]: null,
+    [K.activeJobStatus]: null,
+    [K.activeJobTitle]: null,
+    [K.activeJobOutputs]: null,
+  });
+  const token = await getBandiAccessToken();
+  const base = await getResolvedApiBaseUrl();
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+
+  const activeStatus = C.normalizeStatus(local[K.activeJobStatus]);
+  const activeJobId = local[K.activeJobId];
+  const webBase = getResolvedWebBaseUrl(base);
+  if (activeJobId != null && activeStatus === "DONE") {
+    const outputs = local[K.activeJobOutputs];
+    if (!outputs || outputKeyHasPdf(outputs, outputKey)) {
+      let scoreId = null;
+      if (token) {
+        scoreId = await findScoreIdForJobPart(token, activeJobId, partType, outputKey);
+      }
+      return {
+        ok: true,
+        pdfUrl: buildApiUrl(base, `/api/v1/jobs/${activeJobId}/outputs/${outputKey}/pdf`),
+        headers,
+        jobId: activeJobId,
+        jobTitle: local[K.activeJobTitle] ?? null,
+        source: "active_job",
+        scoreId,
+        viewerUrl: scoreId ? buildSheetViewerUrl(webBase, scoreId) : null,
+      };
+    }
+  }
+
+  if (!token) {
+    return {
+      ok: false,
+      error: "완료된 악보 미리보기는 로그인 후 이용할 수 있습니다.",
+    };
+  }
+
+  const library = await fetchLatestLibraryJobScores(token);
+  if (!library?.parts?.length) {
+    return { ok: false, error: "미리볼 완료 악보가 없습니다." };
+  }
+
+  const match =
+    library.parts.find(
+      (row) =>
+        String(row?.partType ?? "").toUpperCase() === partType ||
+        String(row?.outputKey ?? "") === outputKey,
+    ) ?? null;
+
+  if (!match?.id) {
+    return {
+      ok: false,
+      error: "이 악기 파트 악보가 아직 없습니다.",
+    };
+  }
+
+  const pdfPath = String(match.pdfViewUrl ?? `/api/v1/me/scores/${match.id}/pdf`);
+  const scoreId = match.id;
+  return {
+    ok: true,
+    pdfUrl: buildApiUrl(base, pdfPath),
+    headers,
+    jobId: library.jobId,
+    jobTitle: match.jobTitle ?? library.jobTitle ?? null,
+    source: "library",
+    scoreId,
+    viewerUrl: buildSheetViewerUrl(webBase, scoreId),
+  };
+}
+
+/** YouTube content script는 페이지 출처라 CORS 차단 — SW에서 PDF 바이트 조회 */
+async function fetchPdfBytesForPreview(pdfUrl, headers = {}) {
+  const url = String(pdfUrl ?? "").trim();
+  if (!url) {
+    throw new Error("PDF URL이 없습니다.");
+  }
+  const reqHeaders = { Accept: "application/pdf,*/*" };
+  if (headers && typeof headers === "object") {
+    for (const [key, value] of Object.entries(headers)) {
+      if (value != null && String(value).trim()) {
+        reqHeaders[key] = String(value);
+      }
+    }
+  }
+  const response = await fetch(url, {
+    method: "GET",
+    headers: reqHeaders,
+    credentials: "omit",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    let detail = "";
+    try {
+      const payload = await readResponsePayload(response);
+      detail = payload?.message || payload?.error || "";
+    } catch {
+      // ignore
+    }
+    throw new Error(
+      detail ? `PDF ${response.status}: ${detail}` : `PDF 요청 실패 (${response.status})`,
+    );
+  }
+  const buffer = await response.arrayBuffer();
+  if (!buffer || buffer.byteLength < 4) {
+    throw new Error("PDF 데이터가 비어 있습니다.");
+  }
+  return new Uint8Array(buffer);
 }
 
 async function fetchYoutubeTitleFromTab(tabId, jobUrl, withRetry = false) {
@@ -1445,6 +1679,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const payload = await pollAndPersistActiveJob();
         sendResponse({ ok: true, payload });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendResponse({ ok: false, error: msg });
+      }
+    })();
+    return true;
+  }
+  if (message?.type === "BANDI_RESOLVE_INSTRUMENT_PREVIEW") {
+    void (async () => {
+      try {
+        const apiBase = await getResolvedApiBaseUrl();
+        const payload = await resolveInstrumentPreviewPayload(message.instrumentId);
+        if (!payload?.ok || !payload.pdfUrl) {
+          sendResponse(payload);
+          return;
+        }
+        const pdfBytes = await fetchPdfBytesForPreview(payload.pdfUrl, payload.headers);
+        sendResponse({
+          ok: true,
+          pdfBytes: Array.from(pdfBytes),
+          jobId: payload.jobId,
+          jobTitle: payload.jobTitle,
+          source: payload.source,
+          scoreId: payload.scoreId ?? null,
+          viewerUrl: payload.viewerUrl ?? null,
+          webBase: getResolvedWebBaseUrl(apiBase),
+        });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         sendResponse({ ok: false, error: msg });

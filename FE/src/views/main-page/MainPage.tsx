@@ -590,21 +590,33 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
           </div>
         ) : openFolderGroup ? (
           <div className={styles.folderInterior}>
-            <div className={styles.folderMetaRow}>
-              {!folderYoutubeVideoId && openFolderGroup.folderHint ? (
+            {!folderYoutubeVideoId && openFolderGroup.folderHint ? (
+              <div className={styles.folderMetaRow}>
                 <span className={styles.folderInteriorHint}>{openFolderGroup.folderHint}</span>
-              ) : null}
-              <span className={styles.folderInteriorCount}>
-                {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
-              </span>
-            </div>
-            {folderYoutubeVideoId && folderSourceLinkUrl ? (
-              <FolderYoutubePlayer
-                videoId={folderYoutubeVideoId}
-                youtubeUrl={folderSourceLinkUrl}
-                title={openFolderGroup.folderTitle}
-              />
+                <span className={styles.folderInteriorCount}>
+                  {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
+                </span>
+              </div>
             ) : null}
+            {folderYoutubeVideoId && folderSourceLinkUrl ? (
+              <div className={styles.folderVideoBlock}>
+                <FolderYoutubePlayer
+                  videoId={folderYoutubeVideoId}
+                  youtubeUrl={folderSourceLinkUrl}
+                  title={openFolderGroup.folderTitle}
+                >
+                  <span className={styles.folderInteriorCount}>
+                    {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
+                  </span>
+                </FolderYoutubePlayer>
+              </div>
+            ) : (
+              <div className={styles.folderMetaRow}>
+                <span className={styles.folderInteriorCount}>
+                  {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
+                </span>
+              </div>
+            )}
             <ul className={styles.folderGrid}>
               {openFolderGroup.sheets.map((item) => renderSheetCard(item))}
             </ul>

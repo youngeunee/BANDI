@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.12.15";
+  const SCRIPT_VERSION = "0.12.16";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -15,6 +15,10 @@
   }
   if (typeof BandiYoutubeRequestPanel === "undefined") {
     console.error("[Bandi] youtube-request-panel.js 가 로드되지 않았습니다.");
+    return;
+  }
+  if (typeof BandiInstrumentPdfPreview === "undefined") {
+    console.error("[Bandi] instrument-pdf-preview.js 가 로드되지 않았습니다.");
     return;
   }
 
@@ -169,6 +173,9 @@
   let instrumentPanelWrap = null;
   let instrumentTitleEl = null;
   let instrumentStatusEl = null;
+  let instrumentPreviewEl = null;
+  let instrumentPreviewActionsEl = null;
+  let previewInstrumentId = null;
   let instrumentTabEls = {};
   let activeTabId = null;
   let trackStates = {};
@@ -593,6 +600,98 @@
     updateInstrumentTabsVisibility();
   }
 
+  function canPreviewInstrument(instId) {
+    const state = trackStates[instId] || { status: "IDLE" };
+    if (state.status === "FAILED") {
+      return false;
+    }
+    if (
+      BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates)
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function setInstrumentViewerLink(viewerUrl, webBase) {
+    if (!instrumentPreviewActionsEl) return;
+    instrumentPreviewActionsEl.replaceChildren();
+    const url = String(viewerUrl ?? "").trim();
+    const home = String(webBase ?? "https://bandi.io.kr").replace(/\/$/, "");
+    const link = document.createElement("a");
+    link.className = "instrumentPreviewViewerLink";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "뷰어에서 보기";
+    if (url) {
+      link.href = url;
+      link.setAttribute("aria-label", "Bandi 웹 뷰어에서 이 악보 열기");
+    } else {
+      link.href = home;
+      link.classList.add("instrumentPreviewViewerLink--muted");
+      link.setAttribute(
+        "aria-label",
+        "내 악보에 저장된 뒤 뷰어에서 열 수 있습니다. Bandi 홈으로 이동",
+      );
+      link.title = "내 악보에 저장된 파트는 홈에서 열 수 있습니다.";
+    }
+    instrumentPreviewActionsEl.appendChild(link);
+    instrumentPreviewActionsEl.hidden = false;
+  }
+
+  function clearInstrumentViewerLink() {
+    if (!instrumentPreviewActionsEl) return;
+    instrumentPreviewActionsEl.replaceChildren();
+    instrumentPreviewActionsEl.hidden = true;
+  }
+
+  async function loadInstrumentPreview(instId) {
+    if (!instrumentPreviewEl) return;
+    previewInstrumentId = instId;
+    BandiInstrumentPdfPreview.cancel();
+    clearInstrumentViewerLink();
+
+    if (!canPreviewInstrument(instId)) {
+      BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
+      instrumentPreviewEl.hidden = true;
+      return;
+    }
+
+    instrumentPreviewEl.hidden = false;
+    try {
+      const res = await sendExtensionMessage("BANDI_RESOLVE_INSTRUMENT_PREVIEW", {
+        instrumentId: instId,
+      });
+      if (previewInstrumentId !== instId) return;
+      if (!res?.ok || (!res.pdfBytes?.length && !res.pdfUrl)) {
+        BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
+        clearInstrumentViewerLink();
+        const err = res?.error || "미리보기를 불러올 수 없습니다.";
+        const msg = document.createElement("p");
+        msg.className = "instrumentPreviewMessage";
+        msg.textContent = err;
+        instrumentPreviewEl.replaceChildren(msg);
+        return;
+      }
+      await BandiInstrumentPdfPreview.renderFirstPage(instrumentPreviewEl, {
+        pdfBytes: res.pdfBytes,
+        pdfUrl: res.pdfUrl,
+        headers: res.headers,
+      });
+      if (previewInstrumentId !== instId) return;
+      setInstrumentViewerLink(res.viewerUrl, res.webBase);
+    } catch (error) {
+      if (previewInstrumentId !== instId) return;
+      const msg = error instanceof Error ? error.message : String(error);
+      BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
+      clearInstrumentViewerLink();
+      const el = document.createElement("p");
+      el.className = "instrumentPreviewMessage";
+      el.textContent = `미리보기 실패: ${msg}`;
+      instrumentPreviewEl.replaceChildren(el);
+    }
+  }
+
   function renderInstrumentPanel(instId) {
     const inst = INSTRUMENTS.find((i) => i.id === instId);
     if (!inst || !instrumentTitleEl) return;
@@ -609,8 +708,23 @@
     instrumentTitleEl.append(titleIcon, titleLabel);
     if (instrumentPanelWrap) {
       instrumentPanelWrap.classList.toggle("isError", state.status === "FAILED");
+      instrumentPanelWrap.classList.toggle(
+        "flagPanel--instrument-preview",
+        canPreviewInstrument(instId),
+      );
     }
     if (!instrumentStatusEl) return;
+    if (canPreviewInstrument(instId)) {
+      instrumentStatusEl.textContent = "완료된 악보 미리보기";
+      void loadInstrumentPreview(instId);
+      return;
+    }
+    if (instrumentPreviewEl) {
+      BandiInstrumentPdfPreview.cancel();
+      instrumentPreviewEl.hidden = true;
+      BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
+      clearInstrumentViewerLink();
+    }
     if (state.status === "FAILED") {
       instrumentStatusEl.textContent = state.errorMessage
         ? BandiJobCoordinator.formatJobMessage(state.errorMessage)
@@ -673,6 +787,8 @@
   function closePanel() {
     panelOpen = false;
     activeTabId = null;
+    previewInstrumentId = null;
+    BandiInstrumentPdfPreview.cancel();
     applyPanelUi();
   }
 
@@ -868,7 +984,16 @@
     instrumentTitleEl.className = "instrumentTitle";
     instrumentStatusEl = document.createElement("p");
     instrumentStatusEl.className = "instrumentStatus";
-    instrumentShell.append(instrumentTitleEl, instrumentStatusEl);
+    const instrumentPreviewStack = document.createElement("div");
+    instrumentPreviewStack.className = "instrumentPreviewStack";
+    instrumentPreviewEl = document.createElement("div");
+    instrumentPreviewEl.className = "instrumentPreview";
+    instrumentPreviewEl.hidden = true;
+    instrumentPreviewActionsEl = document.createElement("div");
+    instrumentPreviewActionsEl.className = "instrumentPreviewActions";
+    instrumentPreviewActionsEl.hidden = true;
+    instrumentPreviewStack.append(instrumentPreviewEl, instrumentPreviewActionsEl);
+    instrumentShell.append(instrumentTitleEl, instrumentStatusEl, instrumentPreviewStack);
     instrumentPanelWrap.appendChild(instrumentShell);
 
     flagRing = document.createElement("div");

@@ -1,31 +1,64 @@
 .section {
   width: 100%;
-  max-width: 20rem;
-  margin: 0 auto 1rem;
-  padding: 0 0.15rem;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.topRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 2rem;
+  padding: 0 3.5rem;
 }
 
 .toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 0.4rem 0.55rem;
-  margin-bottom: 0.5rem;
+  gap: 0.45rem;
+  flex: 0 0 auto;
+}
+
+.topRow > :not(.toolbar) {
+  position: absolute;
+  right: 0.15rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.playerArea {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 0.45rem;
+}
+
+.toggleBtn,
+.openYoutubeBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .toggleBtn {
-  display: inline-flex;
-  align-items: center;
   gap: 0.25rem;
-  margin: 0;
-  padding: 0.35rem 0.55rem;
   border: 1px solid var(--separator-strong, rgba(255, 255, 255, 0.14));
-  border-radius: 0.5rem;
   background: rgba(255, 255, 255, 0.04);
   color: var(--text, #f2f2f7);
-  font-size: 0.75rem;
-  font-weight: 600;
   cursor: pointer;
 }
 
@@ -36,17 +69,11 @@
 }
 
 .openYoutubeBtn {
-  display: inline-flex;
-  align-items: center;
   gap: 0.3rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: 0.5rem;
+  border: 1px solid transparent;
   background: rgba(10, 132, 255, 0.18);
   color: var(--blue-bright, #64b5ff);
-  font-size: 0.75rem;
-  font-weight: 600;
   text-decoration: none;
-  white-space: nowrap;
 }
 
 .openYoutubeBtn:hover {
@@ -54,10 +81,13 @@
 }
 
 .playerWrap {
-  border-radius: 0.65rem;
+  width: 100%;
+  max-width: 13.5rem;
+  margin: 0;
+  border-radius: 0.55rem;
   overflow: hidden;
   background: #000;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
 }
 
 .iframe {

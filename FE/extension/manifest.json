@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Bandi 악보 자동 생성기",
   "description": "현재 음악 페이지 URL을 Bandi 서버로 전송합니다.",
-  "version": "0.10.73",
+  "version": "0.10.88",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -45,6 +45,7 @@
         "extension-settings.js",
         "youtube-request-panel.js",
         "youtube-menu-inject.js",
+        "instrument-pdf-preview.js",
         "youtube-tab-flag.js"
       ],
       "run_at": "document_idle",
@@ -75,7 +76,9 @@
         "assets/drum-kit.png",
         "assets/bass-guitar.png",
         "assets/piano.png",
-        "assets/hub-duck.png"
+        "assets/hub-duck.png",
+        "vendor/pdf.min.mjs",
+        "vendor/pdf.worker.min.mjs"
       ],
       "matches": [
         "https://www.youtube.com/*",
