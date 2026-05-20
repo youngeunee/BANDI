@@ -9,6 +9,7 @@ import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.support.ScorePartCatalog;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
@@ -32,6 +33,7 @@ public class ScoreDownloadHistoryService {
     private final UserRepository userRepository;
     private final UserDownloadedScoreRepository userDownloadedScoreRepository;
     private final S3PresignedFileService s3PresignedFileService;
+    private final JobOutputPdfVerifier jobOutputPdfVerifier;
 
     @Transactional
     public boolean saveIfAuthenticated(UserPrincipal principal, MusicJob job, String fileName) {
@@ -43,7 +45,7 @@ public class ScoreDownloadHistoryService {
         if (principal == null) {
             return false;
         }
-        if (!JobOutputFileNames.isPdfOutputEntry("result", resultUrl)) {
+        if (!jobOutputPdfVerifier.isPdfOutputEntry("result", resultUrl)) {
             return false;
         }
 
@@ -73,7 +75,7 @@ public class ScoreDownloadHistoryService {
         if (principal == null || job == null || scoreResult == null) {
             return false;
         }
-        if (!JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url())) {
+        if (!jobOutputPdfVerifier.isVerifiedPdfScoreResult(scoreResult)) {
             return false;
         }
 
@@ -131,7 +133,7 @@ public class ScoreDownloadHistoryService {
         if (principal == null || !StringUtils.hasText(outputKey) || !StringUtils.hasText(objectUrl)) {
             return false;
         }
-        if (!JobOutputFileNames.isPdfOutputEntry(outputKey, objectUrl)) {
+        if (!jobOutputPdfVerifier.isPdfOutputEntry(outputKey, objectUrl)) {
             return false;
         }
 

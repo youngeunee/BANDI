@@ -2,6 +2,7 @@ package com.haribo.bandibe.job;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -15,6 +16,7 @@ import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.JobLibrarySaveResponse;
 import com.haribo.bandibe.job.service.MusicJobService;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.service.LibraryScoreSaveService;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
@@ -43,16 +45,21 @@ class JobControllerLibrarySaveTest {
     private LibraryScoreSaveService libraryScoreSaveService;
     @Mock
     private ResourcePatternResolver resourcePatternResolver;
+    @Mock
+    private JobOutputPdfVerifier jobOutputPdfVerifier;
 
     private JobController jobController;
 
     @BeforeEach
     void setUp() {
+        when(jobOutputPdfVerifier.isPdfDownloadOutput(anyString(), anyString(), any())).thenReturn(true);
+        when(jobOutputPdfVerifier.isVerifiedPdfScoreResult(any())).thenReturn(true);
         jobController = new JobController(
                 musicJobService,
                 scoreDownloadHistoryService,
                 libraryScoreSaveService,
                 s3PresignedFileService,
+                jobOutputPdfVerifier,
                 resourcePatternResolver
         );
     }

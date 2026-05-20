@@ -19,6 +19,7 @@ import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.support.JobOutputsScoreResultSync;
 import com.haribo.bandibe.job.support.JobSourceKeyResolver;
@@ -68,6 +69,7 @@ public class MusicJobService {
     private final WorkerJobClient workerJobClient;
     private final AiJobClient aiJobClient;
     private final S3PresignedFileService s3PresignedFileService;
+    private final JobOutputPdfVerifier jobOutputPdfVerifier;
 
     @Transactional
     public JobCreateResponse create(JobCreateRequest request, UserPrincipal principal) {
@@ -124,11 +126,11 @@ public class MusicJobService {
             return false;
         }
         Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
-        if (JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs) != null) {
+        if (jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(job.getS3Url(), outputs).isPresent()) {
             return true;
         }
         return scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()).stream()
-                .anyMatch(result -> JobOutputFileNames.isPdfOutputEntry(result.getOutputKey(), result.getS3Url()));
+                .anyMatch(jobOutputPdfVerifier::isVerifiedPdfScoreResult);
     }
 
     private boolean userAlreadyHasSource(UserPrincipal principal, String normalizedUrl) {
@@ -570,6 +572,9 @@ public class MusicJobService {
                 thumbnailUrl
         );
         for (ScoreResultRequest request : requests) {
+            if (!jobOutputPdfVerifier.isPdfOutputEntry(request.outputKey(), request.s3Url())) {
+                continue;
+            }
             upsertScoreResult(job, request);
         }
     }

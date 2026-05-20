@@ -251,15 +251,31 @@ async function pollAndPersistActiveJob() {
         ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
         : undefined;
     const prevProgressMax = Number(prevSnapshot[K.activeJobProgressMax]) || 0;
+    const downloadedMark = await chrome.storage.local.get({
+      [JOB_PDF_DOWNLOADED_ID_KEY]: null,
+    });
+    const alreadyDownloaded =
+      String(downloadedMark[JOB_PDF_DOWNLOADED_ID_KEY] ?? "") === String(jobId);
+    const willRunCompletion =
+      coalescedStatus === "DONE" && (prevStatus !== "DONE" || !alreadyDownloaded);
+    const wrappingUp = willRunCompletion;
     const jobView = C.getJobView(coalescedStatus, {
       pipelineStage: coalescedStage || null,
       pollTick: Date.now(),
       progressMax: prevProgressMax,
       elapsedSec,
+      wrappingUp,
     });
-    const nextProgressMax = C.TERMINAL_STATUSES.includes(coalescedStatus)
-      ? jobView.progress
-      : C.clampInProgressProgress(jobView.progress, prevProgressMax);
+    let nextProgressMax;
+    if (coalescedStatus === "DONE") {
+      nextProgressMax = wrappingUp
+        ? C.applyProgressRamp(90, prevProgressMax, 2)
+        : jobView.progress;
+    } else if (C.TERMINAL_STATUSES.includes(coalescedStatus)) {
+      nextProgressMax = jobView.progress;
+    } else {
+      nextProgressMax = C.clampInProgressProgress(jobView.progress, prevProgressMax);
+    }
     await chrome.storage.local.set({
       [K.activeJobTracks]: tracks,
       [K.activeJobStatus]: coalescedStatus,
@@ -268,6 +284,7 @@ async function pollAndPersistActiveJob() {
       [K.activeJobTitle]: nextTitle,
       [K.activeJobOutputs]: outputs,
       [K.activeJobProgressMax]: nextProgressMax,
+      [K.activeJobWrappingUp]: wrappingUp ? true : null,
       [K.activeJobResultPdfUrl]:
         coalescedStatus === "DONE"
           ? payload?.s3Url ||
@@ -278,15 +295,8 @@ async function pollAndPersistActiveJob() {
     });
     if (C.TERMINAL_STATUSES.includes(coalescedStatus)) {
       stopJobPolling();
-      if (coalescedStatus === "DONE") {
-        const downloadedMark = await chrome.storage.local.get({
-          [JOB_PDF_DOWNLOADED_ID_KEY]: null,
-        });
-        const alreadyDownloaded =
-          String(downloadedMark[JOB_PDF_DOWNLOADED_ID_KEY] ?? "") === String(jobId);
-        if (prevStatus !== "DONE" || !alreadyDownloaded) {
-          void handleJobCompleted(jobId, payload);
-        }
+      if (coalescedStatus === "DONE" && willRunCompletion) {
+        void handleJobCompleted(jobId, payload);
       }
     }
     return payload;
@@ -610,6 +620,61 @@ async function registerJobScoresForUser(jobId, token) {
   return { ok: true, mode: "primary" };
 }
 
+function objectPathFromDownloadUrl(url) {
+  const trimmed = String(url ?? "").trim();
+  if (!trimmed) {
+    return "";
+  }
+  try {
+    return new URL(trimmed).pathname.toLowerCase();
+  } catch {
+    const noQuery = trimmed.split("?")[0];
+    return noQuery.toLowerCase();
+  }
+}
+
+function bufferStartsWithPdf(buffer) {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.length < 4) {
+    return false;
+  }
+  if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+    return true;
+  }
+  let index = 0;
+  while (index < bytes.length && (bytes[index] === 0x20 || bytes[index] === 0x0a || bytes[index] === 0x0d || bytes[index] === 0x09)) {
+    index += 1;
+  }
+  if (index >= bytes.length || bytes[index] !== 0x3c) {
+    return false;
+  }
+  return false;
+}
+
+async function downloadUrlHasPdfBytes(url) {
+  const trimmed = String(url ?? "").trim();
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    let response = await fetch(trimmed, {
+      method: "GET",
+      headers: { Range: "bytes=0-7" },
+      credentials: "omit",
+    });
+    if (!response.ok) {
+      response = await fetch(trimmed, { method: "GET", credentials: "omit" });
+    }
+    if (!response.ok) {
+      return false;
+    }
+    const buffer = await response.arrayBuffer();
+    return bufferStartsWithPdf(buffer);
+  } catch {
+    return false;
+  }
+}
+
 async function fetchResultDownloadFiles(jobId, token) {
   const base = await getResolvedApiBaseUrl();
   const id = encodeURIComponent(String(jobId));
@@ -622,37 +687,47 @@ async function fetchResultDownloadFiles(jobId, token) {
     throw new Error(body?.message || body?.error || "결과 파일 목록을 가져오지 못했습니다.");
   }
   const files = Array.isArray(body?.files) ? body.files : [];
-  return files.filter(
+  const candidates = files.filter(
     (file) =>
       typeof file?.downloadUrl === "string" &&
       file.downloadUrl.length > 0 &&
       isPdfResultDownloadFile(file),
   );
+  const verified = [];
+  for (const file of candidates) {
+    if (await downloadUrlHasPdfBytes(file.downloadUrl)) {
+      verified.push(file);
+    }
+  }
+  return verified;
 }
 
 function isPdfResultDownloadFile(file) {
   const name = String(file?.name ?? "").toLowerCase();
   if (
     name.endsWith("_musicxml") ||
+    name.endsWith("_midi") ||
     name === "manifest" ||
     name === "source_mp3" ||
-    name.startsWith("source_")
+    name.startsWith("source_") ||
+    name.startsWith("stem_")
   ) {
     return false;
   }
-  const url = String(file?.downloadUrl ?? "").toLowerCase();
-  if (url.includes(".musicxml") || url.includes(".mxl")) {
+  const path = objectPathFromDownloadUrl(file?.downloadUrl);
+  if (
+    path.includes(".musicxml") ||
+    path.endsWith(".mxl") ||
+    path.includes(".mp3") ||
+    path.includes(".zip") ||
+    (path.includes(".mid") && !path.includes(".pdf"))
+  ) {
     return false;
   }
   if (name.endsWith("_pdf")) {
-    return url.includes(".pdf");
+    return true;
   }
-  return url.includes(".pdf");
-}
-
-function isPdfResultUrl(url) {
-  const lower = String(url ?? "").toLowerCase();
-  return lower.includes(".pdf") && !lower.includes(".musicxml") && !lower.includes(".mxl");
+  return path.endsWith(".pdf");
 }
 
 function resolveDownloadFilename(jobId, file) {
@@ -705,6 +780,9 @@ async function fetchPrimaryResultDownloadUrl(jobId, token) {
   if (typeof downloadUrl !== "string" || downloadUrl.length === 0) {
     throw new Error("대표 결과 URL이 비어 있습니다.");
   }
+  if (!(await downloadUrlHasPdfBytes(downloadUrl))) {
+    throw new Error("대표 결과 파일이 PDF가 아닙니다.");
+  }
   return downloadUrl;
 }
 
@@ -749,7 +827,12 @@ async function downloadJobResults(jobId, payload, options = {}) {
       files.length === 0 &&
       typeof payload?.s3Url === "string" &&
       /^https?:\/\//i.test(payload.s3Url) &&
-      isPdfResultUrl(payload.s3Url)
+      isPdfResultDownloadFile({
+        name: "result",
+        downloadUrl: payload.s3Url,
+        fileName: `bandi-${jobId}-result.pdf`,
+      }) &&
+      (await downloadUrlHasPdfBytes(payload.s3Url))
     ) {
       files = [
         {
@@ -767,10 +850,19 @@ async function downloadJobResults(jobId, payload, options = {}) {
 
     const downloadIds = [];
     for (const file of files) {
+      if (!(await downloadUrlHasPdfBytes(file.downloadUrl))) {
+        console.warn("[Bandi] skip non-PDF download", file?.name, file?.downloadUrl);
+        continue;
+      }
       const filename = resolveDownloadFilename(jobId, file);
       const downloadId = await startChromeDownload(file.downloadUrl, filename);
       downloadIds.push(downloadId);
       pendingPdfDownloadJobs.set(downloadId, jobId);
+    }
+    if (downloadIds.length === 0) {
+      throw new Error(
+        "다운로드할 PDF 결과가 없습니다. MusicXML만 생성된 경우 서버를 재배포한 뒤 작업을 다시 시도해 주세요.",
+      );
     }
 
     pendingDownloadBatches.set(jobId, { total: downloadIds.length, completed: 0 });
@@ -814,7 +906,17 @@ async function handleJobCompleted(jobId, payload, options = {}) {
     return await handleJobCompletedInner(jobId, payload, options);
   } finally {
     jobCompletionInFlight.delete(completionKey);
+    await clearJobWrappingUp(jobId);
   }
+}
+
+async function clearJobWrappingUp(jobId) {
+  const K = C.STORAGE_KEYS;
+  await chrome.storage.local.set({
+    [K.activeJobWrappingUp]: null,
+    [K.activeJobProgressMax]: 100,
+    [K.activeJobPollTick]: Date.now(),
+  });
 }
 
 async function handleJobCompletedInner(jobId, payload, options = {}) {
@@ -1430,7 +1532,8 @@ async function runCreateJobFromUrl(url, options = {}, tabId) {
         : null,
       [K.activeJobStartedAt]: Date.now(),
       [K.activeJobCancelled]: null,
-      [K.activeJobProgressMax]: 0,
+      [K.activeJobProgressMax]: immediateDone ? 94 : 0,
+      [K.activeJobWrappingUp]: immediateDone ? true : null,
       [JOB_PDF_DOWNLOADED_ID_KEY]: null,
     });
     if (immediateDone) {

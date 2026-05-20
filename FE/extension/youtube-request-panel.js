@@ -96,7 +96,22 @@ var BandiYoutubeRequestPanel = (function () {
   async function renderJob(status, details = {}) {
     if (!refs.jobPanel || !bridge) return;
     const normalized = BandiJobCoordinator.normalizeStatus(status);
-    const inProgress = BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(normalized);
+    const K = BandiJobCoordinator.STORAGE_KEYS;
+    const wrapLocal =
+      details.wrappingUp != null
+        ? { [K.activeJobWrappingUp]: details.wrappingUp }
+        : await bridge.storageLocalGet({ [K.activeJobWrappingUp]: null });
+    const wrappingUp = Boolean(
+      details.wrappingUp ?? wrapLocal[K.activeJobWrappingUp],
+    );
+    if (typeof bridge.setCurrentJobWrappingUp === "function") {
+      bridge.setCurrentJobWrappingUp(wrappingUp);
+    }
+    const inProgress = BandiJobCoordinator.isJobInProgress(
+      normalized,
+      bridge.getTrackStates(),
+      { wrappingUp },
+    );
 
     let elapsedSec = details.elapsedSec;
     if (
@@ -126,6 +141,7 @@ var BandiYoutubeRequestPanel = (function () {
       pollTick: bridge.getLastJobPollTick(),
       pipelineStage,
       progressMax,
+      wrappingUp,
     });
 
     let displayProgress = view.progress;
@@ -376,6 +392,7 @@ var BandiYoutubeRequestPanel = (function () {
       [K.activeJobPollTick]: null,
       [K.activeJobStage]: null,
       [K.activeJobProgressMax]: 0,
+      [K.activeJobWrappingUp]: null,
     });
 
     if (!local[K.activeJobId]) {
@@ -419,10 +436,15 @@ var BandiYoutubeRequestPanel = (function () {
         ? local[K.activeJobPollTick]
         : null,
     );
+    const wrappingUp = Boolean(local[K.activeJobWrappingUp]);
+    if (typeof bridge.setCurrentJobWrappingUp === "function") {
+      bridge.setCurrentJobWrappingUp(wrappingUp);
+    }
     bridge.setGenerationUiActive(
       BandiJobCoordinator.isJobInProgress(
         bridge.getCurrentJobStatus(),
         bridge.getTrackStates(),
+        { wrappingUp },
       ),
     );
 
@@ -445,13 +467,14 @@ var BandiYoutubeRequestPanel = (function () {
           typeof local[K.activeJobProgressMax] === "number"
             ? local[K.activeJobProgressMax]
             : 0,
+        wrappingUp: Boolean(local[K.activeJobWrappingUp]),
       });
     }
 
     const status = bridge.getCurrentJobStatus();
     if (status === "FAILED") {
       bridge.setGenerationUiActive(false);
-    } else if (status === "DONE") {
+    } else if (status === "DONE" && !wrappingUp) {
       bridge.setGenerationUiActive(false);
       // 자동 다운로드·저장은 service worker handleJobCompleted 에서만 수행 (중복 방지)
     }
@@ -460,6 +483,7 @@ var BandiYoutubeRequestPanel = (function () {
       BandiJobCoordinator.isJobInProgress(
         bridge.getCurrentJobStatus(),
         bridge.getTrackStates(),
+        { wrappingUp },
       )
     ) {
       bridge.startProgressAnimation();
@@ -511,9 +535,15 @@ var BandiYoutubeRequestPanel = (function () {
   function refreshInProgressDisplay() {
     if (!bridge || !refs.jobPanel || refs.jobPanel.hidden) return;
     const status = bridge.getCurrentJobStatus();
+    const wrappingUp =
+      typeof bridge.getCurrentJobWrappingUp === "function"
+        ? bridge.getCurrentJobWrappingUp()
+        : false;
     if (
       !status ||
-      !BandiJobCoordinator.isJobInProgress(status, bridge.getTrackStates())
+      !BandiJobCoordinator.isJobInProgress(status, bridge.getTrackStates(), {
+        wrappingUp,
+      })
     ) {
       return;
     }
@@ -533,6 +563,7 @@ var BandiYoutubeRequestPanel = (function () {
         typeof bridge.getCurrentJobProgressMax === "function"
           ? bridge.getCurrentJobProgressMax()
           : 0,
+      wrappingUp,
     });
   }
 

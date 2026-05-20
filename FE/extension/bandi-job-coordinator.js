@@ -36,9 +36,14 @@
     activeJobOutputs: "activeJobOutputs",
     /** UI 진행률 하한 — 단계·애니메이션 전환 시 막대가 뒤로 가지 않도록 */
     activeJobProgressMax: "activeJobProgressMax",
+    /** AI 완료 후 library·다운로드 마무리 중 (이때 100%로 올리지 않음) */
+    activeJobWrappingUp: "activeJobWrappingUp",
     /** 사용자 중단 시 해당 jobId — 폴링이 서버 상태로 덮어쓰지 않도록 함 */
     activeJobCancelled: "activeJobCancelled",
   };
+
+  /** 폴링·애니메이션 1회당 진행률 최대 증가량 */
+  const PROGRESS_RAMP_MAX_DELTA = 2;
 
   function normalizeStatus(status) {
     if (status == null || status === "") return "PENDING";
@@ -51,9 +56,9 @@
 
   const STATUS_VIEW = {
     IDLE: { label: "대기", progress: 0, text: "아직 작업이 없습니다." },
-    PENDING: { label: "대기 중", progress: 18, text: "작업이 생성되었습니다." },
-    DOWNLOADING: { label: "다운로드 중", progress: 42, text: "URL에서 오디오를 추출하고 있습니다." },
-    PROCESSING: { label: "처리 중", progress: 72, text: "악보를 생성하고 있습니다." },
+    PENDING: { label: "대기 중", progress: 10, text: "작업이 생성되었습니다." },
+    DOWNLOADING: { label: "다운로드 중", progress: 24, text: "URL에서 오디오를 추출하고 있습니다." },
+    PROCESSING: { label: "처리 중", progress: 48, text: "악보를 생성하고 있습니다." },
     DONE: { label: "완료", progress: 100, text: "악보가 준비되었습니다." },
     FAILED: { label: "실패", progress: 100, text: "작업에 실패했습니다." },
   };
@@ -68,9 +73,9 @@
 
   /** 단계별 진행 구간 — elapsedSec 기준으로 구간 안에서 서서히 증가 */
   const STAGE_PROGRESS = {
-    PENDING: { min: 6, max: 24, durationSec: 25 },
-    DOWNLOADING: { min: 24, max: 58, durationSec: 90 },
-    PROCESSING: { min: 58, max: 94, durationSec: 150 },
+    PENDING: { min: 4, max: 14, durationSec: 50 },
+    DOWNLOADING: { min: 14, max: 34, durationSec: 200 },
+    PROCESSING: { min: 34, max: 64, durationSec: 480 },
   };
 
   const PROGRESS_STAGES = ["PENDING", "DOWNLOADING", "PROCESSING"];
@@ -93,56 +98,56 @@
   ];
 
   const PIPELINE_STAGE_META = {
-    QUEUED: { label: "대기열", progress: 6, text: "작업이 대기 중입니다." },
-    STARTED: { label: "시작", progress: 10, text: "악보 생성을 준비하고 있습니다." },
+    QUEUED: { label: "대기열", progress: 5, text: "작업이 대기 중입니다." },
+    STARTED: { label: "시작", progress: 8, text: "악보 생성을 준비하고 있습니다." },
     FETCHING_SOURCE_MP3: {
       label: "음원 받는 중",
-      progress: 22,
+      progress: 14,
       text: "YouTube에서 오디오를 받고 있습니다.",
     },
     SEPARATING_STEMS: {
       label: "스템 분리",
-      progress: 34,
+      progress: 22,
       text: "보컬·반주 스템을 분리하고 있습니다.",
     },
     ANALYZING_RHYTHM: {
       label: "리듬 분석",
-      progress: 44,
+      progress: 28,
       text: "템포와 박자를 분석하고 있습니다.",
     },
     TRANSCRIBING_PARTS: {
       label: "악기별 전사",
-      progress: 58,
+      progress: 38,
       text: "드럼·기타·베이스 악보를 만들고 있습니다.",
     },
     QUANTIZING_PARTS_TO_GRID: {
       label: "박자 맞춤",
-      progress: 72,
+      progress: 46,
       text: "파트를 그리드에 맞추고 있습니다.",
     },
     BUILDING_ARRANGEMENT_INPUT: {
       label: "편곡 준비",
-      progress: 78,
+      progress: 50,
       text: "편곡 입력을 준비하고 있습니다.",
     },
     GENERATING_PIANO: {
       label: "피아노 생성",
-      progress: 86,
+      progress: 56,
       text: "피아노 파트를 생성하고 있습니다.",
     },
     EXPORTING_SCORES: {
       label: "악보보내기",
-      progress: 93,
+      progress: 60,
       text: "PDF 악보를 만드는 중입니다.",
     },
     FINALIZING: {
       label: "마무리",
-      progress: 97,
+      progress: 64,
       text: "결과를 정리하고 있습니다.",
     },
     UPLOADING_RESULT: {
       label: "업로드",
-      progress: 99,
+      progress: 68,
       text: "결과를 저장하고 있습니다.",
     },
     DONE: { label: "완료", progress: 100, text: "악보가 준비되었습니다." },
@@ -262,10 +267,37 @@
     return next;
   }
 
+  function applyProgressRamp(desired, progressMax, maxDelta = PROGRESS_RAMP_MAX_DELTA) {
+    const floor = Math.min(99, Math.max(0, Math.round(Number(progressMax) || 0)));
+    const target = Math.min(99, Math.round(Number(desired) || 0));
+    const step = Math.max(1, Math.round(Number(maxDelta) || PROGRESS_RAMP_MAX_DELTA));
+    return Math.min(99, Math.max(floor, Math.min(floor + step, target)));
+  }
+
   function clampInProgressProgress(progress, progressMax) {
-    const value = Math.min(99, Math.round(Number(progress) || 0));
-    const floor = Math.min(99, Math.round(Number(progressMax) || 0));
-    return Math.max(floor, value);
+    return applyProgressRamp(progress, progressMax, PROGRESS_RAMP_MAX_DELTA);
+  }
+
+  function isJobWrappingUp(details) {
+    return Boolean(details?.wrappingUp);
+  }
+
+  function wrappingUpProgress(details) {
+    const tick = Number(details?.pollTick) || Date.now();
+    const wave = ((tick % 7000) / 7000) * 2;
+    const floor =
+      typeof details?.progressMax === "number" && Number.isFinite(details.progressMax)
+        ? Math.min(94, details.progressMax)
+        : 88;
+    return Math.min(96, Math.max(88, Math.round(floor + wave)));
+  }
+
+  function pipelineStageIndexCap(stage) {
+    const key = normalizePipelineStage(stage);
+    const idx = PIPELINE_STAGE_ORDER.indexOf(key);
+    if (idx < 0) return null;
+    const t = idx / Math.max(1, PIPELINE_STAGE_ORDER.length - 1);
+    return Math.round(5 + t * 68);
   }
 
   function mergeTrackStates(prevTracks, nextTracks) {
@@ -340,12 +372,12 @@
     if (stage === "TRANSCRIBING_PARTS" && instId) {
       const idx = TRANSCRIBING_BAND_IDS.indexOf(instId);
       if (idx >= 0) {
-        progress = Math.min(68, meta.progress + idx * 3 + jitter);
+        progress = Math.min(48, meta.progress + idx * 2 + jitter);
       } else if (instId === "piano") {
-        progress = 20;
+        progress = 12;
       }
     } else if (stage === "GENERATING_PIANO" && instId === "piano") {
-      progress = Math.min(92, meta.progress + jitter);
+      progress = Math.min(62, meta.progress + jitter);
     } else if (
       (stage === "EXPORTING_SCORES" ||
         stage === "FINALIZING" ||
@@ -353,10 +385,15 @@
       instId
     ) {
       const idx = INSTRUMENT_TRACK_IDS.indexOf(instId);
-      progress = Math.min(99, meta.progress + (idx >= 0 ? idx * 0.4 : 0) + jitter);
+      progress = Math.min(72, meta.progress + (idx >= 0 ? idx * 0.25 : 0) + jitter);
     }
 
-    return Math.min(99, Math.round(progress));
+    const indexCap = pipelineStageIndexCap(stage);
+    if (indexCap != null) {
+      progress = Math.min(progress, indexCap);
+    }
+
+    return Math.min(76, Math.round(progress));
   }
 
   function instrumentStageHint(instId, pipelineStage) {
@@ -388,14 +425,14 @@
     const range = STAGE_PROGRESS[normalized];
     let t = Math.min(1, stageElapsed / range.durationSec);
     if (options.pollTick) {
-      t = Math.min(1, t + ((Number(options.pollTick) % 5000) / 5000) * 0.06);
+      t = Math.min(1, t + ((Number(options.pollTick) % 8000) / 8000) * 0.02);
     }
 
     let progress = range.min + (range.max - range.min) * easeInOutQuad(t);
     if (normalized === "PROCESSING" && options.instId && TRACK_PROGRESS_OFFSET[options.instId] != null) {
-      progress += TRACK_PROGRESS_OFFSET[options.instId] * 0.4;
+      progress += TRACK_PROGRESS_OFFSET[options.instId] * 0.2;
     }
-    return Math.min(99, Math.round(progress));
+    return Math.min(86, Math.round(progress));
   }
 
   function buildInitialJobTracks() {
@@ -435,7 +472,10 @@
     return tracks;
   }
 
-  function isJobInProgress(status, tracks) {
+  function isJobInProgress(status, tracks, options = {}) {
+    if (isJobWrappingUp(options)) {
+      return true;
+    }
     const normalized = normalizeStatus(status);
     if (IN_PROGRESS_STATUSES.includes(normalized)) return true;
     return Object.values(tracks || {}).some((t) =>
@@ -443,34 +483,37 @@
     );
   }
 
-  /** 파이프라인 단계·경과 시간 애니메이션·저장된 최대값 중 가장 큰 진행률 */
+  /** 경과 시간 기반 진행 + 파이프라인 단계는 서서히만 반영 (Math.max 점프 방지) */
   function resolveInProgressProgress(normalized, instId, details, pipelineStage, stageMeta) {
-    const view = STATUS_VIEW[normalized] || STATUS_VIEW.PENDING;
-    const candidates = [view.progress];
+    const floor =
+      typeof details.progressMax === "number" && Number.isFinite(details.progressMax)
+        ? details.progressMax
+        : 0;
+
+    let desired = computeAnimatedProgress(normalized, {
+      instId,
+      elapsedSec: details.elapsedSec,
+      pollTick: details.pollTick,
+    });
+
     if (pipelineStage && stageMeta) {
-      const stageProgress = computePipelineProgress(pipelineStage, instId, {
-        pollTick: details.pollTick,
-      });
-      candidates.push(stageProgress ?? stageMeta.progress);
-    }
-    if (IN_PROGRESS_STATUSES.includes(normalized)) {
-      candidates.push(
-        computeAnimatedProgress(normalized, {
-          instId,
-          elapsedSec: details.elapsedSec,
+      const stageTarget =
+        computePipelineProgress(pipelineStage, instId, {
           pollTick: details.pollTick,
-        }),
-      );
+        }) ?? stageMeta.progress;
+      const indexCap = pipelineStageIndexCap(pipelineStage);
+      const cap =
+        indexCap != null ? Math.min(stageTarget, indexCap) : stageTarget;
+      desired = Math.round(desired + (cap - desired) * 0.28);
     }
-    if (typeof details.progressMax === "number" && Number.isFinite(details.progressMax)) {
-      candidates.push(details.progressMax);
-    }
-    return Math.min(99, Math.max(...candidates));
+
+    desired = Math.min(84, Math.max(0, desired));
+    return applyProgressRamp(desired, floor, PROGRESS_RAMP_MAX_DELTA);
   }
 
   function clampInProgressProgressForView(progress, details) {
     if (typeof details.progressMax !== "number" || !Number.isFinite(details.progressMax)) {
-      return Math.min(99, Math.round(Number(progress) || 0));
+      return Math.min(84, Math.round(Number(progress) || 0));
     }
     return clampInProgressProgress(progress, details.progressMax);
   }
@@ -485,6 +528,30 @@
     const hint = instrumentStageHint(instId, pipelineStage);
 
     if (normalized === "DONE") {
+      if (isJobWrappingUp(details)) {
+        return {
+          label: "마무리",
+          progress: wrappingUpProgress(details),
+          text: "내 악보 저장 및 다운로드 중…",
+        };
+      }
+      if (details.overallJobInProgress) {
+        const progress = clampInProgressProgressForView(
+          resolveInProgressProgress(
+            "PROCESSING",
+            instId,
+            details,
+            pipelineStage,
+            stageMeta,
+          ),
+          details,
+        );
+        return {
+          label: "완료",
+          progress,
+          text: hint || "이 악기 파트 생성이 끝났습니다.",
+        };
+      }
       const view = STATUS_VIEW.DONE;
       return { ...view, progress: view.progress, text: hint || view.text };
     }
@@ -891,6 +958,14 @@
       }
     }
 
+    if (normalized === "DONE" && isJobWrappingUp(details)) {
+      return {
+        label: "마무리",
+        progress: wrappingUpProgress(details),
+        text: "내 악보 저장 및 다운로드 중…",
+      };
+    }
+
     if (IN_PROGRESS_STATUSES.includes(normalized)) {
       progress = clampInProgressProgressForView(
         resolveInProgressProgress(normalized, null, details, pipelineStage, stageMeta),
@@ -986,6 +1061,10 @@
     sanitizePipelineStageForJobStatus,
     coalesceJobStatus,
     clampInProgressProgress,
+    applyProgressRamp,
+    PROGRESS_RAMP_MAX_DELTA,
+    isJobWrappingUp,
+    wrappingUpProgress,
     mergeTrackStates,
     pipelineStageMeta,
     deriveTrackStatus,

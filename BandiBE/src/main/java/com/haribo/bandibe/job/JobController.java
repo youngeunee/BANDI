@@ -18,6 +18,7 @@ import com.haribo.bandibe.job.dto.ScoreResultRequest;
 import com.haribo.bandibe.job.service.MusicJobService;
 import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.score.service.LibraryScoreSaveService;
 import com.haribo.bandibe.score.service.ScoreDownloadHistoryService;
@@ -30,6 +31,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.Resource;
@@ -58,6 +60,7 @@ public class JobController {
     private final ScoreDownloadHistoryService scoreDownloadHistoryService;
     private final LibraryScoreSaveService libraryScoreSaveService;
     private final S3PresignedFileService s3PresignedFileService;
+    private final JobOutputPdfVerifier jobOutputPdfVerifier;
     private final ResourcePatternResolver resourcePatternResolver;
 
     @PostMapping
@@ -232,7 +235,7 @@ public class JobController {
             if (!StringUtils.hasText(outputKey) || savedOutputKeys.contains(outputKey.trim())) {
                 continue;
             }
-            if (!JobOutputFileNames.isPdfDownloadOutput(outputKey, entry.getValue(), outputs)) {
+            if (!jobOutputPdfVerifier.isPdfDownloadOutput(outputKey, entry.getValue(), outputs)) {
                 continue;
             }
             if (libraryScoreSaveService.saveOutputPart(
@@ -262,10 +265,8 @@ public class JobController {
             }
         }
         if (saved == 0) {
-            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
-            if (StringUtils.hasText(primary)
-                    && JobOutputFileNames.isPdfOutputEntry("result", primary)
-                    && !isMp3Result(primary)) {
+            String primary = jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(job.getS3Url(), outputs).orElse(null);
+            if (StringUtils.hasText(primary) && !isMp3Result(primary)) {
                 String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), "result", primary);
                 if (scoreDownloadHistoryService.saveIfAuthenticated(principal, job, fileName, primary, job.getThumbnailUrl())) {
                     saved = 1;
@@ -318,7 +319,7 @@ public class JobController {
                 if (!StringUtils.hasText(objectUrl)) {
                     continue;
                 }
-                if (!JobOutputFileNames.isPdfDownloadOutput(outputKey, objectUrl, outputs)) {
+                if (!jobOutputPdfVerifier.isPdfDownloadOutput(outputKey, objectUrl, outputs)) {
                     continue;
                 }
                 String fileName = JobOutputFileNames.resolveDownloadFileName(job.getTitle(), outputKey, objectUrl);
@@ -347,21 +348,19 @@ public class JobController {
             ));
         }
 
-        if (files.isEmpty()
-                && StringUtils.hasText(job.getS3Url())
-                && !isMp3Result(job.getS3Url())
-                && JobOutputPdfResolver.looksLikePdf(job.getS3Url())) {
-            String resultUrl = job.getS3Url().trim();
-            String fileName = resolveResultFileName(jobId, resultUrl);
-            String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
-            files.add(new JobResultDownloadItem("result", downloadUrl, fileName));
+        if (files.isEmpty()) {
+            jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(job.getS3Url(), outputs).ifPresent(resultUrl -> {
+                String fileName = resolveResultFileName(jobId, resultUrl);
+                String downloadUrl = s3PresignedFileService.resolveGetUrl(resultUrl, fileName, true);
+                files.add(new JobResultDownloadItem("result", downloadUrl, fileName));
+            });
         }
 
         return files;
     }
 
     private boolean isPdfScoreResult(ScoreResult scoreResult) {
-        return JobOutputFileNames.isPdfOutputEntry(scoreResult.getOutputKey(), scoreResult.getS3Url());
+        return jobOutputPdfVerifier.isVerifiedPdfScoreResult(scoreResult);
     }
 
     private void requirePdfScoreResult(ScoreResult scoreResult) {
@@ -375,23 +374,14 @@ public class JobController {
 
     private String resolvePrimaryResultUrl(MusicJob job) {
         Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
-        if (!outputs.isEmpty()) {
-            String primary = JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs);
-            if (StringUtils.hasText(primary)) {
-                return primary;
-            }
+        Optional<String> fromOutputs = jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(job.getS3Url(), outputs);
+        if (fromOutputs.isPresent()) {
+            return fromOutputs.get();
         }
 
-        if (StringUtils.hasText(job.getS3Url())
-                && !isMp3Result(job.getS3Url())
-                && JobOutputPdfResolver.looksLikePdf(job.getS3Url())) {
-            return job.getS3Url().trim();
-        }
-
-        List<ScoreResult> scoreResults = musicJobService.getResults(job.getId());
-        for (ScoreResult scoreResult : scoreResults) {
-            if (JobOutputPdfResolver.looksLikePdf(scoreResult.getS3Url())) {
-                return scoreResult.getS3Url();
+        for (ScoreResult scoreResult : musicJobService.getResults(job.getId())) {
+            if (jobOutputPdfVerifier.isVerifiedPdfScoreResult(scoreResult)) {
+                return scoreResult.getS3Url().trim();
             }
         }
 

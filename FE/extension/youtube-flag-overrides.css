@@ -359,7 +359,7 @@
 
 .flagRingItem {
   --progress: 0;
-  --progress-color: #9ca3af;
+  --progress-color: #facc15;
   --ring-tx: 0px;
   --ring-ty: 0px;
   --ring-stagger: 0s;
@@ -371,7 +371,7 @@
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 50%;
   cursor: pointer;
-  background: rgba(255, 255, 255, 0.72);
+  background: #ffffff;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
   display: flex;
   align-items: center;

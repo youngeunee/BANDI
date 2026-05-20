@@ -116,15 +116,20 @@
     .brandLogo { width:125px; }
   `;
 
+  const INSTRUMENT_PROGRESS_RING_COLOR = "#facc15";
   const HUB_PROGRESS_COLOR = "#86efac";
 
   function progressColorForInstrument(status) {
     const normalized = BandiJobCoordinator.normalizeStatus(status);
+    if (
+      normalized === "PROCESSING" ||
+      normalized === "PENDING" ||
+      normalized === "DOWNLOADING"
+    ) {
+      return INSTRUMENT_PROGRESS_RING_COLOR;
+    }
     if (normalized === "DONE") return "#52525b";
     if (normalized === "FAILED") return "#a1a1aa";
-    if (normalized === "PROCESSING") return "#71717a";
-    if (normalized === "PENDING" || normalized === "DOWNLOADING")
-      return "#9ca3af";
     return "#d4d4d8";
   }
 
@@ -495,6 +500,7 @@
     currentJobStatus = null;
     currentJobStage = null;
     currentJobProgressMax = 0;
+    currentJobWrappingUp = false;
     jobStartedAtMs = null;
     lastJobPollTick = null;
     resetTrackProgressMax();
@@ -503,6 +509,7 @@
 
   let currentJobStage = null;
   let currentJobProgressMax = 0;
+  let currentJobWrappingUp = false;
 
   function getJobProgressContext() {
     const elapsedSec =
@@ -514,6 +521,12 @@
       pollTick: lastJobPollTick,
       pipelineStage: currentJobStage,
       progressMax: currentJobProgressMax,
+      wrappingUp: currentJobWrappingUp,
+      overallJobInProgress: BandiJobCoordinator.isJobInProgress(
+        currentJobStatus,
+        trackStates,
+        { wrappingUp: currentJobWrappingUp },
+      ),
     };
   }
 
@@ -528,7 +541,9 @@
     if (BandiJobCoordinator.IN_PROGRESS_STATUSES.includes(normalized)) {
       trackProgressMax[instId] = view.progress;
     } else if (normalized === "DONE") {
-      trackProgressMax[instId] = 100;
+      trackProgressMax[instId] = currentJobWrappingUp
+        ? view.progress
+        : Math.min(84, view.progress);
     } else {
       trackProgressMax[instId] = 0;
     }
@@ -536,7 +551,11 @@
   }
 
   function refreshInProgressBars() {
-    if (!BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates))
+    if (
+      !BandiJobCoordinator.isJobInProgress(currentJobStatus, trackStates, {
+        wrappingUp: currentJobWrappingUp,
+      })
+    )
       return;
     renderAllInstrumentTabs();
     if (typeof BandiYoutubeRequestPanel?.refreshInProgressDisplay === "function") {
@@ -549,7 +568,7 @@
 
   function startProgressAnimation() {
     stopProgressAnimation();
-    progressAnimTimer = setInterval(refreshInProgressBars, 900);
+    progressAnimTimer = setInterval(refreshInProgressBars, 1400);
   }
 
   function stopProgressAnimation() {
@@ -564,7 +583,9 @@
     if (!el) return;
     const state = trackStates[inst.id] || { status: "IDLE" };
     const view = getTrackView(inst.id, state.status);
-    const working = IN_PROGRESS_STATUSES.includes(state.status);
+    const working = BandiJobCoordinator.isJobInProgress(state.status, trackStates, {
+      wrappingUp: currentJobWrappingUp,
+    });
     el.btn.dataset.status = state.status;
     el.btn.classList.toggle("flagRingItem--working", working);
     el.btn.style.setProperty("--progress", String(view.progress));
@@ -911,6 +932,10 @@
           typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
       },
       getCurrentJobProgressMax: () => currentJobProgressMax,
+      getCurrentJobWrappingUp: () => currentJobWrappingUp,
+      setCurrentJobWrappingUp: (value) => {
+        currentJobWrappingUp = Boolean(value);
+      },
       getTrackStates: () => trackStates,
       setTrackStatesFromStorage: (tracks) => {
         trackStates =

@@ -9,6 +9,7 @@ import com.haribo.bandibe.file.service.S3PresignedFileService;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.score.domain.UserDownloadedScore;
 import com.haribo.bandibe.score.repository.UserDownloadedScoreRepository;
 import java.util.List;
@@ -20,6 +21,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +33,7 @@ class ScoreDownloadHistoryServiceTest {
     private UserRepository userRepository;
     private UserDownloadedScoreRepository userDownloadedScoreRepository;
     private S3PresignedFileService s3PresignedFileService;
+    private JobOutputPdfVerifier jobOutputPdfVerifier;
     private ScoreDownloadHistoryService scoreDownloadHistoryService;
 
     @BeforeEach
@@ -38,7 +41,15 @@ class ScoreDownloadHistoryServiceTest {
         userRepository = mock(UserRepository.class);
         userDownloadedScoreRepository = mock(UserDownloadedScoreRepository.class);
         s3PresignedFileService = mock(S3PresignedFileService.class);
-        scoreDownloadHistoryService = new ScoreDownloadHistoryService(userRepository, userDownloadedScoreRepository, s3PresignedFileService);
+        jobOutputPdfVerifier = mock(JobOutputPdfVerifier.class);
+        when(jobOutputPdfVerifier.isPdfOutputEntry(anyString(), anyString())).thenReturn(true);
+        when(jobOutputPdfVerifier.isVerifiedPdfScoreResult(any())).thenReturn(true);
+        scoreDownloadHistoryService = new ScoreDownloadHistoryService(
+                userRepository,
+                userDownloadedScoreRepository,
+                s3PresignedFileService,
+                jobOutputPdfVerifier
+        );
     }
 
     @Test

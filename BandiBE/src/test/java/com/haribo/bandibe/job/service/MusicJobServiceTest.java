@@ -16,6 +16,7 @@ import com.haribo.bandibe.job.dto.WorkerJobStatusResponse;
 import com.haribo.bandibe.job.exception.JobException;
 import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
+import com.haribo.bandibe.job.support.JobOutputPdfVerifier;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.util.LinkedHashMap;
@@ -46,6 +47,7 @@ class MusicJobServiceTest {
     private WorkerJobClient workerJobClient;
     private AiJobClient aiJobClient;
     private S3PresignedFileService s3PresignedFileService;
+    private JobOutputPdfVerifier jobOutputPdfVerifier;
     private MusicJobService musicJobService;
 
     private static MusicJob pendingJob(String url) {
@@ -60,13 +62,20 @@ class MusicJobServiceTest {
         workerJobClient = mock(WorkerJobClient.class);
         aiJobClient = mock(AiJobClient.class);
         s3PresignedFileService = mock(S3PresignedFileService.class);
+        jobOutputPdfVerifier = mock(JobOutputPdfVerifier.class);
+        when(jobOutputPdfVerifier.isPdfOutputEntry(any(), any())).thenReturn(true);
+        when(jobOutputPdfVerifier.isVerifiedPdfScoreResult(any())).thenReturn(true);
+        when(jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(any(), any())).thenAnswer(invocation -> Optional.ofNullable(
+                JobOutputsCodec.resolvePrimaryResultUrl(invocation.getArgument(0), invocation.getArgument(1))
+        ));
         musicJobService = new MusicJobService(
                 musicJobRepository,
                 scoreResultRepository,
                 userDownloadedScoreRepository,
                 workerJobClient,
                 aiJobClient,
-                s3PresignedFileService
+                s3PresignedFileService,
+                jobOutputPdfVerifier
         );
     }
 
@@ -81,6 +90,8 @@ class MusicJobServiceTest {
         when(musicJobRepository.findByStatusAndYoutubeVideoId(eq(JobStatus.DONE), eq("reuseVid"), any(Pageable.class)))
                 .thenReturn(List.of(existing));
         when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(10L)).thenReturn(List.of());
+        when(jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(any(), any()))
+                .thenReturn(Optional.of("https://cdn.example/bass.pdf"));
 
         var response = musicJobService.create(new JobCreateRequest(url, "Title"), null);
 
@@ -108,6 +119,8 @@ class MusicJobServiceTest {
                 .thenReturn(List.of(existing));
         when(scoreResultRepository.findByMusicJob_IdOrderByIdAsc(20L)).thenReturn(List.of());
         when(userDownloadedScoreRepository.existsByUser_IdAndYoutubeVideoId(7L, "ownedVid")).thenReturn(true);
+        when(jobOutputPdfVerifier.resolveVerifiedPrimaryPdfUrl(any(), any()))
+                .thenReturn(Optional.of("https://cdn.example/full.pdf"));
 
         var response = musicJobService.create(new JobCreateRequest(url, null), principal);
 
@@ -218,7 +231,7 @@ class MusicJobServiceTest {
                 ));
 
         assertThatCode(() -> musicJobService.verifyResultPdfAvailable(1L)).doesNotThrowAnyException();
-        verify(aiJobClient, never()).getStatus(1L);
+        verify(aiJobClient).ensureSubmitted(1L, "https://example.com/result.mp3", null);
     }
 
     @Test

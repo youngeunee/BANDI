@@ -90,11 +90,49 @@ public final class JobOutputPdfResolver {
     }
 
     public static boolean isPdfBytes(byte[] bytes) {
-        return bytes != null
-                && bytes.length >= 4
-                && bytes[0] == '%'
+        if (bytes == null || bytes.length < 4) {
+            return false;
+        }
+        if (looksLikeMusicXmlBytes(bytes)) {
+            return false;
+        }
+        return bytes[0] == '%'
                 && bytes[1] == 'P'
                 && bytes[2] == 'D'
                 && bytes[3] == 'F';
+    }
+
+    /** MusicXML은 {@code <?xml} 또는 {@code <score-partwise} 등으로 시작합니다. */
+    public static boolean looksLikeMusicXmlBytes(byte[] bytes) {
+        if (bytes == null || bytes.length < 2) {
+            return false;
+        }
+        int index = 0;
+        while (index < bytes.length) {
+            byte value = bytes[index];
+            if (value == ' ' || value == '\n' || value == '\r' || value == '\t') {
+                index++;
+                continue;
+            }
+            break;
+        }
+        if (index >= bytes.length) {
+            return false;
+        }
+        if (bytes[index] != '<') {
+            return false;
+        }
+        if (index + 4 < bytes.length
+                && bytes[index + 1] == '?'
+                && bytes[index + 2] == 'x'
+                && bytes[index + 3] == 'm'
+                && bytes[index + 4] == 'l') {
+            return true;
+        }
+        String prefix = new String(bytes, index, Math.min(bytes.length - index, 32), java.nio.charset.StandardCharsets.UTF_8)
+                .toLowerCase(Locale.ROOT);
+        return prefix.startsWith("<score")
+                || prefix.startsWith("<xml")
+                || prefix.contains("musicxml");
     }
 }
