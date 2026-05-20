@@ -9,6 +9,7 @@ public record WorkerJobStatusResponse(
         String url,
         String title,
         JobStatus status,
+        String stage,
         String s3Url,
         String thumbnailUrl,
         String errorMessage,

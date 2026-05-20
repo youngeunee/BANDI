@@ -13,6 +13,8 @@ public record JobResponse(
         String url,
         String title,
         JobStatus status,
+        // RunPod AI 파이프라인 단계 (예: TRANSCRIBING_PARTS)
+        String stage,
         String s3Url,
         Map<String, String> outputs,
         String thumbnailUrl,
@@ -30,11 +32,16 @@ public record JobResponse(
     }
 
     public static JobResponse from(MusicJob job, List<ScoreResult> results) {
+        return from(job, results, null);
+    }
+
+    public static JobResponse from(MusicJob job, List<ScoreResult> results, String stage) {
         return new JobResponse(
                 job.getId(),
                 job.getUrl(),
                 job.getTitle(),
                 job.getStatus(),
+                stage,
                 job.getS3Url(),
                 JobOutputsCodec.deserialize(job.getOutputsJson()),
                 job.getThumbnailUrl(),

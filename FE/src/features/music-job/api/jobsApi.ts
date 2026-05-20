@@ -114,7 +114,12 @@ export async function createMusicJob(args: {
     throw new HttpError("Unexpected response shape", res.status);
   }
 
-  return { jobId: payload.jobId };
+  const reused = payload.reused === true;
+  const skipLibrarySave = payload.skipLibrarySave === true;
+  const status =
+    typeof payload.status === "string" && isJobStatus(payload.status) ? payload.status : undefined;
+
+  return { jobId: payload.jobId, reused, skipLibrarySave, status };
 }
 
 /**

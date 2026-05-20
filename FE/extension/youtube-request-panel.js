@@ -23,8 +23,6 @@ var BandiYoutubeRequestPanel = (function () {
   };
 
   let submitting = false;
-  let autoDownloadPdf = true;
-  let jobAutoDownloadHandledForId = null;
 
   function bind(nextBridge) {
     bridge = nextBridge;
@@ -110,6 +108,7 @@ var BandiYoutubeRequestPanel = (function () {
       ...details,
       elapsedSec,
       pollTick: bridge.getLastJobPollTick(),
+      pipelineStage: details.pipelineStage,
     });
     updateDismissJobButton(status);
     updateCancelJobButton(status);
@@ -273,7 +272,6 @@ var BandiYoutubeRequestPanel = (function () {
 
     submitting = true;
     setSubmitDisabled(true);
-    jobAutoDownloadHandledForId = null;
     bridge.setCurrentJobId(null);
     bridge.setCurrentJobTitle(panelTitle || null);
     bridge.setCurrentJobStatus("PENDING");
@@ -334,13 +332,6 @@ var BandiYoutubeRequestPanel = (function () {
     );
   }
 
-  async function loadAutoDownloadSetting() {
-    const stored = await bridge.storageSyncGet({
-      autoDownloadPdf: true,
-    });
-    autoDownloadPdf = Boolean(stored.autoDownloadPdf);
-  }
-
   async function syncJobStateFromStorage() {
     if (!bridge) return;
     const K = BandiJobCoordinator.STORAGE_KEYS;
@@ -353,6 +344,7 @@ var BandiYoutubeRequestPanel = (function () {
       [K.activeJobStartedAt]: null,
       [K.activeJobTitle]: null,
       [K.activeJobPollTick]: null,
+      [K.activeJobStage]: null,
     });
 
     if (!local[K.activeJobId]) {
@@ -362,6 +354,9 @@ var BandiYoutubeRequestPanel = (function () {
       bridge.setCurrentJobId(null);
       bridge.setCurrentJobTitle(null);
       bridge.setCurrentJobStatus(null);
+      if (typeof bridge.setCurrentJobStage === "function") {
+        bridge.setCurrentJobStage(null);
+      }
       if (refs.jobPanel) refs.jobPanel.hidden = true;
       bridge.finishSheetGeneration();
       syncSourceUrlFromPage();
@@ -373,6 +368,9 @@ var BandiYoutubeRequestPanel = (function () {
     bridge.setCurrentJobTitle(local[K.activeJobTitle] || null);
     bridge.setTrackStatesFromStorage(local[K.activeJobTracks]);
     bridge.setCurrentJobStatus(local[K.activeJobStatus] || "PENDING");
+    if (typeof bridge.setCurrentJobStage === "function") {
+      bridge.setCurrentJobStage(local[K.activeJobStage] || null);
+    }
     bridge.setJobStartedAtMs(
       typeof local[K.activeJobStartedAt] === "number"
         ? local[K.activeJobStartedAt]
@@ -401,7 +399,11 @@ var BandiYoutubeRequestPanel = (function () {
               Math.floor((Date.now() - local[K.activeJobStartedAt]) / 1000),
             )
           : undefined;
-      await renderJob(bridge.getCurrentJobStatus(), { message, elapsedSec });
+      await renderJob(bridge.getCurrentJobStatus(), {
+        message,
+        elapsedSec,
+        pipelineStage: local[K.activeJobStage] || null,
+      });
     }
 
     const status = bridge.getCurrentJobStatus();
@@ -409,25 +411,7 @@ var BandiYoutubeRequestPanel = (function () {
       bridge.setGenerationUiActive(false);
     } else if (status === "DONE") {
       bridge.setGenerationUiActive(false);
-      if (autoDownloadPdf && jobAutoDownloadHandledForId !== bridge.getCurrentJobId()) {
-        jobAutoDownloadHandledForId = bridge.getCurrentJobId();
-        void requestJobPdfDownload(false).then((res) => {
-          if (res?.ok && !res?.skipped) {
-            const count = typeof res.count === "number" ? res.count : 1;
-            void renderJob("DONE", {
-              message: `악보가 준비되었습니다. 결과 ${count}개 파일을 PC로 받는 중입니다.`,
-            });
-            return;
-          }
-          if (res?.skipped && res.reason === "auto_download_off") {
-            void renderJob("DONE", {
-              message: "악보가 준비되었습니다. 자동 다운로드가 꺼져 있습니다.",
-            });
-            return;
-          }
-          void renderJob("DONE", { message: "악보가 준비되었습니다." });
-        });
-      }
+      // 자동 다운로드·저장은 service worker handleJobCompleted 에서만 수행 (중복 방지)
     }
 
     if (
@@ -454,7 +438,6 @@ var BandiYoutubeRequestPanel = (function () {
       setSubmitDisabled(false);
       return;
     }
-    await loadAutoDownloadSetting();
     await syncJobStateFromStorage();
     setSubmitDisabled(false);
   }
