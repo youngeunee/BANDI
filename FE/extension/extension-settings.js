@@ -1,6 +1,13 @@
 /** @typedef {"duck"|"icon"} FlagHubMode */
 
 var BandiExtensionSettings = (function () {
+  /** Chrome 팝업·유튜브 패널·허브 UI 공통 배율 */
+  const UI_SCALE = 1.25;
+
+  function scalePx(px) {
+    return Math.round(px * UI_SCALE);
+  }
+
   const SYNC_KEYS = {
     autoDownloadPdf: "autoDownloadPdf",
     autoUploadSheet: "autoUploadSheet",
@@ -31,6 +38,8 @@ var BandiExtensionSettings = (function () {
   }
 
   return {
+    UI_SCALE,
+    scalePx,
     SYNC_KEYS,
     HUB_MODES,
     DUCK_HUB_ASSET,

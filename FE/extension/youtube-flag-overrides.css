@@ -1,18 +1,20 @@
 /* 유튜브 플래그 — 오리 빼꼼 허브 + hover 반원 액션링 */
 :host {
-  --ring-hub: 138px;
-  --duck-height: 150px;
-  --duck-peek-visible: 80px;
-  --duck-lift: 24px;
-  --icon-hub-size: 68px;
-  --icon-peek-visible: 40px;
-  --ring-item: 40px;
-  --ring-radius: 88px;
-  --ring-pad: 10px;
-  --ring-bleed: 14px;
-  --ring-stroke-width: 2px;
-  --flag-offset-right: -18px;
-  --flag-offset-bottom: 90px;
+  --bandi-ui-scale: 1.25;
+  --ring-hub: calc(138px * var(--bandi-ui-scale));
+  --duck-height: calc(150px * var(--bandi-ui-scale));
+  --duck-peek-visible: calc(80px * var(--bandi-ui-scale));
+  --duck-lift: calc(24px * var(--bandi-ui-scale));
+  --icon-hub-size: calc(68px * var(--bandi-ui-scale));
+  --icon-peek-visible: calc(40px * var(--bandi-ui-scale));
+  /* 반원 악기 탭 버튼(오리 허브와 무관) */
+  --ring-item: calc(48px * var(--bandi-ui-scale));
+  --ring-radius: calc(88px * var(--bandi-ui-scale));
+  --ring-pad: calc(10px * var(--bandi-ui-scale));
+  --ring-bleed: calc(14px * var(--bandi-ui-scale));
+  --ring-stroke-width: calc(2px * var(--bandi-ui-scale));
+  --flag-offset-right: calc(-18px * var(--bandi-ui-scale));
+  --flag-offset-bottom: calc(90px * var(--bandi-ui-scale));
   --ring-shift: 0px;
   --ring-spread: 0;
   position: fixed;
@@ -39,7 +41,7 @@
 :host:has(.flagRingHub:hover),
 :host:has(.flagRing.flagRing--expanded),
 :host:has(.flagRing.flagRing--complete) {
-  --ring-shift: -28px;
+  --ring-shift: calc(-28px * var(--bandi-ui-scale));
   --ring-spread: 1;
 }
 
@@ -210,8 +212,8 @@
   right: -8px;
   bottom: 6px;
   z-index: 0;
-  width: 78px;
-  height: 22px;
+  width: calc(78px * var(--bandi-ui-scale));
+  height: calc(22px * var(--bandi-ui-scale));
   border-radius: 50%;
   pointer-events: none;
   background: radial-gradient(
@@ -300,9 +302,9 @@
   position: relative;
   z-index: 1;
   display: block;
-  width: 50px;
+  width: calc(50px * var(--bandi-ui-scale));
   height: auto;
-  max-height: 50px;
+  max-height: calc(50px * var(--bandi-ui-scale));
   object-fit: contain;
   pointer-events: none;
   user-select: none;
@@ -310,8 +312,8 @@
 }
 
 .flagRingHubIconDisc__logo--fallback {
-  width: 44px;
-  height: 44px;
+  width: calc(44px * var(--bandi-ui-scale));
+  height: calc(44px * var(--bandi-ui-scale));
 }
 
 .flagRingHub--active.flagRingHub--icon .flagRingHubIconDisc__bg {
@@ -457,13 +459,13 @@
 .flagRingItem .flagTabIcon {
   position: relative;
   z-index: 1;
-  width: 18px;
-  height: 18px;
+  width: calc(26px * var(--bandi-ui-scale));
+  height: calc(26px * var(--bandi-ui-scale));
 }
 
 .flagRingItem .flagTabIconImg {
-  width: 18px;
-  height: 18px;
+  width: calc(26px * var(--bandi-ui-scale));
+  height: calc(26px * var(--bandi-ui-scale));
 }
 
 .flagRingHint {
@@ -484,24 +486,24 @@
   opacity: 0;
   transition: opacity 0.16s ease;
   z-index: 9;
-  max-width: 148px;
+  max-width: calc(148px * var(--bandi-ui-scale));
 }
 
 .flagRingLabel {
   white-space: nowrap;
   color: #18181c;
-  font-size: 11px;
+  font-size: calc(11px * var(--bandi-ui-scale));
   font-weight: 650;
   line-height: 1.2;
 }
 
 .flagRingStatus {
   white-space: nowrap;
-  font-size: 10px;
+  font-size: calc(10px * var(--bandi-ui-scale));
   font-weight: 500;
   color: #52525b;
   line-height: 1.25;
-  max-width: 132px;
+  max-width: calc(132px * var(--bandi-ui-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: right;
@@ -536,16 +538,16 @@
 }
 
 .instrumentTitleIcon {
-  width: 12px;
-  height: 12px;
+  width: calc(16px * var(--bandi-ui-scale));
+  height: calc(16px * var(--bandi-ui-scale));
   flex-shrink: 0;
   object-fit: contain;
 }
 
 /* ── 패널 ── */
 .flagPanel {
-  --flag-panel-offset: -64px;
-  --flag-panel-lift: 80px;
+  --flag-panel-offset: calc(-64px * var(--bandi-ui-scale));
+  --flag-panel-lift: calc(80px * var(--bandi-ui-scale));
   pointer-events: none;
   position: absolute;
   right: calc(100% + var(--flag-panel-offset));
@@ -560,24 +562,27 @@
 }
 
 .flagPanel--main {
-  width: 372px;
-  max-width: min(372px, calc(100vw - 72px));
+  width: calc(372px * var(--bandi-ui-scale));
+  max-width: min(calc(372px * var(--bandi-ui-scale)), calc(100vw - 72px));
 }
 
 /* 오리 허브 — 요청 패널을 허브에 더 가깝게 */
 .flagRoot:has(.flagRing--hub-duck) .flagPanel--main {
-  --flag-panel-offset: -120px;
+  --flag-panel-offset: calc(-120px * var(--bandi-ui-scale));
 }
 
 .flagPanel--instrument {
-  width: 300px;
-  max-width: min(300px, calc(100vw - 72px));
+  width: calc(300px * var(--bandi-ui-scale));
+  max-width: min(calc(300px * var(--bandi-ui-scale)), calc(100vw - 72px));
 }
 
 .flagPanel--instrument.flagPanel--instrument-preview {
-  --flag-panel-lift: 52px;
-  width: 420px;
-  max-width: min(420px, calc(100vw - 40px));
+  /* offset↑(양수·0에 가까움) → 패널이 왼쪽으로 이동 (음수는 허브 쪽=오른쪽) */
+  --flag-panel-offset: calc(-8px * var(--bandi-ui-scale));
+  /* lift↓(작거나 음수) → 패널 전체가 화면 아래·플레이어 쪽으로 더 이동 */
+  --flag-panel-lift: calc(-72px * var(--bandi-ui-scale));
+  width: calc(420px * var(--bandi-ui-scale));
+  max-width: min(calc(420px * var(--bandi-ui-scale)), calc(100vw - 40px));
 }
 
 .flagPanel--instrument.flagPanel--instrument-preview .shell--instrument {
@@ -585,8 +590,8 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px 14px;
-  height: min(calc(100vh - 120px), 680px);
-  max-height: min(calc(100vh - 120px), 680px);
+  height: min(calc(100vh - 16px), calc(960px * var(--bandi-ui-scale)));
+  max-height: min(calc(100vh - 16px), calc(960px * var(--bandi-ui-scale)));
   overflow: hidden;
 }
 
@@ -618,7 +623,7 @@
 
 .flagPanel--main .requestPanelSettingsBtn {
   width: 100%;
-  height: 36px;
+  height: calc(36px * var(--bandi-ui-scale));
 }
 
 .flagPanel .jobPanel,
@@ -635,9 +640,9 @@
 }
 
 .flagPanel .jobActions .linkButton {
-  min-height: 28px;
-  padding: 4px 8px;
-  margin-left: 4px;
+  min-height: calc(28px * var(--bandi-ui-scale));
+  padding: calc(4px * var(--bandi-ui-scale)) calc(8px * var(--bandi-ui-scale));
+  margin-left: calc(4px * var(--bandi-ui-scale));
 }
 
 .flagPanel .jobActions .linkButton:disabled {
@@ -663,7 +668,7 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--bandi-ui-scale));
   font-weight: 750;
   color: #f7f7f8;
 }
@@ -671,7 +676,7 @@
 .instrumentStatus {
   margin: 0;
   color: #a1a1aa;
-  font-size: 12px;
+  font-size: calc(12px * var(--bandi-ui-scale));
   line-height: 1.5;
 }
 
@@ -714,13 +719,13 @@
   box-sizing: border-box;
   width: 100%;
   max-width: 100%;
-  min-height: 2.85rem;
-  padding: 0.65rem 1rem;
-  border-radius: 0.55rem;
+  min-height: calc(2.85rem * var(--bandi-ui-scale));
+  padding: calc(0.65rem * var(--bandi-ui-scale)) calc(1rem * var(--bandi-ui-scale));
+  border-radius: calc(0.55rem * var(--bandi-ui-scale));
   border: 1px solid transparent;
   background: rgba(10, 132, 255, 0.18);
   color: #93c5fd;
-  font-size: 1.05rem;
+  font-size: calc(1.05rem * var(--bandi-ui-scale));
   font-weight: 650;
   line-height: 1.2;
   letter-spacing: -0.01em;
@@ -746,7 +751,7 @@
 .instrumentPreviewCanvasWrap {
   box-sizing: border-box;
   flex: 1 1 auto;
-  min-height: min(36vh, 360px);
+  min-height: min(58vh, calc(600px * var(--bandi-ui-scale)));
   width: 100%;
   display: flex;
   align-items: center;
@@ -769,7 +774,7 @@
 .instrumentPreviewMessage {
   margin: 0;
   padding: 14px 10px;
-  font-size: 12px;
+  font-size: calc(12px * var(--bandi-ui-scale));
   line-height: 1.45;
   text-align: center;
   color: #a1a1aa;
@@ -801,7 +806,7 @@
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.06);
   color: #e4e4e7;
-  font-size: 12px;
+  font-size: calc(12px * var(--bandi-ui-scale));
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -820,7 +825,7 @@
 
 .instrumentPreviewPagerLabel {
   min-width: 3.5rem;
-  font-size: 12px;
+  font-size: calc(12px * var(--bandi-ui-scale));
   font-weight: 600;
   text-align: center;
   color: #a1a1aa;
@@ -828,12 +833,12 @@
 }
 
 .reloadNotice {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
+  margin: 0 0 calc(10px * var(--bandi-ui-scale));
+  padding: calc(8px * var(--bandi-ui-scale)) calc(10px * var(--bandi-ui-scale));
+  border-radius: calc(8px * var(--bandi-ui-scale));
   border: 1px solid rgba(113, 113, 122, 0.45);
   background: rgba(39, 39, 42, 0.6);
   color: #a1a1aa;
-  font-size: 11px;
+  font-size: calc(11px * var(--bandi-ui-scale));
   line-height: 1.45;
 }

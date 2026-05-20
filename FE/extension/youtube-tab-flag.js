@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.12.16";
+  const SCRIPT_VERSION = "0.12.18";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -29,8 +29,8 @@
     btn.type = "button";
     btn.textContent = "Bandi — 페이지 새로고침";
     btn.style.cssText =
-      "position:fixed;right:-26px;bottom:68px;z-index:2147483647;padding:10px 14px;" +
-      "border:1px solid #e5e7eb;border-radius:12px;background:#fff;font:600 13px system-ui;cursor:pointer;" +
+      "position:fixed;right:-32px;bottom:85px;z-index:2147483647;padding:12px 18px;" +
+      "border:1px solid #e5e7eb;border-radius:14px;background:#fff;font:600 16px system-ui;cursor:pointer;" +
       "box-shadow:-4px 6px 20px rgba(0,0,0,.15);";
     btn.addEventListener("click", () => location.reload());
     (document.body || document.documentElement).appendChild(btn);
@@ -79,11 +79,18 @@
   const DUCK_HUB_ASSET = S?.DUCK_HUB_ASSET ?? "assets/hub-duck.png";
   const ICON_HUB_LOGO_ASSET = S?.ICON_HUB_LOGO_ASSET ?? "bandi-logo.png";
   const ICON_HUB_FALLBACK_ASSET = S?.ICON_HUB_FALLBACK_ASSET ?? "icons/icon48.png";
-  const DUCK_PEEK_VISIBLE_PX = 80;
-  const DUCK_HUB_WIDTH_PX = 138;
-  const DUCK_HUB_HEIGHT_PX = 150;
-  const ICON_HUB_SIZE_PX = 68;
-  const ICON_PEEK_VISIBLE_PX = 40;
+  const scalePx =
+    typeof S?.scalePx === "function" ? S.scalePx.bind(S) : (n) => Math.round(Number(n) * 1.25);
+  const DUCK_PEEK_VISIBLE_PX = scalePx(80);
+  const DUCK_HUB_WIDTH_PX = scalePx(138);
+  const DUCK_HUB_HEIGHT_PX = scalePx(150);
+  const ICON_HUB_SIZE_PX = scalePx(68);
+  const ICON_PEEK_VISIBLE_PX = scalePx(40);
+  const RING_ITEM_PX = scalePx(48);
+  const RING_RADIUS_PX = scalePx(88);
+  const RING_PAD_PX = scalePx(10);
+  const RING_BLEED_PX = scalePx(14);
+  const DUCK_HUB_ANCHOR_PX = scalePx(36);
   const POPUP_CSS_URL = extUrl("popup.css");
   const OVERRIDES_CSS_URL = extUrl("youtube-flag-overrides.css");
 
@@ -94,19 +101,19 @@
       background:#111114; color:#f7f7f8; box-sizing:border-box; }
     .panel { border-radius:8px; background:#1b1b20; padding:14px; box-sizing:border-box; }
     .field { display:flex; flex-direction:column; gap:8px; }
-    .field span { font-size:12px; color:#d8dae2; font-weight:650; }
-    textarea { width:100%; min-height:82px; border:1px solid #343640; border-radius:8px;
-      background:#15161a; color:#f7f7f8; padding:10px; font:inherit; font-size:13px; box-sizing:border-box; }
-    .actions { display:flex; gap:10px; margin-top:12px; }
-    button { border:0; border-radius:8px; font:inherit; cursor:pointer; }
-    .secondary { flex:1; height:36px; background:#202127; color:#f7f7f8; font-weight:750; }
-    .primary { width:104px; height:36px; background:#f3f4f6; color:#17171b; font-weight:750; }
-    .settingsPanel { display:flex; flex-direction:column; gap:12px; }
-    .toggleRow { display:flex; align-items:center; justify-content:space-between; gap:14px; }
-    .toggleText { display:flex; flex-direction:column; gap:2px; }
-    .toggleText strong { font-size:12px; color:#d8dae2; }
-    .toggleText small { font-size:11px; color:#a6a8b2; }
-    .brandLogo { width:100px; }
+    .field span { font-size:15px; color:#d8dae2; font-weight:650; }
+    textarea { width:100%; min-height:102px; border:1px solid #343640; border-radius:10px;
+      background:#15161a; color:#f7f7f8; padding:12px; font:inherit; font-size:16px; box-sizing:border-box; }
+    .actions { display:flex; gap:12px; margin-top:15px; }
+    button { border:0; border-radius:10px; font:inherit; cursor:pointer; }
+    .secondary { flex:1; height:45px; background:#202127; color:#f7f7f8; font-weight:750; font-size:16px; }
+    .primary { width:130px; height:45px; background:#f3f4f6; color:#17171b; font-weight:750; font-size:16px; }
+    .settingsPanel { display:flex; flex-direction:column; gap:15px; }
+    .toggleRow { display:flex; align-items:center; justify-content:space-between; gap:18px; }
+    .toggleText { display:flex; flex-direction:column; gap:3px; }
+    .toggleText strong { font-size:15px; color:#d8dae2; }
+    .toggleText small { font-size:14px; color:#a6a8b2; }
+    .brandLogo { width:125px; }
   `;
 
   const HUB_PROGRESS_COLOR = "#86efac";
@@ -351,14 +358,14 @@
     const isIcon = flagHubMode === "icon";
     const hubSize = isIcon ? ICON_HUB_SIZE_PX : DUCK_HUB_WIDTH_PX;
     const hubHeight = isIcon ? ICON_HUB_SIZE_PX : DUCK_HUB_HEIGHT_PX;
-    const hubAnchor = isIcon ? ICON_HUB_SIZE_PX / 2 : 36;
-    const itemSize = 40;
-    const radius = 88;
-    const pad = 10;
+    const hubAnchor = isIcon ? ICON_HUB_SIZE_PX / 2 : DUCK_HUB_ANCHOR_PX;
+    const itemSize = RING_ITEM_PX;
+    const radius = RING_RADIUS_PX;
+    const pad = RING_PAD_PX;
     /* 반원 중심(=허브) 기준 왼쪽 호: 위 → 왼 → 아래 */
     const startDeg = 92;
     const endDeg = 268;
-    const bleed = 14;
+    const bleed = RING_BLEED_PX;
     const ringW = pad * 2 + radius + hubSize;
     const ringH = Math.max(pad * 2 + radius * 2 + itemSize + bleed, hubHeight);
     const cx = ringW - pad - hubAnchor;
@@ -372,6 +379,9 @@
     flagRing.style.setProperty("--duck-height", `${DUCK_HUB_HEIGHT_PX}px`);
     flagRing.style.setProperty("--icon-hub-size", `${ICON_HUB_SIZE_PX}px`);
     flagRing.style.setProperty("--icon-peek-visible", `${ICON_PEEK_VISIBLE_PX}px`);
+    flagRing.style.setProperty("--ring-item", `${RING_ITEM_PX}px`);
+    flagRing.style.setProperty("--ring-radius", `${RING_RADIUS_PX}px`);
+    flagRing.style.setProperty("--ring-hub", `${DUCK_HUB_WIDTH_PX}px`);
 
     flagRing.style.setProperty("--hub-core-right", "0px");
     flagRing.style.setProperty(

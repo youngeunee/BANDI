@@ -875,5 +875,49 @@
     watchYouTubePageNavigation,
   };
 
+  function readCurrentPageUrlForRuntime() {
+    try {
+      const panel = getPanelJobUrl();
+      if (panel) {
+        return panel;
+      }
+    } catch {
+      // ignore
+    }
+    const domId = readDomYoutubeVideoId();
+    if (domId) {
+      return buildYoutubeWatchUrl(domId);
+    }
+    try {
+      return window.location.href.split("#")[0] || "";
+    } catch {
+      return "";
+    }
+  }
+
+  if (typeof chrome !== "undefined" && chrome.runtime?.onMessage) {
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message?.type === "BANDI_GET_PAGE_URL") {
+        sendResponse({ url: readCurrentPageUrlForRuntime() });
+        return;
+      }
+      if (message?.type === "BANDI_GET_PAGE_TITLE") {
+        const targetUrl = message.url || readCurrentPageUrlForRuntime();
+        rememberYouTubePageTitle();
+        const title = resolveYoutubeTitleForJobUrl(targetUrl) || null;
+        sendResponse({ title });
+        return;
+      }
+      if (message?.type === "BANDI_RESOLVE_PAGE_TITLE") {
+        void (async () => {
+          const targetUrl = message.url || readCurrentPageUrlForRuntime();
+          const title = (await resolveYoutubeTitleForJobUrlAsync(targetUrl)) || null;
+          sendResponse({ title });
+        })();
+        return true;
+      }
+    });
+  }
+
   global.BandiJobCoordinator = api;
 })(typeof globalThis !== "undefined" ? globalThis : window);

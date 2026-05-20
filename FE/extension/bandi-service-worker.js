@@ -1588,8 +1588,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           await chrome.windows.create({
             url: chrome.runtime.getURL("popup.html"),
             type: "popup",
-            width: 380,
-            height: 560,
+            width: 475,
+            height: 700,
             focused: true,
           });
           sendResponse({ ok: true, fallback: "window" });

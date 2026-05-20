@@ -93,7 +93,7 @@ var BandiInstrumentPdfPreview = (function () {
       (stackRect?.height ?? 0) > 120 ? stackRect.height - reserved : 0;
     const shellInner =
       (shellRect?.height ?? 0) > 160 ? shellRect.height - reserved - 72 : 0;
-    const viewportBudget = Math.max(275, window.innerHeight * 0.4);
+    const viewportBudget = Math.max(440, window.innerHeight * 0.62);
 
     heightBudget = Math.max(
       heightBudget,
@@ -101,7 +101,7 @@ var BandiInstrumentPdfPreview = (function () {
       stackInner,
       shellInner,
       viewportBudget,
-      295,
+      440,
     );
 
     let height = Math.min(maxWidth * (A4_HEIGHT / A4_WIDTH), heightBudget);

@@ -1,5 +1,6 @@
 :root {
-  border-radius: 18px;
+  --bandi-ui-scale: 1.25;
+  border-radius: calc(18px * var(--bandi-ui-scale));
 
   color-scheme: dark;
   font-family:
@@ -21,11 +22,10 @@
   box-sizing: border-box;
 }
 
-
 html,
 body {
-  width: 372px;
-  border-radius: 18px;
+  width: calc(372px * var(--bandi-ui-scale));
+  border-radius: calc(18px * var(--bandi-ui-scale));
   margin: 0;
   overflow: hidden;
   background: transparent;
@@ -35,9 +35,9 @@ body {
 .shell {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  border-radius: 18px;
+  gap: calc(14px * var(--bandi-ui-scale));
+  padding: calc(18px * var(--bandi-ui-scale));
+  border-radius: calc(18px * var(--bandi-ui-scale));
   background: var(--bg);
 }
 
@@ -45,34 +45,33 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: calc(12px * var(--bandi-ui-scale));
 }
 
 .setupWarn {
   margin: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
+  padding: calc(8px * var(--bandi-ui-scale)) calc(10px * var(--bandi-ui-scale));
+  border-radius: calc(10px * var(--bandi-ui-scale));
   border: 1px solid rgba(248, 113, 113, 0.45);
   background: rgba(248, 113, 113, 0.08);
   color: var(--danger);
-  font-size: 0.72rem;
+  font-size: calc(0.72rem * var(--bandi-ui-scale));
   line-height: 1.45;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: calc(12px * var(--bandi-ui-scale));
 }
 
 .brandLogo {
-  width: 100px;
-
+  width: calc(100px * var(--bandi-ui-scale));
 }
 
 .statusMessage {
   margin: 0;
-  font-size: 11px;
+  font-size: calc(11px * var(--bandi-ui-scale));
   line-height: 1.45;
   color: var(--muted);
 }
@@ -80,22 +79,22 @@ body {
 .settingsPanel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: calc(12px * var(--bandi-ui-scale));
 }
 
 .hubModeFieldset {
   margin: 0;
-  padding: 12px;
+  padding: calc(12px * var(--bandi-ui-scale));
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--bandi-ui-scale));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8px * var(--bandi-ui-scale));
 }
 
 .hubModeLegend {
-  padding: 0 4px;
-  font-size: 11px;
+  padding: 0 calc(4px * var(--bandi-ui-scale));
+  font-size: calc(11px * var(--bandi-ui-scale));
   font-weight: 650;
   color: #d8dae2;
 }
@@ -103,8 +102,8 @@ body {
 .hubModeOption {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: calc(8px * var(--bandi-ui-scale));
+  font-size: calc(12px * var(--bandi-ui-scale));
   color: var(--text);
   cursor: pointer;
 }
@@ -117,32 +116,32 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: calc(14px * var(--bandi-ui-scale));
 }
 
 .toggleText {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: calc(2px * var(--bandi-ui-scale));
   min-width: 0;
 }
 
 .toggleText strong {
-  font-size: 12px;
-  line-height: 16px;
+  font-size: calc(12px * var(--bandi-ui-scale));
+  line-height: calc(16px * var(--bandi-ui-scale));
   font-weight: 750;
   color: #d8dae2;
 }
 
 .toggleText small {
-  font-size: 11px;
-  line-height: 15px;
+  font-size: calc(11px * var(--bandi-ui-scale));
+  line-height: calc(15px * var(--bandi-ui-scale));
   color: var(--muted);
 }
 
 .toggle {
-  width: 44px;
-  height: 26px;
+  width: calc(44px * var(--bandi-ui-scale));
+  height: calc(26px * var(--bandi-ui-scale));
   appearance: none;
   -webkit-appearance: none;
   outline: none;
@@ -160,15 +159,15 @@ body {
   content: "";
   position: absolute;
   top: 50%;
-  left: 3px;
-  width: 20px;
-  height: 20px;
+  left: calc(3px * var(--bandi-ui-scale));
+  width: calc(20px * var(--bandi-ui-scale));
+  height: calc(20px * var(--bandi-ui-scale));
   transform: translateY(-50%);
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.92);
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.22),
-    0 8px 18px rgba(0, 0, 0, 0.35);
+    0 calc(8px * var(--bandi-ui-scale)) calc(18px * var(--bandi-ui-scale)) rgba(0, 0, 0, 0.35);
   transition:
     left 160ms cubic-bezier(0.2, 0.9, 0.25, 1),
     background 160ms ease;
@@ -180,27 +179,27 @@ body {
 }
 
 .toggle:checked::after {
-  left: 21px;
+  left: calc(21px * var(--bandi-ui-scale));
   background: #f7f7f8;
 }
 
 .toggle:focus-visible {
-  box-shadow: 0 0 0 3px rgba(138, 160, 255, 0.35);
+  box-shadow: 0 0 0 calc(3px * var(--bandi-ui-scale)) rgba(138, 160, 255, 0.35);
 }
 
 .accountRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  margin-top: 4px;
+  gap: calc(10px * var(--bandi-ui-scale));
+  margin-top: calc(4px * var(--bandi-ui-scale));
 }
 
 .accountStatus {
-  font-size: 11px;
-  line-height: 15px;
+  font-size: calc(11px * var(--bandi-ui-scale));
+  line-height: calc(15px * var(--bandi-ui-scale));
   color: var(--muted);
-  max-width: 12rem;
+  max-width: calc(12rem * var(--bandi-ui-scale));
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -209,27 +208,27 @@ body {
 .accountActions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--bandi-ui-scale));
 }
 
 .panel,
 .jobPanel {
-  border-radius: 8px;
+  border-radius: calc(8px * var(--bandi-ui-scale));
   background: var(--panel);
-  padding: 14px;
+  padding: calc(14px * var(--bandi-ui-scale));
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: calc(8px * var(--bandi-ui-scale));
 }
 
 .field span,
 .jobHeader,
 .statusText {
-  font-size: 12px;
-  line-height: 17px;
+  font-size: calc(12px * var(--bandi-ui-scale));
+  line-height: calc(17px * var(--bandi-ui-scale));
 }
 
 .field span,
@@ -240,17 +239,17 @@ body {
 
 textarea {
   width: 100%;
-  min-height: 82px;
+  min-height: calc(82px * var(--bandi-ui-scale));
   resize: vertical;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--bandi-ui-scale));
   background: #15161a;
   color: var(--text);
-  padding: 10px 11px;
+  padding: calc(10px * var(--bandi-ui-scale)) calc(11px * var(--bandi-ui-scale));
   outline: none;
   font: inherit;
-  font-size: 13px;
-  line-height: 18px;
+  font-size: calc(13px * var(--bandi-ui-scale));
+  line-height: calc(18px * var(--bandi-ui-scale));
 }
 
 textarea:focus {
@@ -263,16 +262,16 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: calc(10px * var(--bandi-ui-scale));
 }
 
 .actions {
-  margin-top: 12px;
+  margin-top: calc(12px * var(--bandi-ui-scale));
 }
 
 button {
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--bandi-ui-scale));
   font: inherit;
   cursor: pointer;
 }
@@ -285,13 +284,13 @@ button:disabled {
 .primary,
 .secondary,
 .iconButton {
-  height: 36px;
-  font-size: 13px;
+  height: calc(36px * var(--bandi-ui-scale));
+  font-size: calc(13px * var(--bandi-ui-scale));
   font-weight: 750;
 }
 
 .primary {
-  width: 104px;
+  width: calc(104px * var(--bandi-ui-scale));
   background: var(--primary);
   color: var(--primary-text);
 }
@@ -303,14 +302,14 @@ button:disabled {
 }
 
 .iconButton {
-  min-width: 44px;
-  padding: 0 10px;
+  min-width: calc(44px * var(--bandi-ui-scale));
+  padding: 0 calc(10px * var(--bandi-ui-scale));
   background: var(--panel-2);
   color: var(--text);
 }
 
 .jobHeader {
-  margin-bottom: 10px;
+  margin-bottom: calc(10px * var(--bandi-ui-scale));
 }
 
 #jobMeta {
@@ -319,7 +318,7 @@ button:disabled {
 }
 
 .progressTrack {
-  height: 8px;
+  height: calc(8px * var(--bandi-ui-scale));
   overflow: hidden;
   border-radius: 999px;
   background: #2b2d35;
@@ -334,8 +333,8 @@ button:disabled {
 }
 
 .statusText {
-  min-height: 34px;
-  margin: 10px 0 12px;
+  min-height: calc(34px * var(--bandi-ui-scale));
+  margin: calc(10px * var(--bandi-ui-scale)) 0 calc(12px * var(--bandi-ui-scale));
   color: var(--muted);
 }
 
@@ -347,7 +346,7 @@ button:disabled {
   padding: 0;
   background: transparent;
   color: #a9b7ff;
-  font-size: 12px;
+  font-size: calc(12px * var(--bandi-ui-scale));
   font-weight: 700;
 }
 
