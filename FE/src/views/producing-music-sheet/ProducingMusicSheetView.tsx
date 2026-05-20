@@ -15,6 +15,7 @@ import styles from "./ProducingMusicSheetView.module.css";
 export type ProducingMusicSheetViewProps = {
   apiBaseUrl?: string | null;
   initialSourceUrl: string;
+  initialTitle?: string;
 };
 
 type Phase = "idle" | "running" | "success" | "error";
@@ -48,7 +49,11 @@ function readAccessToken(): string | null {
   }
 }
 
-export function ProducingMusicSheetView({ apiBaseUrl, initialSourceUrl }: ProducingMusicSheetViewProps) {
+export function ProducingMusicSheetView({
+  apiBaseUrl,
+  initialSourceUrl,
+  initialTitle = "",
+}: ProducingMusicSheetViewProps) {
   const router = useRouter();
   const abortRef = useRef<AbortController | null>(null);
   const userRequestedAbortRef = useRef(false);
@@ -60,6 +65,8 @@ export function ProducingMusicSheetView({ apiBaseUrl, initialSourceUrl }: Produc
     }
     return new URL(t).href;
   }, [initialSourceUrl]);
+
+  const normalizedTitle = useMemo(() => initialTitle.trim(), [initialTitle]);
 
   const base = resolveApiBaseUrl(apiBaseUrl ?? undefined);
 
@@ -102,6 +109,7 @@ export function ProducingMusicSheetView({ apiBaseUrl, initialSourceUrl }: Produc
       const result = await runMusicJobPipeline({
         baseUrl: base,
         sourceUrl: normalizedUrl,
+        title: normalizedTitle || null,
         accessToken: token,
         signal: ac.signal,
         onJobUpdate: (job) => {
@@ -133,7 +141,7 @@ export function ProducingMusicSheetView({ apiBaseUrl, initialSourceUrl }: Produc
         setErrorMessage("요청 처리 중 오류가 발생했습니다.");
       }
     }
-  }, [base, normalizedUrl]);
+  }, [base, normalizedTitle, normalizedUrl]);
 
   useEffect(() => {
     if (!normalizedUrl || !base) {
@@ -167,7 +175,7 @@ export function ProducingMusicSheetView({ apiBaseUrl, initialSourceUrl }: Produc
       <Link href="/" className={styles.backLink}>
         ← 홈으로
       </Link>
-      <h1 className={styles.title}>악보 생성</h1>
+      <h1 className={styles.title}>{normalizedTitle || "악보 생성"}</h1>
       {normalizedUrl ? <p className={styles.urlLine}>{normalizedUrl}</p> : null}
 
       <div className={styles.statusBox} aria-live="polite">

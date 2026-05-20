@@ -21,9 +21,18 @@ import {
 } from "lucide-react";
 
 import {
+  extractYoutubeVideoId,
+  folderSourceHref,
   groupSheetsBySourceUrl,
   type SheetListGroup,
 } from "@/features/my-scores/model/groupSheetsBySourceUrl";
+import {
+  collectPartTypeFilterOptions,
+  filterSheetsByPartType,
+  type PartTypeFilterKey,
+} from "@/features/my-scores/model/sheetInstrument";
+import { FolderYoutubePlayer } from "./FolderYoutubePlayer";
+import { InstrumentFilterDropdown } from "./InstrumentFilterDropdown";
 import { useMyScoresSheetList } from "@/features/my-scores/model/useMyScoresSheetList";
 import { sheetViewerPath, type SheetListItem } from "@/shared/model/mock-sheet-library";
 import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model/useSheetMusicGeneration";
@@ -60,6 +69,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [openFolderKey, setOpenFolderKey] = useState<string | null>(null);
+  const [instrumentFilter, setInstrumentFilter] = useState<PartTypeFilterKey>("ALL");
 
   const visibleSheets = useMemo(
     () => sheets.filter((s) => !removedIds.has(s.id)),
@@ -97,9 +107,19 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
     return next;
   }, [listForView, sortBy]);
 
-  const groupedListForView = useMemo(
-    () => groupSheetsBySourceUrl(sortedListForView),
+  const instrumentFilterOptions = useMemo(
+    () => collectPartTypeFilterOptions(sortedListForView),
     [sortedListForView],
+  );
+
+  const filteredListForView = useMemo(
+    () => filterSheetsByPartType(sortedListForView, instrumentFilter),
+    [sortedListForView, instrumentFilter],
+  );
+
+  const groupedListForView = useMemo(
+    () => groupSheetsBySourceUrl(filteredListForView),
+    [filteredListForView],
   );
 
   const openFolderGroup = useMemo((): Extract<SheetListGroup, { kind: "folder" }> | null => {
@@ -114,9 +134,29 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
     return null;
   }, [groupedListForView, openFolderKey]);
 
+  const folderSourceLinkUrl = useMemo(
+    () => (openFolderGroup ? folderSourceHref(openFolderGroup.sourceUrl) : null),
+    [openFolderGroup],
+  );
+
+  const folderYoutubeVideoId = useMemo(
+    () => (openFolderGroup ? extractYoutubeVideoId(openFolderGroup.sourceUrl) : null),
+    [openFolderGroup],
+  );
+
   useEffect(() => {
     setOpenFolderKey(null);
-  }, [activeTab, searchQuery]);
+  }, [activeTab, searchQuery, instrumentFilter]);
+
+  useEffect(() => {
+    if (instrumentFilter === "ALL") {
+      return;
+    }
+    const stillValid = instrumentFilterOptions.some((opt) => opt.key === instrumentFilter);
+    if (!stillValid) {
+      setInstrumentFilter("ALL");
+    }
+  }, [instrumentFilter, instrumentFilterOptions]);
 
   useEffect(() => {
     if (openFolderKey != null && openFolderGroup == null) {
@@ -167,8 +207,8 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
       setSelectedIds(new Set(openFolderGroup.sheets.map((s) => s.id)));
       return;
     }
-    setSelectedIds(new Set(sortedListForView.map((s) => s.id)));
-  }, [openFolderGroup, sortedListForView]);
+    setSelectedIds(new Set(filteredListForView.map((s) => s.id)));
+  }, [openFolderGroup, filteredListForView]);
 
   const clearSelection = useCallback(() => {
     setSelectedIds(new Set());
@@ -213,10 +253,24 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
     if (!URL.canParse(trimmed)) {
       return;
     }
-    router.push(`${PRODUCING_SHEET_PATH}?url=${encodeURIComponent(trimmed)}`);
+    router.push(`${PRODUCING_SHEET_PATH}?url=${encodeURIComponent(new URL(trimmed).href)}`);
     setUrlInput("");
     setSheetModalOpen(false);
   }, [router, urlInput]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const handoffUrl = params.get("url")?.trim();
+    if (!handoffUrl || !URL.canParse(handoffUrl)) {
+      return;
+    }
+    const handoffTitle = params.get("title")?.trim();
+    const next = new URLSearchParams({ url: new URL(handoffUrl).href });
+    if (handoffTitle) {
+      next.set("title", handoffTitle);
+    }
+    router.replace(`${PRODUCING_SHEET_PATH}?${next.toString()}`);
+  }, [router]);
 
   useEffect(() => {
     if (!sheetModalOpen && !addMenuOpen && !selectMode) {
@@ -350,11 +404,25 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
     <div className={styles.root}>
       <header className={styles.topBar}>
         <div className={styles.topBarStart}>
-          <Link href="/" className={styles.logoLink} aria-label="BANDI 홈">
-            <Image src={bandiLogo} alt="BANDI" priority className={styles.logoImg} />
-          </Link>
+          {openFolderGroup ? (
+            <button
+              type="button"
+              className={styles.topBarBackBtn}
+              onClick={closeFolder}
+              aria-label={SHEET_LIBRARY_COPY.folderBack}
+            >
+              <ChevronLeft size={20} strokeWidth={2} aria-hidden />
+              <span>{SHEET_LIBRARY_COPY.folderBack}</span>
+            </button>
+          ) : (
+            <Link href="/" className={styles.logoLink} aria-label="BANDI 홈">
+              <Image src={bandiLogo} alt="BANDI" priority className={styles.logoImg} />
+            </Link>
+          )}
         </div>
-        <h1 className={styles.pageTitle}>{SHEET_LIBRARY_COPY.title}</h1>
+        <h1 className={styles.pageTitle}>
+          {openFolderGroup ? openFolderGroup.folderTitle : SHEET_LIBRARY_COPY.title}
+        </h1>
         <div className={styles.topActions}>
           <button
             type="button"
@@ -413,7 +481,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
 
       {!isListLoading && visibleSheets.length > 0 ? (
         <div className={styles.sortRow}>
-          <div className={styles.sortRowInner}>
+          <div className={styles.sortRowTop}>
             <div
               className={styles.sortToggle}
               role="group"
@@ -436,6 +504,11 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                 {SHEET_LIBRARY_COPY.sortByTitle}
               </button>
             </div>
+            <InstrumentFilterDropdown
+              value={instrumentFilter}
+              options={instrumentFilterOptions}
+              onChange={setInstrumentFilter}
+            />
           </div>
         </div>
       ) : null}
@@ -508,26 +581,28 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                   : SHEET_LIBRARY_COPY.emptyHiddenDesc}
             </p>
           </div>
+        ) : filteredListForView.length === 0 ? (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>{SHEET_LIBRARY_COPY.emptyInstrumentFilter}</p>
+            <p className={styles.emptyDesc}>{SHEET_LIBRARY_COPY.emptyInstrumentFilterDesc}</p>
+          </div>
         ) : openFolderGroup ? (
           <div className={styles.folderInterior}>
-            <div className={styles.folderInteriorBar}>
-              <button
-                type="button"
-                className={styles.folderBackBtn}
-                onClick={closeFolder}
-                aria-label={SHEET_LIBRARY_COPY.folderBack}
-              >
-                <ChevronLeft size={20} strokeWidth={2} aria-hidden />
-                <span>{SHEET_LIBRARY_COPY.folderBack}</span>
-              </button>
-              <div className={styles.folderInteriorMeta}>
-                <p className={styles.folderInteriorLabel}>{openFolderGroup.folderTitle}</p>
-                <p className={styles.folderInteriorHint}>{openFolderGroup.folderHint}</p>
-              </div>
+            <div className={styles.folderMetaRow}>
+              {!folderYoutubeVideoId && openFolderGroup.folderHint ? (
+                <span className={styles.folderInteriorHint}>{openFolderGroup.folderHint}</span>
+              ) : null}
               <span className={styles.folderInteriorCount}>
                 {SHEET_LIBRARY_COPY.folderItemCount(openFolderGroup.sheets.length)}
               </span>
             </div>
+            {folderYoutubeVideoId && folderSourceLinkUrl ? (
+              <FolderYoutubePlayer
+                videoId={folderYoutubeVideoId}
+                youtubeUrl={folderSourceLinkUrl}
+                title={openFolderGroup.folderTitle}
+              />
+            ) : null}
             <ul className={styles.folderGrid}>
               {openFolderGroup.sheets.map((item) => renderSheetCard(item))}
             </ul>

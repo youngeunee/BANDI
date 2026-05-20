@@ -6,13 +6,20 @@ import { ProducingMusicSheetView } from "@/views/producing-music-sheet";
 export const dynamic = "force-dynamic";
 
 type PageProps = {
-  searchParams: Promise<{ url?: string }>;
+  searchParams: Promise<{ url?: string; title?: string }>;
 };
 
 export default async function ProducingMusicSheetPage({ searchParams }: PageProps) {
   const sp = await searchParams;
   const rawUrl = typeof sp.url === "string" ? sp.url : "";
-  return <ProducingMusicSheetView apiBaseUrl={getBasicUrl()} initialSourceUrl={rawUrl} />;
+  const rawTitle = typeof sp.title === "string" ? sp.title : "";
+  return (
+    <ProducingMusicSheetView
+      apiBaseUrl={getBasicUrl()}
+      initialSourceUrl={rawUrl}
+      initialTitle={rawTitle}
+    />
+  );
 }
 
 export async function generateMetadata(): Promise<Metadata> {

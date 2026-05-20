@@ -115,11 +115,49 @@ function folderHintFromSourceUrl(sourceUrl: string): string {
   }
   try {
     const url = new URL(trimmed);
+    const host = url.hostname.replace(/^www\./i, "");
     const path = `${url.pathname}${url.search}`;
-    const compact = path.length > 42 ? `${path.slice(0, 39)}…` : path;
-    return compact === "/" || compact === "" ? url.hostname : compact;
+    if (path === "/" || path === "") {
+      return host;
+    }
+    const label = `${host}${path}`;
+    return label.length > 56 ? `${label.slice(0, 53)}…` : label;
   } catch {
+    const path = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    if (path.startsWith("/watch")) {
+      const label = `youtube.com${path}`;
+      return label.length > 56 ? `${label.slice(0, 53)}…` : label;
+    }
     return trimmed.length > 48 ? `${trimmed.slice(0, 45)}…` : trimmed;
+  }
+}
+
+/** YouTube `sourceUrl` → 임베드용 video id (`youtube:ID` 정규화 재사용) */
+export function extractYoutubeVideoId(sourceUrl: string): string | null {
+  const key = normalizeSourceUrlForGroup(sourceUrl);
+  if (!key.startsWith("youtube:")) {
+    return null;
+  }
+  const id = key.slice("youtube:".length).trim();
+  return id.length > 0 ? id : null;
+}
+
+/** 폴더 출처 URL — 표시는 `folderHint`, 클릭은 전체 YouTube 링크 */
+export function folderSourceHref(sourceUrl: string): string | null {
+  const trimmed = sourceUrl.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    return new URL(trimmed).toString();
+  } catch {
+    if (trimmed.startsWith("/watch")) {
+      return `https://www.youtube.com${trimmed}`;
+    }
+    if (trimmed.startsWith("watch")) {
+      return `https://www.youtube.com/${trimmed}`;
+    }
+    return null;
   }
 }
 

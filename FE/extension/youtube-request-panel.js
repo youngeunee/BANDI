@@ -50,6 +50,9 @@ var BandiYoutubeRequestPanel = (function () {
         ? hrefOverride
         : bridge.getWatchUrl(),
     );
+    if (!BandiJobCoordinator.isAcceptableJobUrl(href)) {
+      return;
+    }
     bridge.setLastHref(href);
     refs.sourceUrlInput.value = href;
     BandiJobCoordinator.rememberYouTubePageTitle();
@@ -113,13 +116,10 @@ var BandiYoutubeRequestPanel = (function () {
     refs.jobPanel.hidden = false;
     refs.jobPanel.classList.toggle("isError", status === "FAILED");
     refs.jobLabel.textContent = view.label;
-    refs.jobMeta.textContent =
-      bridge.getCurrentJobId() == null
-        ? "작업 -"
-        : BandiJobCoordinator.formatJobDisplayLabel(
-            bridge.getCurrentJobId(),
-            bridge.getCurrentJobTitle(),
-          );
+    refs.jobMeta.textContent = BandiJobCoordinator.formatJobMetaLabel(
+      bridge.getCurrentJobId(),
+      bridge.getCurrentJobTitle(),
+    );
     if (refs.progressBar) {
       refs.progressBar.style.width = `${view.progress}%`;
       refs.progressBar.style.background = bridge.hubProgressColor;
@@ -231,18 +231,18 @@ var BandiYoutubeRequestPanel = (function () {
       return;
     }
 
-    syncSourceUrlFromPage();
-    const sourceUrl = BandiJobCoordinator.resolveYoutubeJobUrl(
+    const sourceUrl = BandiJobCoordinator.normalizeJobUrl(
       refs.sourceUrlInput.value.trim(),
-      bridge.getWatchUrl(),
     );
-    refs.sourceUrlInput.value = sourceUrl;
     if (!sourceUrl) {
       refs.jobPanel.hidden = false;
       void renderJob("FAILED", { message: "음악 URL을 입력해 주세요." });
       return;
     }
-    if (!BandiJobCoordinator.isAcceptableJobUrl(sourceUrl)) {
+    if (
+      !BandiJobCoordinator.isAcceptableJobUrl(sourceUrl) ||
+      !BandiJobCoordinator.extractYoutubeVideoId(sourceUrl)
+    ) {
       refs.jobPanel.hidden = false;
       void renderJob("FAILED", {
         message:
@@ -251,13 +251,31 @@ var BandiYoutubeRequestPanel = (function () {
       return;
     }
 
+    let panelTitle = "";
+    try {
+      const titleRes = await bridge.sendExtensionMessage("BANDI_RESOLVE_TITLE_FOR_URL", {
+        url: sourceUrl,
+        tabId:
+          typeof bridge.getTabId === "function" ? await bridge.getTabId() : undefined,
+      });
+      if (titleRes?.ok && typeof titleRes.title === "string") {
+        panelTitle = titleRes.title.trim();
+      }
+    } catch {
+      // oEmbed·탭 조회 실패 시 제목 없이 생성 (백엔드·UI 폴백)
+    }
+    if (panelTitle) {
+      const videoId = BandiJobCoordinator.extractYoutubeVideoId(sourceUrl);
+      if (videoId) {
+        BandiJobCoordinator.cacheTitleForVideoId(videoId, panelTitle);
+      }
+    }
+
     submitting = true;
     setSubmitDisabled(true);
     jobAutoDownloadHandledForId = null;
     bridge.setCurrentJobId(null);
-    bridge.setCurrentJobTitle(
-      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl) || null,
-    );
+    bridge.setCurrentJobTitle(panelTitle || null);
     bridge.setCurrentJobStatus("PENDING");
     bridge.setGenerationUiActive(true);
     bridge.setJobStartedAtMs(Date.now());
@@ -270,14 +288,14 @@ var BandiYoutubeRequestPanel = (function () {
     bridge.startProgressAnimation();
     void renderJob("PENDING", { message: "작업을 생성하고 있습니다." });
 
-    const videoTitle =
-      bridge.getCurrentJobTitle() ||
-      BandiJobCoordinator.resolveYoutubeTitleForJobUrl(sourceUrl);
+    const tabId =
+      typeof bridge.getTabId === "function" ? await bridge.getTabId() : null;
     chrome.runtime.sendMessage(
       {
         type: "BANDI_CREATE_JOB",
         url: sourceUrl,
-        title: videoTitle || undefined,
+        title: panelTitle || undefined,
+        tabId: tabId ?? undefined,
       },
       (response) => {
         submitting = false;
@@ -300,6 +318,11 @@ var BandiYoutubeRequestPanel = (function () {
         }
 
         bridge.setCurrentJobId(response.jobId ?? null);
+        const responseTitle =
+          typeof response.title === "string" ? response.title.trim() : "";
+        if (responseTitle) {
+          bridge.setCurrentJobTitle(responseTitle);
+        }
         if (bridge.getCurrentJobId() == null) {
           bridge.finishSheetGeneration();
           void renderJob("PENDING", { message: "작업이 시작되었습니다." });

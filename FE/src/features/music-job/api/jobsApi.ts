@@ -82,14 +82,20 @@ function parseJobResponse(payload: unknown): JobResponseDto {
 export async function createMusicJob(args: {
   baseUrl: string;
   sourceUrl: string;
+  title?: string | null;
   accessToken?: string | null;
   signal?: AbortSignal;
 }): Promise<JobCreateResponseDto> {
   const url = joinApiBaseAndPath(args.baseUrl, JOBS_BASE);
+  const body: { url: string; title?: string } = { url: args.sourceUrl };
+  const trimmedTitle = args.title?.trim();
+  if (trimmedTitle) {
+    body.title = trimmedTitle;
+  }
   const res = await fetch(url, {
     method: "POST",
     headers: buildHeaders(args.accessToken ?? null, { "Content-Type": "application/json" }),
-    body: JSON.stringify({ url: args.sourceUrl }),
+    body: JSON.stringify(body),
     cache: "no-store",
     signal: args.signal,
   });

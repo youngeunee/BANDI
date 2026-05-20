@@ -207,7 +207,8 @@
         return u.pathname.length > 1;
       }
       if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com") {
-        if (u.searchParams.has("v")) return true;
+        const videoId = u.searchParams.get("v")?.trim();
+        if (videoId) return true;
         if (u.pathname.startsWith("/shorts/") && u.pathname.length > "/shorts/".length) {
           return true;
         }
@@ -259,41 +260,82 @@
     if (title) titleByVideoId[videoId] = title;
   }
 
+  function cacheTitleForVideoId(videoId, title) {
+    const id = String(videoId ?? "").trim();
+    const trimmed = String(title ?? "").trim();
+    if (!id || isGenericYoutubeTitle(trimmed)) return;
+    titleByVideoId[id] = trimmed;
+  }
+
   /**
-   * 전송 URL 결정 — 입력란(탭 URL 이벤트)과 location.href 불일치 시
-   * chrome.tabs.onUpdated 로 동기화된 입력값을 우선합니다.
+   * Job 생성 URL.
+   * 패널 입력(사용자가 보는 URL)을 우선하고, SPA로 영상만 바뀐 경우에만 live(videoId 불일치)를 씁니다.
    */
   function resolveYoutubeJobUrl(inputUrl, livePageUrl) {
     const normalizedInput = normalizeJobUrl(inputUrl);
     const normalizedLive = normalizeJobUrl(livePageUrl);
     const inputOk = isAcceptableJobUrl(normalizedInput);
     const liveOk = isAcceptableJobUrl(normalizedLive);
-    if (!inputOk && !liveOk) return normalizedInput;
-    if (!inputOk) return normalizedLive;
-    if (!liveOk) return normalizedInput;
-
-    const inputId = extractYoutubeVideoId(normalizedInput);
-    const liveId = extractYoutubeVideoId(normalizedLive);
-    if (inputId && liveId) {
-      if (inputId === liveId) return normalizedLive;
+    if (inputOk && liveOk) {
+      const inputId = extractYoutubeVideoId(normalizedInput);
+      const liveId = extractYoutubeVideoId(normalizedLive);
+      if (inputId && liveId && inputId !== liveId) {
+        return normalizedLive;
+      }
       return normalizedInput;
     }
-    return normalizedLive || normalizedInput;
+    if (inputOk) {
+      return normalizedInput;
+    }
+    if (liveOk) {
+      return normalizedLive;
+    }
+    return normalizedInput || normalizedLive;
+  }
+
+  /** API 전송용 — videoId 기준 watch URL (start_radio 등 부가 쿼리 제거) */
+  function toCanonicalYoutubeWatchUrl(url) {
+    const id = extractYoutubeVideoId(normalizeJobUrl(url));
+    if (id) {
+      return buildYoutubeWatchUrl(id);
+    }
+    return normalizeJobUrl(url);
   }
 
   function readYoutubeVideoTitleForUrl(expectedUrl) {
-    const expectedId = extractYoutubeVideoId(normalizeJobUrl(expectedUrl));
-    if (!expectedId) return readYoutubeVideoTitle();
+    const normalized = normalizeJobUrl(expectedUrl);
+    const expectedId = extractYoutubeVideoId(normalized);
+    if (expectedId && titleByVideoId[expectedId]) {
+      return titleByVideoId[expectedId];
+    }
+    if (!expectedId) {
+      return readYoutubeVideoTitle();
+    }
+    try {
+      const ogUrl = document.querySelector('meta[property="og:url"]')?.content;
+      const ogTitle = document.querySelector('meta[property="og:title"]')?.content;
+      if (ogUrl && ogTitle) {
+        const ogId = extractYoutubeVideoId(normalizeJobUrl(ogUrl));
+        if (ogId === expectedId) {
+          const fromOg = String(ogTitle)
+            .replace(/\s*-\s*YouTube\s*$/i, "")
+            .trim();
+          if (!isGenericYoutubeTitle(fromOg)) {
+            return fromOg;
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
     const pageId = extractYoutubeVideoId(getYouTubePageUrl());
     if (pageId && pageId !== expectedId) {
       return "";
     }
     try {
-      const ogUrl = document.querySelector('meta[property="og:url"]')?.content;
       const canonical = document.querySelector('link[rel="canonical"]')?.href;
-      for (const raw of [ogUrl, canonical]) {
-        if (!raw) continue;
-        const metaId = extractYoutubeVideoId(normalizeJobUrl(raw));
+      if (canonical) {
+        const metaId = extractYoutubeVideoId(normalizeJobUrl(canonical));
         if (metaId && metaId !== expectedId) {
           return "";
         }
@@ -301,7 +343,8 @@
     } catch {
       /* ignore */
     }
-    return readYoutubeVideoTitle();
+    const title = readYoutubeVideoTitle();
+    return isGenericYoutubeTitle(title) ? "" : title;
   }
 
   function resolveYoutubeTitleForJobUrl(jobUrl) {
@@ -312,7 +355,57 @@
     return readYoutubeVideoTitleForUrl(jobUrl);
   }
 
-  /** SPA 이동 시에도 location.href 우선 (canonical은 갱신이 늦을 수 있음) */
+  /** SPA·메타 태그 갱신 전에 빈 제목이 나올 수 있어 짧게 재시도합니다 */
+  async function resolveYoutubeTitleForJobUrlAsync(jobUrl, opts = {}) {
+    const attempts = typeof opts.attempts === "number" ? opts.attempts : 24;
+    const intervalMs = typeof opts.intervalMs === "number" ? opts.intervalMs : 200;
+    for (let i = 0; i < attempts; i++) {
+      rememberYouTubePageTitle();
+      const title = resolveYoutubeTitleForJobUrl(jobUrl);
+      if (title) {
+        return title;
+      }
+      if (i < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, intervalMs));
+      }
+    }
+    return "";
+  }
+
+  function buildYoutubeWatchUrl(videoId) {
+    const id = String(videoId ?? "").trim();
+    if (!id) return "";
+    return normalizeJobUrl(`https://www.youtube.com/watch?v=${id}`);
+  }
+
+  function isGenericYoutubeTitle(title) {
+    const t = String(title ?? "").trim();
+    return (
+      t === "" ||
+      /^YouTube(\s+Music)?$/i.test(t) ||
+      /^youtube\.com$/i.test(t)
+    );
+  }
+
+  /** SPA 이동 직후 location·canonical 보다 먼저 바뀌는 DOM·플레이어 소스 */
+  function readDomYoutubeVideoId() {
+    try {
+      const flexy = document.querySelector("ytd-watch-flexy");
+      const flexyId = flexy?.getAttribute?.("video-id");
+      if (flexyId) return flexyId;
+      const shorts = document.querySelector("ytd-shorts[video-id], ytd-shorts");
+      const shortsId = shorts?.getAttribute?.("video-id");
+      if (shortsId) return shortsId;
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
+  /**
+   * 현재 재생 영상 URL.
+   * SPA 이동 직후 주소창·tab.url 이 이전 영상인 경우 DOM video-id 를 우선합니다.
+   */
   function getYouTubePageUrl() {
     let href = "";
     try {
@@ -331,7 +424,13 @@
     } catch {
       /* cross-origin top */
     }
-    return normalizeJobUrl(href);
+    const normalizedHref = normalizeJobUrl(href);
+    const domId = readDomYoutubeVideoId();
+    const locId = extractYoutubeVideoId(normalizedHref);
+    if (domId && (!locId || domId !== locId)) {
+      return buildYoutubeWatchUrl(domId);
+    }
+    return normalizedHref;
   }
 
   /** 유튜브 SPA·history 변경 감지 */
@@ -452,21 +551,38 @@
     return "작업";
   }
 
+  /** 패널 상단 메타 — jobId 없이 생성 중일 때도 제목 표시 */
+  function formatJobMetaLabel(jobId, title) {
+    const trimmed = String(title ?? "").trim();
+    if (trimmed) {
+      return trimmed.length > 56 ? `${trimmed.slice(0, 55)}…` : trimmed;
+    }
+    return formatJobDisplayLabel(jobId, null);
+  }
+
   function readYoutubeVideoTitle() {
     try {
       const og = document.querySelector('meta[property="og:title"]');
       if (og?.content) {
         return String(og.content).replace(/\s*-\s*YouTube\s*$/i, "").trim();
       }
-      const heading = document.querySelector(
-        "h1.ytd-watch-metadata yt-formatted-string, h1 yt-formatted-string.ytd-watch-metadata",
-      );
-      if (heading?.textContent) {
-        return heading.textContent.trim();
+      const selectors = [
+        "h1.ytd-watch-metadata yt-formatted-string",
+        "h1 yt-formatted-string.ytd-watch-metadata",
+        "ytd-watch-metadata #title yt-formatted-string",
+        "#title yt-formatted-string",
+        "yt-formatted-string#video-title",
+      ];
+      for (const sel of selectors) {
+        const heading = document.querySelector(sel);
+        if (heading?.textContent?.trim()) {
+          return heading.textContent.trim();
+        }
       }
-      return String(document.title || "")
+      const fromDoc = String(document.title || "")
         .replace(/\s*-\s*YouTube\s*$/i, "")
         .trim();
+      return isGenericYoutubeTitle(fromDoc) ? "" : fromDoc;
     } catch {
       return "";
     }
@@ -481,6 +597,7 @@
     MAX_JOB_DURATION_SECONDS,
     isJobCancelledForId,
     formatJobDisplayLabel,
+    formatJobMetaLabel,
     readYoutubeVideoTitle,
     STORAGE_KEYS,
     JOB_LOCAL_KEYS,
@@ -499,9 +616,15 @@
     isAcceptableJobUrl,
     extractYoutubeVideoId,
     rememberYouTubePageTitle,
+    cacheTitleForVideoId,
     resolveYoutubeJobUrl,
+    toCanonicalYoutubeWatchUrl,
+    buildYoutubeWatchUrl,
+    isGenericYoutubeTitle,
     readYoutubeVideoTitleForUrl,
     resolveYoutubeTitleForJobUrl,
+    resolveYoutubeTitleForJobUrlAsync,
+    readDomYoutubeVideoId,
     getYouTubePageUrl,
     watchYouTubePageNavigation,
   };

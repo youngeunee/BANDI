@@ -131,6 +131,18 @@
     return location.href.split("#")[0];
   }
 
+  function getTabId() {
+    return new Promise((resolve) => {
+      try {
+        chrome.tabs.getCurrent((tab) => {
+          resolve(tab?.id ?? null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
   function injectPaperListbox(listbox) {
     listbox.querySelectorAll("[data-bandi-menu-item]").forEach((n) => n.remove());
 
@@ -153,20 +165,41 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const url = getWatchUrl();
-        const title =
-          typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.resolveYoutubeTitleForJobUrl
-            ? BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url)
-            : readYoutubeVideoTitle();
-        chrome.runtime.sendMessage(
-          { type: "BANDI_CREATE_JOB", url, title: title || undefined },
-          (response) => {
-          const err = chrome.runtime.lastError;
-          if (err || !response?.ok) {
-            console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+        void (async () => {
+          const url = BandiJobCoordinator.toCanonicalYoutubeWatchUrl(
+            BandiJobCoordinator.resolveYoutubeJobUrl("", getWatchUrl()),
+          );
+          let title = "";
+          if (
+            typeof BandiJobCoordinator !== "undefined" &&
+            BandiJobCoordinator.resolveYoutubeTitleForJobUrlAsync
+          ) {
+            title = await BandiJobCoordinator.resolveYoutubeTitleForJobUrlAsync(url);
+          } else if (
+            typeof BandiJobCoordinator !== "undefined" &&
+            BandiJobCoordinator.resolveYoutubeTitleForJobUrl
+          ) {
+            title = BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url) || "";
           }
-          },
-        );
+          if (!title) {
+            title = readYoutubeVideoTitle();
+          }
+          const tabId = await getTabId();
+          chrome.runtime.sendMessage(
+            {
+              type: "BANDI_CREATE_JOB",
+              url,
+              title: title || undefined,
+              tabId: tabId ?? undefined,
+            },
+            (response) => {
+              const err = chrome.runtime.lastError;
+              if (err || !response?.ok) {
+                console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+              }
+            },
+          );
+        })();
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
       true,
@@ -201,20 +234,41 @@
       (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const url = getWatchUrl();
-        const title =
-          typeof BandiJobCoordinator !== "undefined" && BandiJobCoordinator.resolveYoutubeTitleForJobUrl
-            ? BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url)
-            : readYoutubeVideoTitle();
-        chrome.runtime.sendMessage(
-          { type: "BANDI_CREATE_JOB", url, title: title || undefined },
-          (response) => {
-          const err = chrome.runtime.lastError;
-          if (err || !response?.ok) {
-            console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+        void (async () => {
+          const url = BandiJobCoordinator.toCanonicalYoutubeWatchUrl(
+            BandiJobCoordinator.resolveYoutubeJobUrl("", getWatchUrl()),
+          );
+          let title = "";
+          if (
+            typeof BandiJobCoordinator !== "undefined" &&
+            BandiJobCoordinator.resolveYoutubeTitleForJobUrlAsync
+          ) {
+            title = await BandiJobCoordinator.resolveYoutubeTitleForJobUrlAsync(url);
+          } else if (
+            typeof BandiJobCoordinator !== "undefined" &&
+            BandiJobCoordinator.resolveYoutubeTitleForJobUrl
+          ) {
+            title = BandiJobCoordinator.resolveYoutubeTitleForJobUrl(url) || "";
           }
-          },
-        );
+          if (!title) {
+            title = readYoutubeVideoTitle();
+          }
+          const tabId = await getTabId();
+          chrome.runtime.sendMessage(
+            {
+              type: "BANDI_CREATE_JOB",
+              url,
+              title: title || undefined,
+              tabId: tabId ?? undefined,
+            },
+            (response) => {
+              const err = chrome.runtime.lastError;
+              if (err || !response?.ok) {
+                console.warn("[Bandi]", err?.message || response?.error || "악보 생성 요청 실패");
+              }
+            },
+          );
+        })();
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       },
       true,

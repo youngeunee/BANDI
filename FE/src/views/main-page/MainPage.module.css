@@ -50,6 +50,27 @@
   min-width: 0;
 }
 
+.topBarBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.3rem 0.4rem 0.3rem 0.15rem;
+  border: none;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--blue);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topBarBackBtn:hover {
+  background: var(--blue-fill);
+}
+
 .logoLink {
   display: flex;
   flex-shrink: 0;
@@ -72,13 +93,16 @@
   letter-spacing: -0.02em;
   text-align: center;
   color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .topActions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.15rem;
+  gap: 0.35rem;
 }
 
 .iconBtn {
@@ -193,9 +217,25 @@
 
 .sortRow {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.65rem;
   padding: 1.1rem 0.85rem 0.45rem;
+}
+
+.sortRowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+}
+
+.sortRowSecondary {
+  display: flex;
+  justify-content: center;
 }
 
 .sortToggle {
@@ -476,13 +516,39 @@
   letter-spacing: -0.01em;
 }
 
-.folderInteriorHint {
-  margin: 0.12rem 0 0;
+.folderMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin: 0 0 0.85rem;
+  padding: 0 0.15rem;
+  min-width: 0;
+}
+
+.folderMetaRow:has(.folderInteriorHint) {
+  justify-content: space-between;
+}
+
+.folderInteriorHint,
+.folderInteriorLink {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
   font-size: 0.72rem;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.folderInteriorLink {
+  color: var(--blue-bright);
+  text-decoration: none;
+}
+
+.folderInteriorLink:hover {
+  text-decoration: underline;
 }
 
 .folderInteriorCount {

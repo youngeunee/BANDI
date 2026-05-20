@@ -37,6 +37,7 @@ export type MusicJobPipelineResult = {
 export async function runMusicJobPipeline(args: {
   baseUrl: string;
   sourceUrl: string;
+  title?: string | null;
   accessToken?: string | null;
   signal?: AbortSignal;
   onJobUpdate?: (job: JobResponseDto) => void;
@@ -44,6 +45,7 @@ export async function runMusicJobPipeline(args: {
   const { jobId } = await createMusicJob({
     baseUrl: args.baseUrl,
     sourceUrl: args.sourceUrl,
+    title: args.title,
     accessToken: args.accessToken,
     signal: args.signal,
   });

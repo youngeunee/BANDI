@@ -217,6 +217,18 @@
     return BandiJobCoordinator.getYouTubePageUrl();
   }
 
+  function getTabId() {
+    return new Promise((resolve) => {
+      try {
+        chrome.tabs.getCurrent((tab) => {
+          resolve(tab?.id ?? null);
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
   function rememberPageHref(hrefOverride) {
     BandiYoutubeRequestPanel.syncSourceUrlFromPage(hrefOverride);
   }
@@ -712,6 +724,7 @@
       iconUrl: ICON_URL,
       hubProgressColor: HUB_PROGRESS_COLOR,
       getWatchUrl,
+      getTabId,
       getLastHref: () => lastHref,
       setLastHref: (href) => {
         lastHref = href;
@@ -1007,11 +1020,17 @@
   }
 
   function onNavigate(nextHref) {
-    const href =
+    const liveNow = BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
+    const fromEvent =
       typeof nextHref === "string" && nextHref.length > 0
         ? BandiJobCoordinator.normalizeJobUrl(nextHref)
-        : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
-    if (href === lastHref) return;
+        : "";
+    const href = BandiJobCoordinator.isAcceptableJobUrl(fromEvent)
+      ? fromEvent
+      : liveNow;
+    if (!href || href === lastHref) {
+      return;
+    }
     rememberPageHref(href);
   }
 
