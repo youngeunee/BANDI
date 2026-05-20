@@ -4,7 +4,7 @@ function trimTrailingSlash(url: string): string {
 
 /**
  * API·OAuth 공통 베이스 URL (`FE/.env`의 `BASE_URL`).
- * `next.config.ts` `env`로 클라이언트 번들에도 주입됩니다.
+ * 서버(SSR)·`FE/.env`·배포 컨테이너 런타임 `BASE_URL`에서 읽습니다.
  *
  * Chrome 확장(`FE/extension`)은 이 값을 읽지 않습니다.
  */

@@ -3,10 +3,11 @@ import withPWAInit from "@ducanh2912/next-pwa";
 
 const baseConfig: NextConfig = {
   output: "standalone",
-  /** `BASE_URL` 하나로 서버·클라이언트 공통 (NEXT_PUBLIC_* 불필요) */
-  env: {
-    BASE_URL: process.env.BASE_URL ?? "",
-  },
+  /**
+   * `BASE_URL`은 빌드 시점에 번들에 박지 않습니다.
+   * (과거 `env: { BASE_URL }` 는 docker build 시 값이 비어 운영에서 apiBaseUrl 이 사라지는 원인이었음)
+   * 런타임: compose `BASE_URL`, 로컬: `FE/.env`
+   */
 };
 
 /**
