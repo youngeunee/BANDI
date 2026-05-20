@@ -487,12 +487,14 @@
     currentJobId = null;
     currentJobStatus = null;
     currentJobStage = null;
+    currentJobProgressMax = 0;
     jobStartedAtMs = null;
     lastJobPollTick = null;
     initTrackStatesIdle();
   }
 
   let currentJobStage = null;
+  let currentJobProgressMax = 0;
 
   function getJobProgressContext() {
     const elapsedSec =
@@ -503,6 +505,7 @@
       elapsedSec,
       pollTick: lastJobPollTick,
       pipelineStage: currentJobStage,
+      progressMax: currentJobProgressMax,
     };
   }
 
@@ -885,6 +888,10 @@
       setCurrentJobStage: (stage) => {
         currentJobStage = stage ? String(stage) : null;
       },
+      setCurrentJobProgressMax: (value) => {
+        currentJobProgressMax =
+          typeof value === "number" && Number.isFinite(value) ? Math.max(0, value) : 0;
+      },
       getTrackStates: () => trackStates,
       setTrackStatesFromStorage: (tracks) => {
         trackStates =
@@ -1151,6 +1158,7 @@
             changes[K.activeJobUrl] ||
             changes[K.activeJobStatus] ||
             changes[K.activeJobStage] ||
+            changes[K.activeJobProgressMax] ||
             changes[K.activeJobMessage] ||
             changes[K.activeJobCancelled] ||
             changes[K.activeJobPollTick] ||

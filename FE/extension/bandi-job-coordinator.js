@@ -34,6 +34,8 @@
     /** YouTube 영상 제목 — UI에 작업 번호 대신 표시 */
     activeJobTitle: "activeJobTitle",
     activeJobOutputs: "activeJobOutputs",
+    /** UI 진행률 하한 — 단계·애니메이션 전환 시 막대가 뒤로 가지 않도록 */
+    activeJobProgressMax: "activeJobProgressMax",
     /** 사용자 중단 시 해당 jobId — 폴링이 서버 상태로 덮어쓰지 않도록 함 */
     activeJobCancelled: "activeJobCancelled",
   };
@@ -185,9 +187,14 @@
   }
 
   /** API·AI/worker 응답이 잠깐 이전 단계를 주어도 UI가 뒤로 가지 않도록 */
-  function advancePipelineStage(prevStage, nextStage) {
-    const prev = normalizePipelineStage(prevStage);
-    const next = normalizePipelineStage(nextStage);
+  function advancePipelineStage(prevStage, nextStage, jobStatus) {
+    const job = normalizeStatus(jobStatus);
+    let prev = normalizePipelineStage(prevStage);
+    let next = normalizePipelineStage(nextStage);
+    if (prev === "DONE" && job !== "DONE") prev = "";
+    if (prev === "FAILED" && job !== "FAILED") prev = "";
+    if (next === "DONE" && job !== "DONE") next = "";
+    if (next === "FAILED" && job !== "FAILED") next = "";
     if (!next) return prev || "";
     if (!prev) return next;
     if (next === "FAILED" || next === "DONE") return next;
@@ -197,6 +204,15 @@
     if (prevIdx < 0) return next;
     if (nextIdx < 0) return prev;
     return nextIdx >= prevIdx ? next : prev;
+  }
+
+  function sanitizePipelineStageForJobStatus(stage, jobStatus) {
+    const normalized = normalizePipelineStage(stage);
+    const status = normalizeStatus(jobStatus);
+    if (!normalized) return "";
+    if (normalized === "DONE" && status !== "DONE") return "";
+    if (normalized === "FAILED" && status !== "FAILED") return "";
+    return normalized;
   }
 
   function mergeTrackStates(prevTracks, nextTracks) {
@@ -374,10 +390,36 @@
     );
   }
 
+  /** 파이프라인 단계·경과 시간 애니메이션·저장된 최대값 중 가장 큰 진행률 */
+  function resolveInProgressProgress(normalized, instId, details, pipelineStage, stageMeta) {
+    const view = STATUS_VIEW[normalized] || STATUS_VIEW.PENDING;
+    const candidates = [view.progress];
+    if (pipelineStage && stageMeta) {
+      const stageProgress = computePipelineProgress(pipelineStage, instId, {
+        pollTick: details.pollTick,
+      });
+      candidates.push(stageProgress ?? stageMeta.progress);
+    }
+    if (IN_PROGRESS_STATUSES.includes(normalized)) {
+      candidates.push(
+        computeAnimatedProgress(normalized, {
+          instId,
+          elapsedSec: details.elapsedSec,
+          pollTick: details.pollTick,
+        }),
+      );
+    }
+    if (typeof details.progressMax === "number" && Number.isFinite(details.progressMax)) {
+      candidates.push(details.progressMax);
+    }
+    return Math.min(99, Math.max(...candidates));
+  }
+
   function getTrackView(instId, status, details = {}) {
     const normalized = normalizeStatus(status);
-    const pipelineStage = normalizePipelineStage(
+    const pipelineStage = sanitizePipelineStageForJobStatus(
       details.pipelineStage || details.trackStage,
+      normalized,
     );
     const stageMeta = pipelineStageMeta(pipelineStage);
     const hint = instrumentStageHint(instId, pipelineStage);
@@ -391,27 +433,20 @@
       return { ...view, progress: view.progress, text: hint || view.text };
     }
 
+    const view = STATUS_VIEW[normalized] || STATUS_VIEW.PENDING;
+    let label = view.label;
+    let text = hint || view.text;
+
     if (pipelineStage && stageMeta) {
-      const stageProgress = computePipelineProgress(pipelineStage, instId, {
-        pollTick: details.pollTick,
-      });
-      return {
-        label: stageMeta.label,
-        progress: stageProgress ?? stageMeta.progress,
-        text: hint || stageMeta.text,
-      };
+      label = stageMeta.label;
+      text = hint || stageMeta.text;
     }
 
-    const view = STATUS_VIEW[normalized] || STATUS_VIEW.PENDING;
-    let progress = view.progress;
-    if (IN_PROGRESS_STATUSES.includes(normalized)) {
-      progress = computeAnimatedProgress(normalized, {
-        instId,
-        elapsedSec: details.elapsedSec,
-        pollTick: details.pollTick,
-      });
-    }
-    return { ...view, progress, text: hint || view.text };
+    const progress = IN_PROGRESS_STATUSES.includes(normalized)
+      ? resolveInProgressProgress(normalized, instId, details, pipelineStage, stageMeta)
+      : view.progress;
+
+    return { label, progress, text };
   }
 
   function truncateMessage(message, maxLen = 320) {
@@ -771,7 +806,10 @@
 
   function getJobView(status, details = {}) {
     const normalized = normalizeStatus(status);
-    const pipelineStage = normalizePipelineStage(details.pipelineStage);
+    const pipelineStage = sanitizePipelineStageForJobStatus(
+      details.pipelineStage,
+      normalized,
+    );
     const stageMeta = pipelineStageMeta(pipelineStage);
     const view = STATUS_VIEW[normalized] || {
       label: status || "대기 중",
@@ -788,15 +826,16 @@
       if (!details.message) {
         text = stageMeta.text;
       }
-      progress =
-        computePipelineProgress(pipelineStage, null, {
-          pollTick: details.pollTick,
-        }) ?? stageMeta.progress;
-    } else if (IN_PROGRESS_STATUSES.includes(normalized)) {
-      progress = computeAnimatedProgress(normalized, {
-        elapsedSec: details.elapsedSec,
-        pollTick: details.pollTick,
-      });
+    }
+
+    if (IN_PROGRESS_STATUSES.includes(normalized)) {
+      progress = resolveInProgressProgress(
+        normalized,
+        null,
+        details,
+        pipelineStage,
+        stageMeta,
+      );
     }
 
     if (
@@ -884,6 +923,7 @@
     normalizePipelineStage,
     pipelineStageIndex,
     advancePipelineStage,
+    sanitizePipelineStageForJobStatus,
     mergeTrackStates,
     pipelineStageMeta,
     deriveTrackStatus,

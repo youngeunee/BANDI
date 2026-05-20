@@ -346,6 +346,7 @@ var BandiYoutubeRequestPanel = (function () {
       [K.activeJobTitle]: null,
       [K.activeJobPollTick]: null,
       [K.activeJobStage]: null,
+      [K.activeJobProgressMax]: 0,
     });
 
     if (!local[K.activeJobId]) {
@@ -371,6 +372,13 @@ var BandiYoutubeRequestPanel = (function () {
     bridge.setCurrentJobStatus(local[K.activeJobStatus] || "PENDING");
     if (typeof bridge.setCurrentJobStage === "function") {
       bridge.setCurrentJobStage(local[K.activeJobStage] || null);
+    }
+    if (typeof bridge.setCurrentJobProgressMax === "function") {
+      bridge.setCurrentJobProgressMax(
+        typeof local[K.activeJobProgressMax] === "number"
+          ? local[K.activeJobProgressMax]
+          : 0,
+      );
     }
     bridge.setJobStartedAtMs(
       typeof local[K.activeJobStartedAt] === "number"
@@ -404,6 +412,10 @@ var BandiYoutubeRequestPanel = (function () {
         message,
         elapsedSec,
         pipelineStage: local[K.activeJobStage] || null,
+        progressMax:
+          typeof local[K.activeJobProgressMax] === "number"
+            ? local[K.activeJobProgressMax]
+            : 0,
       });
     }
 

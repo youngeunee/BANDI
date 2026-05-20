@@ -468,7 +468,7 @@ public class MusicJobService {
             case PROCESSING -> "STARTED";
             default -> null;
         };
-        return latestPipelineStage(aiStage, workerStage, fallback);
+        return latestPipelineStage(job.getStatus(), aiStage, workerStage, fallback);
     }
 
     private int pipelineStageRank(String stage) {
@@ -479,8 +479,8 @@ public class MusicJobService {
         return PIPELINE_STAGE_ORDER.indexOf(normalized);
     }
 
-    /** AI·worker 중 더 진행된 단계만 반환 — 이전 단계로 되돌아가는 현상 방지 */
-    private String latestPipelineStage(String... candidates) {
+    /** AI·worker 중 더 진행된 단계만 반환 — worker stage=DONE 은 job 완료 전에는 무시 */
+    private String latestPipelineStage(JobStatus jobStatus, String... candidates) {
         String best = null;
         int bestRank = -1;
         for (String candidate : candidates) {
@@ -488,6 +488,12 @@ public class MusicJobService {
                 continue;
             }
             String normalized = candidate.trim().toUpperCase(Locale.ROOT);
+            if ("DONE".equals(normalized) && jobStatus != JobStatus.DONE) {
+                continue;
+            }
+            if ("FAILED".equals(normalized) && jobStatus != JobStatus.FAILED) {
+                continue;
+            }
             int rank = pipelineStageRank(normalized);
             if (rank > bestRank) {
                 bestRank = rank;

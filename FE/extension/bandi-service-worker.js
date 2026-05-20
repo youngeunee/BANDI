@@ -220,10 +220,13 @@ async function pollAndPersistActiveJob() {
       [K.activeJobTitle]: null,
       [K.activeJobStage]: null,
       [K.activeJobTracks]: null,
+      [K.activeJobStartedAt]: null,
+      [K.activeJobProgressMax]: 0,
     });
     const coalescedStage = C.advancePipelineStage(
       prevSnapshot[K.activeJobStage],
       pipelineStage,
+      status,
     );
     const tracks = C.mergeTrackStates(
       prevSnapshot[K.activeJobTracks],
@@ -236,6 +239,21 @@ async function pollAndPersistActiveJob() {
     const nextTitle = mergeJobTitle(prevSnapshot[K.activeJobTitle], payload?.title);
     const outputs =
       payload?.outputs && typeof payload.outputs === "object" ? payload.outputs : null;
+    const startedAt = prevSnapshot[K.activeJobStartedAt];
+    const elapsedSec =
+      typeof startedAt === "number" && startedAt > 0
+        ? Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+        : undefined;
+    const prevProgressMax = Number(prevSnapshot[K.activeJobProgressMax]) || 0;
+    const jobView = C.getJobView(status, {
+      pipelineStage: coalescedStage || null,
+      pollTick: Date.now(),
+      progressMax: prevProgressMax,
+      elapsedSec,
+    });
+    const nextProgressMax = C.TERMINAL_STATUSES.includes(status)
+      ? jobView.progress
+      : Math.max(prevProgressMax, jobView.progress);
     await chrome.storage.local.set({
       [K.activeJobTracks]: tracks,
       [K.activeJobStatus]: status,
@@ -243,6 +261,7 @@ async function pollAndPersistActiveJob() {
       [K.activeJobMessage]: payload?.errorMessage || null,
       [K.activeJobTitle]: nextTitle,
       [K.activeJobOutputs]: outputs,
+      [K.activeJobProgressMax]: nextProgressMax,
       [K.activeJobResultPdfUrl]:
         status === "DONE"
           ? payload?.s3Url ||
