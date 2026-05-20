@@ -61,8 +61,11 @@ public class JobController {
     private final ResourcePatternResolver resourcePatternResolver;
 
     @PostMapping
-    public ResponseEntity<JobCreateResponse> create(@Valid @RequestBody JobCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(musicJobService.create(request));
+    public ResponseEntity<JobCreateResponse> create(
+            @Valid @RequestBody JobCreateRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(musicJobService.create(request, principal));
     }
 
     @GetMapping("/{jobId}")

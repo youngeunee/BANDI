@@ -24,6 +24,8 @@
     activeJobUrl: "activeJobUrl",
     activeJobTracks: "activeJobTracks",
     activeJobStatus: "activeJobStatus",
+    /** RunPod AI pipeline stage (예: TRANSCRIBING_PARTS) */
+    activeJobStage: "activeJobStage",
     activeJobMessage: "activeJobMessage",
     activeJobResultPdfUrl: "activeJobResultPdfUrl",
     /** 매 폴링마다 갱신 — UI storage.onChanged 강제 트리거용 */
@@ -71,6 +73,191 @@
 
   const PROGRESS_STAGES = ["PENDING", "DOWNLOADING", "PROCESSING"];
 
+  /** bandi_api/pipeline.py · worker stage 이름 */
+  const PIPELINE_STAGE_ORDER = [
+    "QUEUED",
+    "STARTED",
+    "FETCHING_SOURCE_MP3",
+    "SEPARATING_STEMS",
+    "ANALYZING_RHYTHM",
+    "TRANSCRIBING_PARTS",
+    "QUANTIZING_PARTS_TO_GRID",
+    "BUILDING_ARRANGEMENT_INPUT",
+    "GENERATING_PIANO",
+    "EXPORTING_SCORES",
+    "FINALIZING",
+    "UPLOADING_RESULT",
+    "DONE",
+  ];
+
+  const PIPELINE_STAGE_META = {
+    QUEUED: { label: "대기열", progress: 6, text: "작업이 대기 중입니다." },
+    STARTED: { label: "시작", progress: 10, text: "악보 생성을 준비하고 있습니다." },
+    FETCHING_SOURCE_MP3: {
+      label: "음원 받는 중",
+      progress: 22,
+      text: "YouTube에서 오디오를 받고 있습니다.",
+    },
+    SEPARATING_STEMS: {
+      label: "스템 분리",
+      progress: 34,
+      text: "보컬·반주 스템을 분리하고 있습니다.",
+    },
+    ANALYZING_RHYTHM: {
+      label: "리듬 분석",
+      progress: 44,
+      text: "템포와 박자를 분석하고 있습니다.",
+    },
+    TRANSCRIBING_PARTS: {
+      label: "악기별 전사",
+      progress: 58,
+      text: "드럼·기타·베이스 악보를 만들고 있습니다.",
+    },
+    QUANTIZING_PARTS_TO_GRID: {
+      label: "박자 맞춤",
+      progress: 72,
+      text: "파트를 그리드에 맞추고 있습니다.",
+    },
+    BUILDING_ARRANGEMENT_INPUT: {
+      label: "편곡 준비",
+      progress: 78,
+      text: "편곡 입력을 준비하고 있습니다.",
+    },
+    GENERATING_PIANO: {
+      label: "피아노 생성",
+      progress: 86,
+      text: "피아노 파트를 생성하고 있습니다.",
+    },
+    EXPORTING_SCORES: {
+      label: "악보보내기",
+      progress: 93,
+      text: "PDF 악보를 만드는 중입니다.",
+    },
+    FINALIZING: {
+      label: "마무리",
+      progress: 97,
+      text: "결과를 정리하고 있습니다.",
+    },
+    UPLOADING_RESULT: {
+      label: "업로드",
+      progress: 99,
+      text: "결과를 저장하고 있습니다.",
+    },
+    DONE: { label: "완료", progress: 100, text: "악보가 준비되었습니다." },
+    FAILED: { label: "실패", progress: 100, text: "작업에 실패했습니다." },
+  };
+
+  const TRANSCRIBING_BAND_IDS = ["drums", "guitar1", "guitar2", "bass"];
+
+  const INSTRUMENT_STAGE_HINTS = {
+    drums: {
+      TRANSCRIBING_PARTS: "드럼 악보 전사 중",
+      EXPORTING_SCORES: "드럼 PDF 생성 중",
+    },
+    guitar1: {
+      TRANSCRIBING_PARTS: "멜로디(기타1) 전사 중",
+      EXPORTING_SCORES: "기타1 PDF 생성 중",
+    },
+    guitar2: {
+      TRANSCRIBING_PARTS: "코드(기타2) 전사 중",
+      EXPORTING_SCORES: "기타2 PDF 생성 중",
+    },
+    bass: {
+      TRANSCRIBING_PARTS: "베이스 악보 전사 중",
+      EXPORTING_SCORES: "베이스 PDF 생성 중",
+    },
+    piano: {
+      GENERATING_PIANO: "피아노 악보 생성 중",
+      EXPORTING_SCORES: "피아노 PDF 생성 중",
+    },
+  };
+
+  function normalizePipelineStage(stage) {
+    const raw = String(stage ?? "").trim().toUpperCase();
+    return raw || "";
+  }
+
+  function pipelineStageMeta(stage) {
+    return PIPELINE_STAGE_META[normalizePipelineStage(stage)] || null;
+  }
+
+  function deriveTrackStatus(instId, overallStatus, pipelineStage) {
+    const overall = normalizeStatus(overallStatus);
+    const stage = normalizePipelineStage(pipelineStage);
+
+    if (TERMINAL_STATUSES.includes(overall)) {
+      return overall;
+    }
+    if (stage === "FAILED") {
+      return "FAILED";
+    }
+
+    if (stage === "GENERATING_PIANO") {
+      return instId === "piano" ? "PROCESSING" : "DONE";
+    }
+    if (stage === "TRANSCRIBING_PARTS") {
+      return instId === "piano" ? "PENDING" : "PROCESSING";
+    }
+    if (
+      stage === "QUANTIZING_PARTS_TO_GRID" ||
+      stage === "BUILDING_ARRANGEMENT_INPUT"
+    ) {
+      return instId === "piano" ? "PENDING" : "DONE";
+    }
+    if (
+      stage === "EXPORTING_SCORES" ||
+      stage === "FINALIZING" ||
+      stage === "UPLOADING_RESULT"
+    ) {
+      return "PROCESSING";
+    }
+    if (
+      stage === "FETCHING_SOURCE_MP3" ||
+      stage === "SEPARATING_STEMS" ||
+      stage === "ANALYZING_RHYTHM" ||
+      stage === "QUEUED" ||
+      stage === "STARTED"
+    ) {
+      return "PENDING";
+    }
+    return overall;
+  }
+
+  function computePipelineProgress(pipelineStage, instId, options = {}) {
+    const meta = pipelineStageMeta(pipelineStage);
+    if (!meta) return null;
+    let progress = meta.progress;
+    const stage = normalizePipelineStage(pipelineStage);
+    const tick = Number(options.pollTick) || 0;
+    const jitter = tick ? ((tick % 4000) / 4000) * 2 : 0;
+
+    if (stage === "TRANSCRIBING_PARTS" && instId) {
+      const idx = TRANSCRIBING_BAND_IDS.indexOf(instId);
+      if (idx >= 0) {
+        progress = Math.min(68, meta.progress + idx * 3 + jitter);
+      } else if (instId === "piano") {
+        progress = 20;
+      }
+    } else if (stage === "GENERATING_PIANO" && instId === "piano") {
+      progress = Math.min(92, meta.progress + jitter);
+    } else if (
+      (stage === "EXPORTING_SCORES" ||
+        stage === "FINALIZING" ||
+        stage === "UPLOADING_RESULT") &&
+      instId
+    ) {
+      const idx = INSTRUMENT_TRACK_IDS.indexOf(instId);
+      progress = Math.min(99, meta.progress + (idx >= 0 ? idx * 0.4 : 0) + jitter);
+    }
+
+    return Math.min(99, Math.round(progress));
+  }
+
+  function instrumentStageHint(instId, pipelineStage) {
+    const stage = normalizePipelineStage(pipelineStage);
+    return INSTRUMENT_STAGE_HINTS[instId]?.[stage] || null;
+  }
+
   function easeInOutQuad(t) {
     return t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
   }
@@ -115,16 +302,24 @@
 
   function tracksFromJobPayload(payload) {
     const overall = normalizeStatus(payload?.status);
+    const pipelineStage = normalizePipelineStage(payload?.stage);
     const message = payload?.errorMessage || undefined;
     const apiTracks =
       payload?.tracks || payload?.instrumentTracks || payload?.stemStatuses || null;
     const tracks = {};
     for (const id of INSTRUMENT_TRACK_IDS) {
       const fromApi = apiTracks?.[id];
-      const rawStatus =
-        typeof fromApi === "string" ? fromApi : fromApi?.status || overall;
+      const derived = deriveTrackStatus(id, overall, pipelineStage);
+      const useStageDerived =
+        pipelineStage && IN_PROGRESS_STATUSES.includes(overall);
+      const rawStatus = useStageDerived
+        ? derived
+        : typeof fromApi === "string"
+          ? fromApi
+          : fromApi?.status || derived || overall;
       tracks[id] = {
         status: normalizeStatus(rawStatus),
+        pipelineStage: pipelineStage || null,
         errorMessage:
           typeof fromApi === "object" && fromApi?.errorMessage
             ? fromApi.errorMessage
@@ -144,6 +339,32 @@
 
   function getTrackView(instId, status, details = {}) {
     const normalized = normalizeStatus(status);
+    const pipelineStage = normalizePipelineStage(
+      details.pipelineStage || details.trackStage,
+    );
+    const stageMeta = pipelineStageMeta(pipelineStage);
+    const hint = instrumentStageHint(instId, pipelineStage);
+
+    if (normalized === "DONE") {
+      const view = STATUS_VIEW.DONE;
+      return { ...view, progress: view.progress, text: hint || view.text };
+    }
+    if (normalized === "FAILED") {
+      const view = STATUS_VIEW.FAILED;
+      return { ...view, progress: view.progress, text: hint || view.text };
+    }
+
+    if (pipelineStage && stageMeta) {
+      const stageProgress = computePipelineProgress(pipelineStage, instId, {
+        pollTick: details.pollTick,
+      });
+      return {
+        label: stageMeta.label,
+        progress: stageProgress ?? stageMeta.progress,
+        text: hint || stageMeta.text,
+      };
+    }
+
     const view = STATUS_VIEW[normalized] || STATUS_VIEW.PENDING;
     let progress = view.progress;
     if (IN_PROGRESS_STATUSES.includes(normalized)) {
@@ -153,7 +374,7 @@
         pollTick: details.pollTick,
       });
     }
-    return { ...view, progress };
+    return { ...view, progress, text: hint || view.text };
   }
 
   function truncateMessage(message, maxLen = 320) {
@@ -508,12 +729,34 @@
 
   function getJobView(status, details = {}) {
     const normalized = normalizeStatus(status);
+    const pipelineStage = normalizePipelineStage(details.pipelineStage);
+    const stageMeta = pipelineStageMeta(pipelineStage);
     const view = STATUS_VIEW[normalized] || {
       label: status || "대기 중",
       progress: 8,
       text: "상태를 기다리는 중입니다.",
     };
+
+    let label = view.label;
     let text = details.message ? formatJobMessage(details.message) : view.text;
+    let progress = view.progress;
+
+    if (pipelineStage && stageMeta && IN_PROGRESS_STATUSES.includes(normalized)) {
+      label = stageMeta.label;
+      if (!details.message) {
+        text = stageMeta.text;
+      }
+      progress =
+        computePipelineProgress(pipelineStage, null, {
+          pollTick: details.pollTick,
+        }) ?? stageMeta.progress;
+    } else if (IN_PROGRESS_STATUSES.includes(normalized)) {
+      progress = computeAnimatedProgress(normalized, {
+        elapsedSec: details.elapsedSec,
+        pollTick: details.pollTick,
+      });
+    }
+
     if (
       IN_PROGRESS_STATUSES.includes(normalized) &&
       typeof details.elapsedSec === "number" &&
@@ -521,18 +764,8 @@
     ) {
       text = `${text} (${details.elapsedSec}초 경과)`;
     }
-    let progress = view.progress;
-    if (IN_PROGRESS_STATUSES.includes(normalized)) {
-      progress = computeAnimatedProgress(normalized, {
-        elapsedSec: details.elapsedSec,
-        pollTick: details.pollTick,
-      });
-    }
-    return {
-      label: view.label,
-      progress,
-      text,
-    };
+
+    return { label, progress, text };
   }
 
   function isJobCancelledForId(cancelledId, jobId) {
@@ -604,6 +837,13 @@
     STATUS_VIEW,
     TRACK_PROGRESS_OFFSET,
     STAGE_PROGRESS,
+    PIPELINE_STAGE_ORDER,
+    PIPELINE_STAGE_META,
+    normalizePipelineStage,
+    pipelineStageMeta,
+    deriveTrackStatus,
+    computePipelineProgress,
+    instrumentStageHint,
     computeAnimatedProgress,
     buildInitialJobTracks,
     normalizeStatus,

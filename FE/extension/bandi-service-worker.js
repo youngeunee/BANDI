@@ -11,6 +11,8 @@ const SYNC_API_BASE_KEY = "apiBaseUrl";
 const POLL_INTERVAL_MS = 10000;
 const JOB_PDF_DOWNLOADED_ID_KEY = "bandiJobPdfDownloadedId";
 const JOB_DOWNLOAD_CLAIM_KEY = "bandiJobDownloadClaim";
+/** 동일 job 완료 처리(library+다운로드) 중복 방지 */
+const jobCompletionInFlight = new Set();
 const BANDI_ACCESS_TOKEN_KEY = "bandiAccessToken";
 const LEGACY_GOOGLE_TOKEN_KEY = "googleAccessToken";
 const BACKEND_USER_META_KEY = "bandiBackendUserMeta";
@@ -212,6 +214,7 @@ async function pollAndPersistActiveJob() {
     }
     pollFailureCount = 0;
     const status = C.normalizeStatus(payload?.status);
+    const pipelineStage = C.normalizePipelineStage(payload?.stage);
     const tracks = C.tracksFromJobPayload(payload);
     const prevSnapshot = await chrome.storage.local.get({
       [K.activeJobStatus]: null,
@@ -224,6 +227,7 @@ async function pollAndPersistActiveJob() {
     await chrome.storage.local.set({
       [K.activeJobTracks]: tracks,
       [K.activeJobStatus]: status,
+      [K.activeJobStage]: pipelineStage || null,
       [K.activeJobMessage]: payload?.errorMessage || null,
       [K.activeJobTitle]: nextTitle,
       [K.activeJobOutputs]: outputs,
@@ -446,7 +450,7 @@ async function readResponsePayload(response) {
   return text ? JSON.parse(text) : null;
 }
 
-async function createJob(sourceUrl, title) {
+async function createJob(sourceUrl, title, token) {
   const base = await getResolvedApiBaseUrl();
   const body = { url: sourceUrl };
   const trimmedTitle = String(title ?? "").trim();
@@ -455,7 +459,7 @@ async function createJob(sourceUrl, title) {
   }
   const response = await fetch(buildApiUrl(base, "/api/v1/jobs"), {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...authHeaders(token) },
     body: JSON.stringify(body),
   });
   const payload = await readResponsePayload(response);
@@ -763,10 +767,24 @@ async function maybeAutoDownloadJobResult(jobId, payload, token) {
   }
 }
 
-async function handleJobCompleted(jobId, payload) {
-  const token = await getBandiAccessToken();
+async function handleJobCompleted(jobId, payload, options = {}) {
+  const completionKey = String(jobId);
+  if (jobCompletionInFlight.has(completionKey)) {
+    return { ok: true, skipped: true, reason: "completion_in_flight" };
+  }
+  jobCompletionInFlight.add(completionKey);
+  try {
+    return await handleJobCompletedInner(jobId, payload, options);
+  } finally {
+    jobCompletionInFlight.delete(completionKey);
+  }
+}
 
-  if (token) {
+async function handleJobCompletedInner(jobId, payload, options = {}) {
+  const token = await getBandiAccessToken();
+  const skipLibrary = Boolean(options.skipLibrary);
+
+  if (token && !skipLibrary) {
     try {
       const registered = await registerJobScoresForUser(jobId, token);
       const label = await getStoredJobLabel(jobId);
@@ -777,6 +795,9 @@ async function handleJobCompleted(jobId, payload) {
       console.warn("[Bandi] account save failed", msg);
       notify("Bandi", `내 계정 저장 실패: ${msg}`);
     }
+  } else if (token && skipLibrary) {
+    const label = await getStoredJobLabel(jobId);
+    notify("Bandi", `이미 저장된 악보 — 다운로드만 진행 (${label})`);
   }
 
   return maybeAutoDownloadJobResult(jobId, payload, token);
@@ -1348,7 +1369,8 @@ async function runCreateJobFromUrl(url, options = {}, tabId) {
       [K.activeJobTitle]: initialTitle,
     });
   }
-  const payload = await createJob(trimmed, resolvedTitle);
+  const token = await getBandiAccessToken();
+  const payload = await createJob(trimmed, resolvedTitle, token);
   const jobId = payload?.jobId ?? null;
   if (jobId) {
     const base = await getResolvedApiBaseUrl();
@@ -1359,26 +1381,49 @@ async function runCreateJobFromUrl(url, options = {}, tabId) {
       // keep base
     }
     const label = C.formatJobDisplayLabel(jobId, initialTitle);
+    const reused = Boolean(payload?.reused);
+    const immediateDone = reused && C.normalizeStatus(payload?.status) === "DONE";
+    const skipLibrary = Boolean(payload?.skipLibrarySave);
+    const initialTracks = immediateDone
+      ? C.tracksFromJobPayload({ status: "DONE" })
+      : C.buildInitialJobTracks();
     await chrome.storage.local.set({
       [K.activeJobId]: jobId,
       [K.activeJobUrl]: trimmed,
       [K.activeJobTitle]: initialTitle,
-      [K.activeJobTracks]: C.buildInitialJobTracks(),
-      [K.activeJobStatus]: "PENDING",
+      [K.activeJobTracks]: initialTracks,
+      [K.activeJobStatus]: immediateDone ? "DONE" : "PENDING",
       [K.activeJobMessage]: null,
-      [K.activeJobResultPdfUrl]: null,
+      [K.activeJobResultPdfUrl]: immediateDone
+        ? buildApiUrl(base, `/api/v1/jobs/${jobId}/result.pdf`)
+        : null,
       [K.activeJobStartedAt]: Date.now(),
       [K.activeJobCancelled]: null,
       [JOB_PDF_DOWNLOADED_ID_KEY]: null,
     });
-    pollFailureCount = 0;
-    pollFailureJobId = jobId;
-    startJobPolling();
-    notify("Bandi", `작업 시작 (${label}) · API ${apiHost}`);
+    if (immediateDone) {
+      stopJobPolling();
+      notify(
+        "Bandi",
+        skipLibrary
+          ? `기존 악보 재사용 — 다운로드만 (${label}) · API ${apiHost}`
+          : `기존 악보 재사용 — 저장·다운로드 (${label}) · API ${apiHost}`,
+      );
+      void handleJobCompleted(
+        jobId,
+        { status: "DONE", url: trimmed, title: initialTitle },
+        { skipLibrary },
+      );
+    } else {
+      pollFailureCount = 0;
+      pollFailureJobId = jobId;
+      startJobPolling();
+      notify("Bandi", `작업 시작 (${label}) · API ${apiHost}`);
+    }
     if (!initialTitle && tabId != null) {
       void refreshActiveJobTitleFromTab(jobId, tabId, trimmed);
     }
-    return { jobId, title: initialTitle };
+    return { jobId, title: initialTitle, reused: immediateDone };
   }
   const err = new Error("작업 응답에 jobId가 없습니다.");
   notify("Bandi", err.message);

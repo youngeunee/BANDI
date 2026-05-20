@@ -2,6 +2,9 @@ export type JobStatusDto = "PENDING" | "DOWNLOADING" | "PROCESSING" | "DONE" | "
 
 export type JobCreateResponseDto = {
   jobId: number;
+  reused?: boolean;
+  skipLibrarySave?: boolean;
+  status?: JobStatusDto;
 };
 
 export type JobResponseDto = {

@@ -42,13 +42,33 @@ export async function runMusicJobPipeline(args: {
   signal?: AbortSignal;
   onJobUpdate?: (job: JobResponseDto) => void;
 }): Promise<MusicJobPipelineResult> {
-  const { jobId } = await createMusicJob({
+  const created = await createMusicJob({
     baseUrl: args.baseUrl,
     sourceUrl: args.sourceUrl,
     title: args.title,
     accessToken: args.accessToken,
     signal: args.signal,
   });
+  const jobId = created.jobId;
+
+  if (created.reused && created.status === "DONE") {
+    const token = args.accessToken?.trim();
+    if (token && !created.skipLibrarySave) {
+      await saveMusicJobScoresToLibrary({
+        baseUrl: args.baseUrl,
+        jobId,
+        accessToken: token,
+        signal: args.signal,
+      });
+    }
+    const { downloadUrl } = await fetchMusicJobResultPresignedUrl({
+      baseUrl: args.baseUrl,
+      jobId,
+      accessToken: args.accessToken,
+      signal: args.signal,
+    });
+    return { jobId, downloadUrl };
+  }
 
   const deadline = Date.now() + MAX_WAIT_MS;
 

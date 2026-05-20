@@ -476,25 +476,32 @@
     generationUiActive = false;
     currentJobId = null;
     currentJobStatus = null;
+    currentJobStage = null;
     jobStartedAtMs = null;
     lastJobPollTick = null;
     initTrackStatesIdle();
   }
+
+  let currentJobStage = null;
 
   function getJobProgressContext() {
     const elapsedSec =
       typeof jobStartedAtMs === "number" && jobStartedAtMs > 0
         ? Math.max(0, Math.floor((Date.now() - jobStartedAtMs) / 1000))
         : 0;
-    return { elapsedSec, pollTick: lastJobPollTick };
+    return {
+      elapsedSec,
+      pollTick: lastJobPollTick,
+      pipelineStage: currentJobStage,
+    };
   }
 
   function getTrackView(instId, status) {
-    return BandiJobCoordinator.getTrackView(
-      instId,
-      status,
-      getJobProgressContext(),
-    );
+    const state = trackStates[instId] || {};
+    return BandiJobCoordinator.getTrackView(instId, status, {
+      ...getJobProgressContext(),
+      pipelineStage: state.pipelineStage || currentJobStage,
+    });
   }
 
   function refreshInProgressBars() {
@@ -864,6 +871,10 @@
       setCurrentJobStatus: (status) => {
         currentJobStatus = status;
       },
+      getCurrentJobStage: () => currentJobStage,
+      setCurrentJobStage: (stage) => {
+        currentJobStage = stage ? String(stage) : null;
+      },
       getTrackStates: () => trackStates,
       setTrackStatesFromStorage: (tracks) => {
         trackStates =
@@ -1129,6 +1140,7 @@
             changes[K.activeJobTracks] ||
             changes[K.activeJobUrl] ||
             changes[K.activeJobStatus] ||
+            changes[K.activeJobStage] ||
             changes[K.activeJobMessage] ||
             changes[K.activeJobCancelled] ||
             changes[K.activeJobPollTick] ||

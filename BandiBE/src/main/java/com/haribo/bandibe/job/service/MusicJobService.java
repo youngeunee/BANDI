@@ -5,6 +5,7 @@ import com.haribo.bandibe.job.domain.JobStatus;
 import com.haribo.bandibe.job.domain.MusicJob;
 import com.haribo.bandibe.job.domain.ScoreResult;
 import com.haribo.bandibe.job.dto.AiJobStatusResponse;
+import com.haribo.bandibe.auth.security.UserPrincipal;
 import com.haribo.bandibe.job.dto.JobCreateRequest;
 import com.haribo.bandibe.job.dto.JobCreateResponse;
 import com.haribo.bandibe.job.dto.JobResponse;
@@ -16,16 +17,21 @@ import com.haribo.bandibe.job.repository.MusicJobRepository;
 import com.haribo.bandibe.job.repository.ScoreResultRepository;
 import com.haribo.bandibe.file.dto.S3ObjectContent;
 import com.haribo.bandibe.file.service.S3PresignedFileService;
+import com.haribo.bandibe.job.support.JobOutputFileNames;
 import com.haribo.bandibe.job.support.JobOutputPdfResolver;
 import com.haribo.bandibe.job.support.JobOutputsCodec;
 import com.haribo.bandibe.job.support.JobOutputsScoreResultSync;
+import com.haribo.bandibe.job.support.JobSourceKeyResolver;
 import com.haribo.bandibe.job.support.StemOutputKeyResolver;
+import com.haribo.bandibe.score.repository.UserDownloadedScoreRepository;
 import com.haribo.bandibe.job.worker.WorkerJobClient;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import org.springframework.data.domain.PageRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -42,22 +48,83 @@ public class MusicJobService {
 
     private final MusicJobRepository musicJobRepository;
     private final ScoreResultRepository scoreResultRepository;
+    private final UserDownloadedScoreRepository userDownloadedScoreRepository;
     private final WorkerJobClient workerJobClient;
     private final AiJobClient aiJobClient;
     private final S3PresignedFileService s3PresignedFileService;
 
     @Transactional
-    public JobCreateResponse create(JobCreateRequest request) {
-        String url = normalizeUrl(request.url());
+    public JobCreateResponse create(JobCreateRequest request, UserPrincipal principal) {
+        String url = JobSourceKeyResolver.normalizeJobUrl(normalizeUrl(request.url()));
         validateHttpUrl(url, "INVALID_JOB_URL", "Only valid HTTP/HTTPS music URLs are allowed.");
 
         String title = normalizeNullable(request.title());
-        MusicJob job = musicJobRepository.save(
-                title != null ? MusicJob.pending(url, title) : MusicJob.pending(url)
-        );
+
+        Optional<MusicJob> reusable = findReusableCompletedJob(url);
+        if (reusable.isPresent()) {
+            MusicJob existing = reusable.get();
+            boolean skipLibrary = userAlreadyHasSource(principal, url);
+            return new JobCreateResponse(existing.getId(), true, skipLibrary, JobStatus.DONE);
+        }
+
+        MusicJob job = title != null ? MusicJob.pending(url, title) : MusicJob.pending(url);
+        musicJobRepository.save(job);
         submitToWorkerAfterCommit(job.getId(), url, title);
 
-        return new JobCreateResponse(job.getId());
+        return new JobCreateResponse(job.getId(), false, false, JobStatus.PENDING);
+    }
+
+    private Optional<MusicJob> findReusableCompletedJob(String normalizedUrl) {
+        if (!StringUtils.hasText(normalizedUrl)) {
+            return Optional.empty();
+        }
+        String lookupKey = JobSourceKeyResolver.resolveSourceKey(normalizedUrl);
+        String videoId = JobSourceKeyResolver.extractYoutubeVideoId(normalizedUrl);
+        if (StringUtils.hasText(videoId)) {
+            Optional<MusicJob> byVideo = musicJobRepository
+                    .findByStatusAndYoutubeVideoId(JobStatus.DONE, videoId, PageRequest.of(0, 50))
+                    .stream()
+                    .filter(candidate -> lookupKey.equals(JobSourceKeyResolver.resolveSourceKey(candidate.getUrl())))
+                    .filter(this::hasReusableScoreOutputs)
+                    .findFirst();
+            if (byVideo.isPresent()) {
+                return byVideo;
+            }
+        }
+        Optional<MusicJob> byExactUrl = musicJobRepository
+                .findFirstByStatusAndUrlOrderByUpdatedAtDesc(JobStatus.DONE, normalizedUrl)
+                .filter(this::hasReusableScoreOutputs);
+        if (byExactUrl.isPresent()) {
+            return byExactUrl;
+        }
+        return musicJobRepository.findTop100ByStatusOrderByUpdatedAtDesc(JobStatus.DONE).stream()
+                .filter(candidate -> lookupKey.equals(JobSourceKeyResolver.resolveSourceKey(candidate.getUrl())))
+                .filter(this::hasReusableScoreOutputs)
+                .findFirst();
+    }
+
+    private boolean hasReusableScoreOutputs(MusicJob job) {
+        if (job.getStatus() != JobStatus.DONE) {
+            return false;
+        }
+        Map<String, String> outputs = JobOutputsCodec.deserialize(job.getOutputsJson());
+        if (JobOutputsCodec.resolvePrimaryResultUrl(job.getS3Url(), outputs) != null) {
+            return true;
+        }
+        return scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()).stream()
+                .anyMatch(result -> JobOutputFileNames.isPdfOutputEntry(result.getOutputKey(), result.getS3Url()));
+    }
+
+    private boolean userAlreadyHasSource(UserPrincipal principal, String normalizedUrl) {
+        if (principal == null || !StringUtils.hasText(normalizedUrl)) {
+            return false;
+        }
+        Long userId = principal.getId();
+        String videoId = JobSourceKeyResolver.extractYoutubeVideoId(normalizedUrl);
+        if (StringUtils.hasText(videoId)) {
+            return userDownloadedScoreRepository.existsByUser_IdAndYoutubeVideoId(userId, videoId);
+        }
+        return userDownloadedScoreRepository.existsByUser_IdAndSourceUrlOrJobUrl(userId, normalizedUrl);
     }
 
     @Transactional
@@ -65,7 +132,11 @@ public class MusicJobService {
         MusicJob job = findJob(jobId);
         synchronizeWorkerStatus(job, false);
         refreshStemOutputsIfMissing(job);
-        return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
+        return JobResponse.from(
+                job,
+                scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()),
+                resolvePipelineStage(job)
+        );
     }
 
     /**
@@ -161,7 +232,11 @@ public class MusicJobService {
 
         replaceScoreResults(job, request.results());
 
-        return JobResponse.from(job, scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()));
+        return JobResponse.from(
+                job,
+                scoreResultRepository.findByMusicJob_IdOrderByIdAsc(job.getId()),
+                resolvePipelineStage(job)
+        );
     }
 
     @Transactional(readOnly = true)
@@ -344,6 +419,37 @@ public class MusicJobService {
         }
 
         job.updateStatus(JobStatus.PROCESSING, null, thumbnailUrl, job.getDuration(), null, videoTitle);
+    }
+
+    private String resolvePipelineStage(MusicJob job) {
+        if (job.getStatus() == JobStatus.DONE) {
+            return "DONE";
+        }
+        if (job.getStatus() == JobStatus.FAILED) {
+            return "FAILED";
+        }
+        try {
+            AiJobStatusResponse aiStatus = aiJobClient.getStatus(job.getId());
+            if (aiStatus != null && StringUtils.hasText(aiStatus.stage())) {
+                return aiStatus.stage().trim();
+            }
+        } catch (JobException ignored) {
+            // AI 미연결·미제출 job
+        }
+        try {
+            WorkerJobStatusResponse workerStatus = workerJobClient.getStatus(job.getId());
+            if (workerStatus != null && StringUtils.hasText(workerStatus.stage())) {
+                return workerStatus.stage().trim();
+            }
+        } catch (JobException ignored) {
+            // worker 미연결
+        }
+        return switch (job.getStatus()) {
+            case PENDING -> "QUEUED";
+            case DOWNLOADING -> "FETCHING_SOURCE_MP3";
+            case PROCESSING -> "STARTED";
+            default -> null;
+        };
     }
 
     private void submitToWorkerAfterCommit(Long jobId, String url, String title) {
