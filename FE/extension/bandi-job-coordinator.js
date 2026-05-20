@@ -177,6 +177,43 @@
     return raw || "";
   }
 
+  function pipelineStageIndex(stage) {
+    const normalized = normalizePipelineStage(stage);
+    if (!normalized) return -1;
+    const idx = PIPELINE_STAGE_ORDER.indexOf(normalized);
+    return idx >= 0 ? idx : -1;
+  }
+
+  /** API·AI/worker 응답이 잠깐 이전 단계를 주어도 UI가 뒤로 가지 않도록 */
+  function advancePipelineStage(prevStage, nextStage) {
+    const prev = normalizePipelineStage(prevStage);
+    const next = normalizePipelineStage(nextStage);
+    if (!next) return prev || "";
+    if (!prev) return next;
+    if (next === "FAILED" || next === "DONE") return next;
+    if (prev === "FAILED" || prev === "DONE") return prev;
+    const prevIdx = pipelineStageIndex(prev);
+    const nextIdx = pipelineStageIndex(next);
+    if (prevIdx < 0) return next;
+    if (nextIdx < 0) return prev;
+    return nextIdx >= prevIdx ? next : prev;
+  }
+
+  function mergeTrackStates(prevTracks, nextTracks) {
+    const merged =
+      nextTracks && typeof nextTracks === "object" ? { ...nextTracks } : {};
+    if (!prevTracks || typeof prevTracks !== "object") return merged;
+    for (const id of INSTRUMENT_TRACK_IDS) {
+      const prevStatus = normalizeStatus(prevTracks[id]?.status);
+      const nextEntry = merged[id];
+      const nextStatus = normalizeStatus(nextEntry?.status);
+      if (prevStatus === "DONE" && nextStatus === "PENDING") {
+        merged[id] = { ...nextEntry, status: "DONE" };
+      }
+    }
+    return merged;
+  }
+
   function pipelineStageMeta(stage) {
     return PIPELINE_STAGE_META[normalizePipelineStage(stage)] || null;
   }
@@ -845,6 +882,9 @@
     PIPELINE_STAGE_ORDER,
     PIPELINE_STAGE_META,
     normalizePipelineStage,
+    pipelineStageIndex,
+    advancePipelineStage,
+    mergeTrackStates,
     pipelineStageMeta,
     deriveTrackStatus,
     computePipelineProgress,

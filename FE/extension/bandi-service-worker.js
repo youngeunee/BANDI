@@ -215,11 +215,23 @@ async function pollAndPersistActiveJob() {
     pollFailureCount = 0;
     const status = C.normalizeStatus(payload?.status);
     const pipelineStage = C.normalizePipelineStage(payload?.stage);
-    const tracks = C.tracksFromJobPayload(payload);
     const prevSnapshot = await chrome.storage.local.get({
       [K.activeJobStatus]: null,
       [K.activeJobTitle]: null,
+      [K.activeJobStage]: null,
+      [K.activeJobTracks]: null,
     });
+    const coalescedStage = C.advancePipelineStage(
+      prevSnapshot[K.activeJobStage],
+      pipelineStage,
+    );
+    const tracks = C.mergeTrackStates(
+      prevSnapshot[K.activeJobTracks],
+      C.tracksFromJobPayload({
+        ...payload,
+        stage: coalescedStage || pipelineStage || payload?.stage,
+      }),
+    );
     const prevStatus = C.normalizeStatus(prevSnapshot[K.activeJobStatus]);
     const nextTitle = mergeJobTitle(prevSnapshot[K.activeJobTitle], payload?.title);
     const outputs =
@@ -227,7 +239,7 @@ async function pollAndPersistActiveJob() {
     await chrome.storage.local.set({
       [K.activeJobTracks]: tracks,
       [K.activeJobStatus]: status,
-      [K.activeJobStage]: pipelineStage || null,
+      [K.activeJobStage]: coalescedStage || null,
       [K.activeJobMessage]: payload?.errorMessage || null,
       [K.activeJobTitle]: nextTitle,
       [K.activeJobOutputs]: outputs,

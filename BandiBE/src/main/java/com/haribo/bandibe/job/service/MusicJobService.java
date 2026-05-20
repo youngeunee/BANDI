@@ -46,6 +46,22 @@ import org.springframework.util.StringUtils;
 @Service
 public class MusicJobService {
 
+    private static final List<String> PIPELINE_STAGE_ORDER = List.of(
+            "QUEUED",
+            "STARTED",
+            "FETCHING_SOURCE_MP3",
+            "SEPARATING_STEMS",
+            "ANALYZING_RHYTHM",
+            "TRANSCRIBING_PARTS",
+            "QUANTIZING_PARTS_TO_GRID",
+            "BUILDING_ARRANGEMENT_INPUT",
+            "GENERATING_PIANO",
+            "EXPORTING_SCORES",
+            "FINALIZING",
+            "UPLOADING_RESULT",
+            "DONE"
+    );
+
     private final MusicJobRepository musicJobRepository;
     private final ScoreResultRepository scoreResultRepository;
     private final UserDownloadedScoreRepository userDownloadedScoreRepository;
@@ -428,10 +444,12 @@ public class MusicJobService {
         if (job.getStatus() == JobStatus.FAILED) {
             return "FAILED";
         }
+        String aiStage = null;
+        String workerStage = null;
         try {
             AiJobStatusResponse aiStatus = aiJobClient.getStatus(job.getId());
             if (aiStatus != null && StringUtils.hasText(aiStatus.stage())) {
-                return aiStatus.stage().trim();
+                aiStage = aiStatus.stage().trim();
             }
         } catch (JobException ignored) {
             // AI 미연결·미제출 job
@@ -439,17 +457,44 @@ public class MusicJobService {
         try {
             WorkerJobStatusResponse workerStatus = workerJobClient.getStatus(job.getId());
             if (workerStatus != null && StringUtils.hasText(workerStatus.stage())) {
-                return workerStatus.stage().trim();
+                workerStage = workerStatus.stage().trim();
             }
         } catch (JobException ignored) {
             // worker 미연결
         }
-        return switch (job.getStatus()) {
+        String fallback = switch (job.getStatus()) {
             case PENDING -> "QUEUED";
             case DOWNLOADING -> "FETCHING_SOURCE_MP3";
             case PROCESSING -> "STARTED";
             default -> null;
         };
+        return latestPipelineStage(aiStage, workerStage, fallback);
+    }
+
+    private int pipelineStageRank(String stage) {
+        if (!StringUtils.hasText(stage)) {
+            return -1;
+        }
+        String normalized = stage.trim().toUpperCase(Locale.ROOT);
+        return PIPELINE_STAGE_ORDER.indexOf(normalized);
+    }
+
+    /** AI·worker 중 더 진행된 단계만 반환 — 이전 단계로 되돌아가는 현상 방지 */
+    private String latestPipelineStage(String... candidates) {
+        String best = null;
+        int bestRank = -1;
+        for (String candidate : candidates) {
+            if (!StringUtils.hasText(candidate)) {
+                continue;
+            }
+            String normalized = candidate.trim().toUpperCase(Locale.ROOT);
+            int rank = pipelineStageRank(normalized);
+            if (rank > bestRank) {
+                bestRank = rank;
+                best = normalized;
+            }
+        }
+        return best;
     }
 
     private void submitToWorkerAfterCommit(Long jobId, String url, String title) {
