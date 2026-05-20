@@ -43,7 +43,7 @@ export function InstrumentFilterDropdown({ value, options, onChange }: Props) {
   }
 
   return (
-    <div ref={rootRef} className={styles.root}>
+    <div ref={rootRef} className={`${styles.root} ${open ? styles.rootOpen : ""}`}>
       <div className={styles.triggerWrap}>
         <button
           type="button"
@@ -56,7 +56,7 @@ export function InstrumentFilterDropdown({ value, options, onChange }: Props) {
         >
           <span className={styles.triggerValue}>{selected?.label ?? "전체"}</span>
           <ChevronDown
-            size={15}
+            size={13}
             strokeWidth={2.25}
             className={open ? styles.chevronOpen : styles.chevron}
             aria-hidden

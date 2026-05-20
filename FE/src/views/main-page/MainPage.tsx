@@ -504,11 +504,13 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
                 {SHEET_LIBRARY_COPY.sortByTitle}
               </button>
             </div>
-            <InstrumentFilterDropdown
-              value={instrumentFilter}
-              options={instrumentFilterOptions}
-              onChange={setInstrumentFilter}
-            />
+            <div className={styles.sortRowFilter}>
+              <InstrumentFilterDropdown
+                value={instrumentFilter}
+                options={instrumentFilterOptions}
+                onChange={setInstrumentFilter}
+              />
+            </div>
           </div>
         </div>
       ) : null}

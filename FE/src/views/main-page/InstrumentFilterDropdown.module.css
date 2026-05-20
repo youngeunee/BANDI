@@ -1,37 +1,41 @@
 .root {
   position: relative;
+  z-index: 1;
   flex-shrink: 0;
+}
+
+.rootOpen {
+  z-index: 200;
 }
 
 .triggerWrap {
   display: inline-flex;
-  align-items: stretch;
-  gap: 5px;
-  padding: 5px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.06);
+  align-items: center;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  max-width: 10.5rem;
+  gap: 0.15rem;
+  max-width: 7.5rem;
   margin: 0;
-  padding: 0.4rem 0.85rem;
+  padding: 0.22rem 0.35rem;
   border: none;
-  border-radius: 9999px;
-  background: #d1d1d6;
-  color: #1a1a1c;
-  font-size: 0.78rem;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--text-secondary, #98989d);
+  font-size: 0.72rem;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
 }
 
 .trigger:hover {
-  background: #e5e5ea;
-  color: #0f0f10;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text, #f2f2f7);
 }
 
 .triggerValue {
@@ -42,13 +46,15 @@
 
 .chevron {
   flex-shrink: 0;
-  color: #1a1a1c;
+  color: currentColor;
+  opacity: 0.85;
   transition: transform 0.15s ease;
 }
 
 .chevronOpen {
   flex-shrink: 0;
-  color: #1a1a1c;
+  color: currentColor;
+  opacity: 0.85;
   transform: rotate(180deg);
   transition: transform 0.15s ease;
 }
@@ -57,13 +63,14 @@
   position: absolute;
   top: calc(100% + 0.35rem);
   right: 0;
-  z-index: 40;
-  min-width: 8.5rem;
+  z-index: 200;
+  isolation: isolate;
+  min-width: 8rem;
   margin: 0;
-  padding: 0.3rem;
+  padding: 0.28rem;
   list-style: none;
   border: 1px solid var(--separator-strong, rgba(255, 255, 255, 0.14));
-  border-radius: 0.55rem;
+  border-radius: 0.5rem;
   background: rgba(44, 44, 46, 0.98);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
 }
@@ -73,12 +80,12 @@
   display: block;
   width: 100%;
   margin: 0;
-  padding: 0.45rem 0.65rem;
+  padding: 0.4rem 0.55rem;
   border: none;
-  border-radius: 0.4rem;
+  border-radius: 0.35rem;
   background: transparent;
   color: var(--text-secondary, #98989d);
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   font-weight: 600;
   font-family: inherit;
   text-align: left;
