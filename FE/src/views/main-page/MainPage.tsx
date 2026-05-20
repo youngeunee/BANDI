@@ -52,7 +52,8 @@ export type MainPageProps = {
 };
 
 export function MainPage({ apiBaseUrl }: MainPageProps) {
-  const { sheets, isListLoading, noFetchReason, remoteLoadError } = useMyScoresSheetList(apiBaseUrl);
+  const { sheets, isListLoading, noFetchReason, remoteLoadError, toggleFavorite } =
+    useMyScoresSheetList(apiBaseUrl);
   const router = useRouter();
   const dialogTitleId = useId();
   const { reset, isLoading, errorMessage, status, submitWithFile } =
@@ -312,20 +313,37 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
       const selected = effectiveSelected.has(item.id);
       const thumbBlock = (
         <div className={styles.thumb}>
-          {item.favorited ? (
-            <Star
-              size={16}
-              className={styles.favStar}
-              fill="currentColor"
-              strokeWidth={0}
-              aria-label="즐겨찾기"
-            />
+          {!selectMode ? (
+            <button
+              type="button"
+              className={`${styles.favBtn} ${item.favorited ? styles.favBtnActive : ""}`}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void toggleFavorite(item.id);
+              }}
+              aria-label={item.favorited ? "즐겨찾기 해제" : "즐겨찾기에 추가"}
+              aria-pressed={Boolean(item.favorited)}
+            >
+              <Star
+                size={16}
+                className={styles.favStar}
+                fill={item.favorited ? "currentColor" : "none"}
+                strokeWidth={item.favorited ? 0 : 2}
+                aria-hidden
+              />
+            </button>
           ) : null}
           <div className={styles.thumbInner}>
             <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
           </div>
           {item.typeLabel ? (
-            <span className={styles.instrumentTag}>{item.typeLabel}</span>
+            <span
+              className={styles.instrumentTag}
+              title={item.typeLabel}
+            >
+              {item.typeLabel}
+            </span>
           ) : null}
         </div>
       );
@@ -389,7 +407,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
         </li>
       );
     },
-    [effectiveSelected, selectMode, styles, toggleSelect],
+    [effectiveSelected, selectMode, styles, toggleFavorite, toggleSelect],
   );
 
   const urlLooksValid = (() => {

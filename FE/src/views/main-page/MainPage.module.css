@@ -695,11 +695,34 @@ button.thumbLink {
   display: block;
 }
 
-.favStar {
+.favBtn {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  color: rgba(235, 235, 245, 0.45);
+  top: 4px;
+  right: 4px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0.2rem;
+  border: none;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: rgba(235, 235, 245, 0.55);
+  cursor: pointer;
+}
+
+.favBtn:hover {
+  background: rgba(0, 0, 0, 0.5);
+  color: rgba(235, 235, 245, 0.85);
+}
+
+.favBtnActive {
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.favStar {
+  display: block;
 }
 
 .instrumentTag {
@@ -707,18 +730,18 @@ button.thumbLink {
   left: 6px;
   bottom: 6px;
   z-index: 2;
+  display: inline-block;
   max-width: calc(100% - 12px);
-  padding: 0.2rem 0.45rem;
-  border-radius: 6px;
-  font-size: 0.62rem;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.95);
-  background: rgba(0, 0, 0, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(6px);
+  padding: 0.16rem 0.4rem;
   overflow: hidden;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

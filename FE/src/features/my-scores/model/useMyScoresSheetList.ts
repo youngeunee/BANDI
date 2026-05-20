@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   BACKEND_ACCESS_TOKEN_STORAGE_KEY,
@@ -10,7 +10,7 @@ import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 import { isHttpError } from "@/shared/lib/http/error";
 
-import { fetchMyScores } from "../api/myScoresApi";
+import { fetchMyScores, markScoreFavorite, unmarkScoreFavorite } from "../api/myScoresApi";
 import { BANDI_MY_SCORES_REFRESH_EVENT } from "../constants";
 import { mapMyScoresToSheetListItems } from "./mapMyScoresToSheetListItems";
 
@@ -36,6 +36,7 @@ export function useMyScoresSheetList(serverApiBaseUrl?: string | null): {
   isListLoading: boolean;
   noFetchReason: NoFetchReason;
   remoteLoadError: string | null;
+  toggleFavorite: (scoreId: string) => Promise<void>;
 } {
   const [sheets, setSheets] = useState<SheetListItem[]>([]);
   const [isListLoading, setIsListLoading] = useState(true);
@@ -115,10 +116,68 @@ export function useMyScoresSheetList(serverApiBaseUrl?: string | null): {
     };
   }, [serverApiBaseUrl, eventRefreshTick]);
 
+  const toggleFavorite = useCallback(
+    async (scoreId: string) => {
+      const base = resolveApiBaseUrl(serverApiBaseUrl);
+      const token = readAccessToken();
+      if (!base || !token) {
+        return;
+      }
+
+      const numericId = Number(scoreId);
+      if (!Number.isFinite(numericId) || numericId <= 0) {
+        return;
+      }
+
+      let previousFavorited: boolean | null = null;
+
+      setSheets((prev) => {
+        const current = prev.find((row) => row.id === scoreId);
+        if (!current) {
+          return prev;
+        }
+        previousFavorited = Boolean(current.favorited);
+        const nextFavorited = !previousFavorited;
+        return prev.map((row) =>
+          row.id === scoreId ? { ...row, favorited: nextFavorited } : row,
+        );
+      });
+
+      if (previousFavorited == null) {
+        return;
+      }
+
+      try {
+        const response = previousFavorited
+          ? await unmarkScoreFavorite({ baseUrl: base, accessToken: token, scoreId: numericId })
+          : await markScoreFavorite({ baseUrl: base, accessToken: token, scoreId: numericId });
+        setSheets((prev) =>
+          prev.map((row) =>
+            row.id === scoreId ? { ...row, favorited: Boolean(response.favorite) } : row,
+          ),
+        );
+      } catch (e) {
+        if (isHttpError(e) && e.status === 401) {
+          clearBackendAccessTokenInBrowserStorage();
+          setNoFetchReason("no_token");
+          setSheets([]);
+          return;
+        }
+        setSheets((prev) =>
+          prev.map((row) =>
+            row.id === scoreId ? { ...row, favorited: previousFavorited! } : row,
+          ),
+        );
+      }
+    },
+    [serverApiBaseUrl],
+  );
+
   return {
     sheets,
     isListLoading,
     noFetchReason,
     remoteLoadError,
+    toggleFavorite,
   };
 }

@@ -194,7 +194,7 @@ export function mapMyScoresToSheetListItems(
       title: resolveSongTitle(row),
       updatedAt,
       updatedAtLabel: formatDownloadedAtLabel(row.downloadedAt),
-      favorited: false,
+      favorited: Boolean(row.favorite),
       typeLabel: instrumentLabel ?? "",
       sourceUrl: row.sourceUrl?.trim() ?? "",
       assetUrl: resolveScorePdfAssetUrl(row, apiBaseUrl),

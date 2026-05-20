@@ -599,6 +599,11 @@
     return normalizeJobUrl(`https://www.youtube.com/watch?v=${id}`);
   }
 
+  /** 패널 입력·submit 과 동일한 Job URL (normalizeJobUrl + 현재 시청 페이지) */
+  function getPanelJobUrl() {
+    return normalizeJobUrl(getYouTubePageUrl());
+  }
+
   function isGenericYoutubeTitle(title) {
     const t = String(title ?? "").trim();
     return (
@@ -866,6 +871,7 @@
     resolveYoutubeTitleForJobUrlAsync,
     readDomYoutubeVideoId,
     getYouTubePageUrl,
+    getPanelJobUrl,
     watchYouTubePageNavigation,
   };
 

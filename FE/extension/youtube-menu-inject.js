@@ -166,9 +166,10 @@
         e.preventDefault();
         e.stopPropagation();
         void (async () => {
-          const url = BandiJobCoordinator.toCanonicalYoutubeWatchUrl(
-            BandiJobCoordinator.resolveYoutubeJobUrl("", getWatchUrl()),
-          );
+          const url =
+            typeof BandiJobCoordinator.getPanelJobUrl === "function"
+              ? BandiJobCoordinator.getPanelJobUrl()
+              : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
           let title = "";
           if (
             typeof BandiJobCoordinator !== "undefined" &&
@@ -235,9 +236,10 @@
         e.preventDefault();
         e.stopPropagation();
         void (async () => {
-          const url = BandiJobCoordinator.toCanonicalYoutubeWatchUrl(
-            BandiJobCoordinator.resolveYoutubeJobUrl("", getWatchUrl()),
-          );
+          const url =
+            typeof BandiJobCoordinator.getPanelJobUrl === "function"
+              ? BandiJobCoordinator.getPanelJobUrl()
+              : BandiJobCoordinator.normalizeJobUrl(getWatchUrl());
           let title = "";
           if (
             typeof BandiJobCoordinator !== "undefined" &&

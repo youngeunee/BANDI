@@ -1149,7 +1149,7 @@ async function resolveJobTitleForCreate(sourceUrl, options = {}, tabId) {
   return title;
 }
 
-/** executeScript 에 넘길 함수 — 클로저 없이 단독 정의 (SPA 시 DOM·플레이어가 location 보다 빠름) */
+/** executeScript — BandiJobCoordinator.getYouTubePageUrl 과 동일 규칙 */
 function readYoutubeUrlFromPageInTab() {
   function extractVideoId(rawUrl) {
     try {
@@ -1183,33 +1183,18 @@ function readYoutubeUrlFromPageInTab() {
     return `https://www.youtube.com/watch?v=${id}`;
   }
 
-  const playerIds = [];
-  try {
-    const fromPlayer = window.ytInitialPlayerResponse?.videoDetails?.videoId;
-    if (fromPlayer) playerIds.push(fromPlayer);
-  } catch {
-    // ignore
-  }
-  try {
-    const flexy = document.querySelector("ytd-watch-flexy");
-    const flexyId = flexy?.getAttribute?.("video-id");
-    if (flexyId) playerIds.push(flexyId);
-  } catch {
-    // ignore
-  }
-  try {
-    const shorts = document.querySelector("ytd-shorts[video-id], ytd-shorts");
-    const shortsId = shorts?.getAttribute?.("video-id");
-    if (shortsId) playerIds.push(shortsId);
-  } catch {
-    // ignore
-  }
-  try {
-    const og = document.querySelector('meta[property="og:url"]')?.content;
-    const ogId = og ? extractVideoId(og) : null;
-    if (ogId) playerIds.push(ogId);
-  } catch {
-    // ignore
+  function readDomYoutubeVideoId() {
+    try {
+      const flexy = document.querySelector("ytd-watch-flexy");
+      const flexyId = flexy?.getAttribute?.("video-id");
+      if (flexyId) return flexyId;
+      const shorts = document.querySelector("ytd-shorts[video-id], ytd-shorts");
+      const shortsId = shorts?.getAttribute?.("video-id");
+      if (shortsId) return shortsId;
+    } catch {
+      // ignore
+    }
+    return null;
   }
 
   let href = "";
@@ -1225,17 +1210,35 @@ function readYoutubeUrlFromPageInTab() {
   } catch {
     // ignore
   }
-  const locId = extractVideoId(href);
 
-  const uniquePlayer = [];
-  for (const id of playerIds) {
-    if (id && !uniquePlayer.includes(id)) uniquePlayer.push(id);
+  const domId = readDomYoutubeVideoId();
+  const locId = extractVideoId(href);
+  if (domId && (!locId || domId !== locId)) {
+    return toWatchUrl(domId);
   }
-  if (uniquePlayer.length > 0) {
-    return toWatchUrl(uniquePlayer[0]);
+  return href || "";
+}
+
+/** 패널·BANDI_GET_PAGE_URL 과 동일 URL (normalizeJobUrl + getYouTubePageUrl 규칙) */
+async function readPanelJobUrlFromTab(tabId, fallbackUrl) {
+  if (tabId != null) {
+    try {
+      const response = await chrome.tabs.sendMessage(tabId, { type: "BANDI_GET_PAGE_URL" });
+      const fromPage = C.normalizeJobUrl(String(response?.url ?? "").trim());
+      if (C.extractYoutubeVideoId(fromPage) && C.isAcceptableJobUrl(fromPage)) {
+        return fromPage;
+      }
+    } catch {
+      // ignore
+    }
+    const fromScript = await readLiveUrlFromTab(tabId);
+    if (fromScript) {
+      return fromScript;
+    }
   }
-  if (locId) {
-    return toWatchUrl(locId);
+  const fallback = C.normalizeJobUrl(String(fallbackUrl ?? "").trim());
+  if (C.extractYoutubeVideoId(fallback) && C.isAcceptableJobUrl(fallback)) {
+    return fallback;
   }
   return "";
 }
@@ -1255,22 +1258,13 @@ async function readLiveUrlFromTab(tabId) {
         func: readYoutubeUrlFromPageInTab,
         ...extra,
       });
-      const fromScript = C.normalizeJobUrl(String(result ?? ""));
-      if (C.isAcceptableJobUrl(fromScript)) {
+      const fromScript = C.normalizeJobUrl(String(result ?? "").trim());
+      if (C.extractYoutubeVideoId(fromScript) && C.isAcceptableJobUrl(fromScript)) {
         return fromScript;
       }
     } catch {
       // ignore
     }
-  }
-  try {
-    const response = await chrome.tabs.sendMessage(tabId, { type: "BANDI_GET_PAGE_URL" });
-    const fromPage = C.normalizeJobUrl(response?.url || "");
-    if (C.isAcceptableJobUrl(fromPage)) {
-      return fromPage;
-    }
-  } catch {
-    // ignore
   }
   return "";
 }
@@ -1802,8 +1796,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  const url = (info.linkUrl || tab?.url || "").trim();
-  void runCreateJobFromUrl(url, {}, tab?.id).catch((error) => {
+  void (async () => {
+    const tabId = tab?.id ?? null;
+    const url = await readPanelJobUrlFromTab(tabId, tab?.url);
+    if (!url) {
+      notify("Bandi", "유튜브 영상 페이지에서만 사용할 수 있습니다.");
+      return;
+    }
+    let title = null;
+    try {
+      title = await resolveTitleForPanelUrl(url, tabId);
+    } catch {
+      // ignore
+    }
+    await runCreateJobFromUrl(
+      url,
+      {
+        usePanelUrl: true,
+        title: title ?? undefined,
+        tabId: tabId ?? undefined,
+      },
+      null,
+    );
+  })().catch((error) => {
     const msg = error instanceof Error ? error.message : String(error);
     notify("Bandi", msg);
   });

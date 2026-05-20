@@ -25,6 +25,16 @@
   }
 
   function readCurrentPageUrl() {
+    try {
+      if (
+        typeof BandiJobCoordinator !== "undefined" &&
+        typeof BandiJobCoordinator.getPanelJobUrl === "function"
+      ) {
+        return BandiJobCoordinator.getPanelJobUrl();
+      }
+    } catch {
+      // ignore
+    }
     const domId = readDomYoutubeVideoId();
     if (domId) {
       return `https://www.youtube.com/watch?v=${domId}`;

@@ -16,4 +16,13 @@ export type MeScoreDto = {
   pdfViewUrl?: string;
   downloadedAt: string;
   thumbnailUrl: string;
+  favorite?: boolean;
+  favoritedAt?: string | null;
+};
+
+/** `PUT|DELETE /api/v1/me/scores/{scoreId}/favorite` */
+export type FavoriteScoreDto = {
+  id: number;
+  favorite: boolean;
+  favoritedAt: string | null;
 };

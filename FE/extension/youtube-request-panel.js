@@ -230,9 +230,10 @@ var BandiYoutubeRequestPanel = (function () {
       return;
     }
 
-    const sourceUrl = BandiJobCoordinator.normalizeJobUrl(
-      refs.sourceUrlInput.value.trim(),
-    );
+    const rawInput = refs.sourceUrlInput.value.trim();
+    const sourceUrl = rawInput
+      ? BandiJobCoordinator.normalizeJobUrl(rawInput)
+      : BandiJobCoordinator.getPanelJobUrl();
     if (!sourceUrl) {
       refs.jobPanel.hidden = false;
       void renderJob("FAILED", { message: "음악 URL을 입력해 주세요." });
