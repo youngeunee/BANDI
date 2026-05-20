@@ -110,5 +110,5 @@ export function RemoteSheetViewerPage({
     );
   }
 
-  return <SheetViewerPage sheet={state} />;
+  return <SheetViewerPage sheet={state} apiBaseUrl={apiBaseUrl} />;
 }

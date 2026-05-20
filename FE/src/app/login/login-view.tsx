@@ -58,7 +58,7 @@ export type LoginViewProps = {
   callbackUrl: string;
   /** 명세: GET 시 `redirect_uri` 쿼리 후 302 → Google OAuth URL (전체 URL 권장) */
   backendOAuthStartUrl?: string;
-  /** `NEXT_PUBLIC_OAUTH_REDIRECT_URI` 없을 때 서버에서 `BASIC_URL` 기준으로 넘김 */
+  /** `NEXT_PUBLIC_OAUTH_REDIRECT_URI` 없을 때 서버에서 `BASE_URL` 기준으로 넘김 */
   oauthPostLoginRedirectDefault?: string;
   nextAuthConfigured: boolean;
   backendLoggedIn: boolean;
@@ -207,7 +207,7 @@ export function LoginView({
 
         {authShellReady && !loginConfigured ? (
           <p className={styles.warn}>
-            <strong>BASIC_URL</strong>(또는 <code className={styles.code}>NEXT_PUBLIC_AUTH_OAUTH_ENTRY</code>) 또는
+            <strong>BASE_URL</strong>(또는 <code className={styles.code}>NEXT_PUBLIC_AUTH_OAUTH_ENTRY</code>) 또는
             NextAuth용 <code className={styles.code}>AUTH_GOOGLE_ID</code>,{" "}
             <code className={styles.code}>AUTH_GOOGLE_SECRET</code>, <code className={styles.code}>AUTH_SECRET</code>를
             설정해 주세요.

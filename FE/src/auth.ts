@@ -18,7 +18,7 @@ function resolveAuthSecret(): string {
 }
 
 /**
- * NextAuth — `BASIC_URL`로 OAuth 진입 URL이 만들어지지 않을 때만 로그인 버튼에서 사용합니다.
+ * NextAuth — `BASE_URL`로 OAuth 진입 URL이 만들어지지 않을 때만 로그인 버튼에서 사용합니다.
  * @see 로컬(`localhost` 등)에서는 로그인 뷰가 `callbackUrl`을 `window.location.origin` 기준 절대 URL로 넘깁니다.
  * 운영에서 잘못된 호스트로 돌아가면 `AUTH_URL`을 실제 공개 URL과 맞추세요.
  */

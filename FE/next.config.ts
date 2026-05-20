@@ -3,6 +3,10 @@ import withPWAInit from "@ducanh2912/next-pwa";
 
 const baseConfig: NextConfig = {
   output: "standalone",
+  /** `BASE_URL` 하나로 서버·클라이언트 공통 (NEXT_PUBLIC_* 불필요) */
+  env: {
+    BASE_URL: process.env.BASE_URL ?? "",
+  },
 };
 
 /**
