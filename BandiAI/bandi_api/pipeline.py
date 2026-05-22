@@ -165,9 +165,6 @@ def _choose_consistent_bpm(detected_bpm: float, beat_grid_bpm: float | None) -> 
 def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
     from bandi_score.pipeline import run_score_pipeline
 
-    beat_times = analysis.get("beatTimes", [])
-    first_beat_sec = float(beat_times[0]) if beat_times else None
-
     result = run_score_pipeline(
         stem_dir=stem_dir,
         work_dir=job_dir,
@@ -175,7 +172,7 @@ def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         beat_division=int(analysis["beatDivision"]),
         melody_source=None,
         guitar_source=None,
-        first_beat_sec=first_beat_sec,
+        first_beat_sec=0.0,  # phase_q=0 강제: _quantize_parts_to_grid에서 일괄 정렬
     )
     out = {key: Path(value) for key, value in result.items() if isinstance(value, Path)}
     if "drums_midi" in out:
@@ -184,6 +181,26 @@ def _run_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[
         out["raw_drums_midi"] = raw_midi
         out.pop("drums_midi", None)
     return out
+
+
+def _generate_fallback_drums(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], source_mp3: Path) -> dict[str, Path]:
+    from bandi_score.drums.transcriber import extract_drum_midi_and_xml
+
+    drums_wav = stem_dir / "drums.wav"
+    raw_midi = _raw_midi_dir(job_dir) / f"{stem_dir.name}_drums.mid"
+    score_dir = job_dir / "score"
+    score_dir.mkdir(parents=True, exist_ok=True)
+
+    extract_drum_midi_and_xml(
+        drums_wav,
+        raw_midi,
+        score_dir / f"{stem_dir.name}_최종_drums.musicxml",
+        tempo_bpm=float(analysis["bpm"]),
+        beat_division=int(analysis["beatDivision"]),
+        first_beat_sec=0.0,
+        tuning={"force_basic_groove": 1, "ensure_core_groove": 1},
+    )
+    return {"raw_drums_midi": raw_midi}
 
 
 def _run_vocal_melody(stem_dir: Path, job_dir: Path, analysis: dict[str, Any]) -> dict[str, Path]:
@@ -386,9 +403,8 @@ def _resolve_grid_offset(drum_midi: Path | None, analysis: dict[str, Any], quart
     step = quarter_sec / float(max(1, beat_division))
     if not beat_times or step <= 0:
         return 0.0, "bpm_zero"
-    # beat_times[i] % step should all approximate the same phase offset.
-    # Median over all beats is far more robust than beat_times[0] alone,
-    # which may be a late-detected onset or include pre-roll jitter.
+    # beat_times[i] % step approximates the same phase offset across all beats.
+    # Median over all beats is far more robust than beat_times[0] alone.
     offsets = sorted(float(t) % step for t in beat_times)
     offset = offsets[len(offsets) // 2]
     return offset, "beat_grid_phase_median"
@@ -456,9 +472,6 @@ def _snap_instrument_notes(
 def _snap_time(value: float, *, step: float, offset: float) -> float:
     if step <= 0:
         return value
-    # offset shifts the rounding boundary to pick the correct grid slot,
-    # but the result is kept 0-aligned (no + offset) so MusicXML converters
-    # see clean multiples of step rather than offset-shifted positions.
     return round((value - offset) / step) * step
 
 
@@ -485,8 +498,21 @@ def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, A
             continue
         out_path = _quantized_midi_dir(job_dir) / f"{stem_dir.name}_{out_key.removesuffix('_midi')}.mid"
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        pm = pretty_midi.PrettyMIDI(str(raw_path))
-        for inst in pm.instruments:
+        pm_in = pretty_midi.PrettyMIDI(str(raw_path))
+        # Always write with analysis BPM so music21's tick→beat conversion matches
+        # the quantization grid, regardless of what the raw MIDI stored.
+        pm_out = pretty_midi.PrettyMIDI(
+            initial_tempo=float(bpm),
+            resolution=pm_in.resolution,
+        )
+        pm_out.time_signature_changes = [
+            pretty_midi.TimeSignature(
+                numerator=int(analysis.get("beats", config.DEFAULT_BEATS)),
+                denominator=int(analysis.get("beatType", config.DEFAULT_BEAT_TYPE)),
+                time=0.0,
+            )
+        ]
+        for inst in pm_in.instruments:
             _snap_instrument_notes(
                 inst,
                 part_key=out_key,
@@ -498,7 +524,8 @@ def _quantize_parts_to_grid(stem_dir: Path, job_dir: Path, analysis: dict[str, A
                 inst.is_drum = True
                 inst.name = inst.name or "Percussion"
                 _postprocess_quantized_drum_instrument(inst, min_duration=quarter_sec / 4.0)
-        pm.write(str(out_path))
+            pm_out.instruments.append(inst)
+        pm_out.write(str(out_path))
         if out_key == "bass_midi":
             from transcribe_bass_pyin import postprocess_quantized_bass_midi
 
@@ -765,10 +792,10 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
         )
 
     if outputs.get("piano_midi"):
-        from bandi_score.melody.to_musicxml import melody_midi_to_musicxml
+        from bandi_score.melody.to_musicxml import piano_midi_to_musicxml
 
         xml = score_dir / f"{title}_piano.musicxml"
-        exported["piano_musicxml"] = melody_midi_to_musicxml(outputs["piano_midi"], xml, tempo_bpm=bpm)
+        exported["piano_musicxml"] = piano_midi_to_musicxml(outputs["piano_midi"], xml, tempo_bpm=bpm)
         _set_musicxml_title(exported["piano_musicxml"], title)
         exported["piano_pdf"] = _musicxml_to_pdf(
             exported["piano_musicxml"],
@@ -901,7 +928,11 @@ def run_pipeline(job: dict[str, Any], stage_callback=None) -> tuple[dict[str, An
         f_vocal = executor.submit(_with_retry, _run_vocal_melody, stem_dir, job_dir, analysis)
         f_guitar = executor.submit(_with_retry, _run_guitar, stem_dir, job_dir, analysis, dict(outputs))
         f_bass = executor.submit(_with_retry, _run_bass, stem_dir, job_dir, analysis)
-        outputs.update(f_drums.result())
+        try:
+            outputs.update(f_drums.result())
+        except Exception as exc:
+            print(f"[bandi-ai] drum transcription failed, using rule-based fallback: {exc}", flush=True)
+            outputs.update(_generate_fallback_drums(stem_dir, job_dir, analysis, source_mp3))
         outputs.update(f_vocal.result())
         outputs.update(f_guitar.result())
         outputs.update(f_bass.result())

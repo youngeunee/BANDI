@@ -251,7 +251,8 @@ def extract_drum_midi_and_xml(
         )
 
     if len(kick_f) + len(snare_f) + len(hh_f) + len(crash_f) == 0:
-        raise RuntimeError("드럼 스템에서 온셋을 찾지 못했습니다.")
+        if not force_basic_groove:
+            raise RuntimeError("드럼 스템에서 온셋을 찾지 못했습니다.")
 
     step_q = 1.0 / beat_division
     grid_step = step_q

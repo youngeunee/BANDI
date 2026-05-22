@@ -13,7 +13,7 @@ source "$VENV_DIR/bin/activate"
 
 python -m pip install --upgrade pip
 python -m pip install -r requirements3.txt
-python -m pip install boto3 fastapi "uvicorn[standard]" redis
+python -m pip install boto3 fastapi "uvicorn[standard]" redis python-multipart
 
 cd "$PROJECT_DIR/bandi_score/arrangement/REMI-z"
 python -m pip install -e .
