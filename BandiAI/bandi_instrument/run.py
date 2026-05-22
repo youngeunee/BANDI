@@ -98,12 +98,14 @@ def main() -> None:
     group.add_argument("--camera", action="store_true", help="웹캠 사용")
     parser.add_argument("--model", default="ViT-B-32", help="CLIP 모델 (기본: ViT-B-32)")
     parser.add_argument("--threshold", type=float, default=0.4, help="확률 임계값 (기본: 0.4)")
-    parser.add_argument("--checkpoint", default=None, help="파인튜닝 체크포인트 경로 (.pt)")
+    parser.add_argument("--checkpoint", default="./bandi_instrument.pt", help="체크포인트 경로 (기본: ./bandi_instrument.pt)")
     args = parser.parse_args()
 
-    if args.checkpoint:
+    from pathlib import Path
+    if Path(args.checkpoint).exists():
         classifier = InstrumentClassifier.from_checkpoint(args.checkpoint)
     else:
+        print(f"[경고] 체크포인트 없음 ({args.checkpoint}), 제로샷 모드로 실행")
         classifier = InstrumentClassifier(model_name=args.model)
 
     if args.image:
