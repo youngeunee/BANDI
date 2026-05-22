@@ -15,8 +15,11 @@ export const AI_INSTRUMENT_MOCK = {
 
 export type FaceMockOk = {
   ok: true;
-  stub: true;
-  clientMock: true;
+  stub?: true;
+  clientMock?: true;
+  /** DB `face_captures.id` — 본인 확인·감사 추적용 */
+  captureId?: number;
+  imageUrl?: string;
   receivedBytes?: number;
   message?: string;
   score?: number;
