@@ -1,4 +1,21 @@
+import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
+
 import { HttpError } from "./error";
+
+function buildAuthHeaders(): HeadersInit {
+  if (typeof window === "undefined") {
+    return {};
+  }
+  try {
+    const token = localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim();
+    if (!token) {
+      return {};
+    }
+    return { Authorization: `Bearer ${token}` };
+  } catch {
+    return {};
+  }
+}
 
 function parseJsonSafe(text: string): unknown {
   if (!text.trim()) return null;
@@ -52,6 +69,7 @@ export const http = {
   postFormData: <T>(path: string, formData: FormData): Promise<T> =>
     fetch(path, {
       method: "POST",
+      headers: buildAuthHeaders(),
       body: formData,
       cache: "no-store",
       credentials: "include",

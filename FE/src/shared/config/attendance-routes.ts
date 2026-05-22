@@ -70,8 +70,8 @@ export type AttendanceStaticPath =
 
 /**
  * Next.js BFF → Bandi BE (예정) 프록시 경로
- * - enroll: 최초 1회 임베딩 등록
- * - verify: 로그인 userId 기준 1:1 인증 (출석·연주 공통)
+ * - enroll / verify / check-in: 촬영본 S3 + `face_captures` 테이블 저장 (본인 확인용)
+ * - verify: 로그인 userId 기준 1:1 인증 (출석·연주 공통, BE `/api/v1/face/*`)
  */
 export const ATTENDANCE_API_PATHS = {
   faceEnroll: "/api/face/enroll",
