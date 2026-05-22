@@ -6,7 +6,7 @@
   const HOST_ID = "bandi-youtube-flag-host";
   const DEAD_BTN_ID = "bandi-youtube-flag-dead";
   /** 확장 업데이트 후 유튜브 탭에 남은 구버전 스크립트를 교체하기 위한 버전 */
-  const SCRIPT_VERSION = "0.12.18";
+  const SCRIPT_VERSION = "0.12.23";
   const INIT_GUARD_KEY = "__bandiYoutubeFlagInit";
 
   if (typeof BandiJobCoordinator === "undefined") {
@@ -93,7 +93,6 @@
   const DUCK_HUB_ANCHOR_PX = scalePx(36);
   const POPUP_CSS_URL = extUrl("popup.css");
   const OVERRIDES_CSS_URL = extUrl("youtube-flag-overrides.css");
-
   /** fetch 실패 시 최소 표시용 */
   const FALLBACK_CSS = `
     :host { color-scheme: dark; }
@@ -118,6 +117,11 @@
 
   const INSTRUMENT_PROGRESS_RING_COLOR = "#facc15";
   const HUB_PROGRESS_COLOR = "#86efac";
+  /** layoutRingItems --ring-stagger 과 youtube-flag-overrides.css 진행률 링 opacity 전환과 동기 */
+  const RING_STAGGER_STEP_S = 0.045;
+  /** 링 opacity 페이드 — 호버 확대 잠금은 스태거의 40% + 50ms 만 적용 */
+  const RING_INTRO_EXTRA_MS = 50;
+  const RING_INTRO_STAGGER_RATIO = 0.4;
 
   function progressColorForInstrument(status) {
     const normalized = BandiJobCoordinator.normalizeStatus(status);
@@ -173,6 +177,7 @@
   let flagRoot = null;
   let flagRing = null;
   let flagRingArc = null;
+  let ringIntroTimer = null;
   /** 진행 링 + 허브 버튼을 한 덩어리로 이동시키는 뇌부 컨테이너 */
   let hubCoreEl = null;
   let mainTabBtn = null;
@@ -427,9 +432,34 @@
     applyRingDimensions();
   }
 
+  function ringIntroDurationMs() {
+    const total = INSTRUMENTS.length;
+    const maxStaggerS =
+      total <= 1 ? 0 : (total - 1) * RING_STAGGER_STEP_S;
+    return Math.ceil(maxStaggerS * 1000 * RING_INTRO_STAGGER_RATIO) + RING_INTRO_EXTRA_MS;
+  }
+
+  function setRingIntro(active) {
+    if (!flagRing) return;
+    if (ringIntroTimer) {
+      clearTimeout(ringIntroTimer);
+      ringIntroTimer = null;
+    }
+    if (!active) {
+      flagRing.classList.remove("flagRing--ring-intro");
+      return;
+    }
+    flagRing.classList.add("flagRing--ring-intro");
+    ringIntroTimer = setTimeout(() => {
+      ringIntroTimer = null;
+      flagRing?.classList.remove("flagRing--ring-intro");
+    }, ringIntroDurationMs());
+  }
+
   function setRingHover(active) {
     if (!flagRing) return;
     flagRing.classList.toggle("flagRing--hover", active);
+    setRingIntro(active);
     applyRingDimensions();
   }
 

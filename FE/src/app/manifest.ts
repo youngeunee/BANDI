@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "bandi",
     short_name: "bandi",
     description: "Upload audio and create sheet music",
-    start_url: "/",
+    start_url: "/attendance/launch",
     scope: "/",
     display: "standalone",
     orientation: "portrait-primary",

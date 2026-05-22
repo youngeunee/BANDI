@@ -54,5 +54,6 @@ export const http = {
       method: "POST",
       body: formData,
       cache: "no-store",
+      credentials: "include",
     }).then(parseResponse<T>),
 };
