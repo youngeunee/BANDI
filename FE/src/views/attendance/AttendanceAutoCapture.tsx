@@ -88,7 +88,8 @@ export function AttendanceAutoCapture({
   const abortRef = useRef<AbortController | null>(null);
   const shotUrlRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
-  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 브라우저 `window.setTimeout` id (Node `Timeout` 타입과 구분) */
+  const redirectTimerRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<Phase>("starting");
   const [statusText, setStatusText] = useState("카메라를 준비하고 있습니다…");
