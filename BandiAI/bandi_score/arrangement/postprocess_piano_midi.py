@@ -57,7 +57,7 @@ def process_for_playability(mid: mido.MidiFile, notes):
         quantized.append(n)
     notes = _dedupe_notes(quantized)
 
-    th = max(52, min(64, int(median([n["pitch"] for n in notes]))))
+    th = 60  # Middle C: 피아노 악보 관례적 왼손/오른손 기준
     hands = {"L": [], "R": []}
     for n in notes:
         hands["L" if n["pitch"] < th else "R"].append(n)
@@ -533,6 +533,39 @@ def write_midi(src: mido.MidiFile, notes, outfile: str, target_track_index: int,
     out.save(outfile)
 
 
+def _make_note_track(notes, channel: int, name: str, ticks_per_beat: int) -> mido.MidiTrack:
+    trk = mido.MidiTrack()
+    trk.append(mido.MetaMessage("track_name", name=name, time=0))
+    trk.append(mido.Message("program_change", program=0, channel=channel, time=0))
+    events = []
+    for n in notes:
+        vel = max(35, min(110, n["vel"]))
+        events.append((n["start"], 0, mido.Message("note_on", note=n["pitch"], velocity=vel, channel=channel, time=0)))
+        events.append((n["end"], 1, mido.Message("note_off", note=n["pitch"], velocity=64, channel=channel, time=0)))
+    events.sort(key=lambda x: (x[0], x[1]))
+    last = 0
+    for t, _, msg in events:
+        msg.time = max(0, t - last)
+        trk.append(msg)
+        last = t
+    trk.append(mido.MetaMessage("end_of_track", time=0))
+    return trk
+
+
+def write_midi_two_hands(src: mido.MidiFile, right_notes, left_notes, outfile: str):
+    out = mido.MidiFile(type=1, ticks_per_beat=src.ticks_per_beat)
+    meta_track = mido.MidiTrack()
+    for msg in (src.tracks[0] if src.tracks else []):
+        if msg.is_meta:
+            meta_track.append(msg.copy())
+    if not any(getattr(m, "type", None) == "end_of_track" for m in meta_track):
+        meta_track.append(mido.MetaMessage("end_of_track", time=0))
+    out.tracks.append(meta_track)
+    out.tracks.append(_make_note_track(right_notes, 0, "Piano Right", src.ticks_per_beat))
+    out.tracks.append(_make_note_track(left_notes, 1, "Piano Left", src.ticks_per_beat))
+    out.save(outfile)
+
+
 def summarize(notes):
     by_onset = defaultdict(int)
     for n in notes:
@@ -561,23 +594,26 @@ def postprocess_piano_midi(
 
     output_path = output_midi or input_midi
     orig_poly, orig_range = summarize(notes)
-    threshold = None
     q = max(1, mid.ticks_per_beat // 2)
     chord_events = collect_chord_events(chord_midi, mid.ticks_per_beat) if chord_midi else []
     if chord_events:
         new_notes = refine_generated_piano_with_chords(mid, notes, chord_events)
         if not new_notes:
-            new_notes, threshold, q = process_for_playability(mid, notes)
+            new_notes, _, q = process_for_playability(mid, notes)
     else:
-        new_notes, threshold, q = process_for_playability(mid, notes)
+        new_notes, _, q = process_for_playability(mid, notes)
     new_poly, new_range = summarize(new_notes)
+
+    MIDDLE_C = 60
+    right_notes = [n for n in new_notes if n["pitch"] >= MIDDLE_C]
+    left_notes = [n for n in new_notes if n["pitch"] < MIDDLE_C]
 
     if os.path.abspath(output_path) == os.path.abspath(input_midi):
         tmp_output = output_path + ".tmp.mid"
-        write_midi(mid, new_notes, tmp_output, target_track_index, target_channel)
+        write_midi_two_hands(mid, right_notes, left_notes, tmp_output)
         os.replace(tmp_output, output_path)
     else:
-        write_midi(mid, new_notes, output_path, target_track_index, target_channel)
+        write_midi_two_hands(mid, right_notes, left_notes, output_path)
 
     return {
         "input": input_midi,
@@ -588,7 +624,7 @@ def postprocess_piano_midi(
         "polyphony_after": new_poly,
         "pitch_range_before": orig_range,
         "pitch_range_after": new_range,
-        "split_threshold": threshold,
+        "split_threshold": 60,
         "quantize_ticks": q,
         "track_index": target_track_index,
         "channel": target_channel,

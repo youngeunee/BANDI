@@ -37,3 +37,9 @@ _local_stems/
 
 !original/
 !original/**
+
+data/
+data/*
+data/*.png
+data/*.jpg
+data/*.jpeg 
