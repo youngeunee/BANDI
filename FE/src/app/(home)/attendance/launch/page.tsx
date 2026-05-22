@@ -18,12 +18,16 @@ export default async function AttendanceLaunchPage({ searchParams }: PageProps) 
   const sp = await searchParams;
   const debug = sp.debug === "1";
 
-  return (
-    <AttendanceRouteScaffold
-      title="Bandi 시작"
-      step="PWA 실행 시 얼굴 촬영 → 인증 → 악기 인식 → 내 악보"
-    >
-      <AttendanceAutoCapture mode="pwa-start" title="Bandi PWA" debug={debug} />
-    </AttendanceRouteScaffold>
-  );
+  if (debug) {
+    return (
+      <AttendanceRouteScaffold
+        title="Bandi 시작"
+        step="디버그 — 촬영본·API 로그 확인"
+      >
+        <AttendanceAutoCapture mode="pwa-start" title="Bandi PWA" debug />
+      </AttendanceRouteScaffold>
+    );
+  }
+
+  return <AttendanceAutoCapture mode="pwa-start" title="Bandi" />;
 }

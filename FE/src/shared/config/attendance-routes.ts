@@ -37,6 +37,28 @@ export const FACE_ENROLLED_STORAGE_KEY = "bandi_face_enrolled";
 /** PWA 시작 시 AI 악기 인식 결과 → 메인 필터 */
 export const PWA_INSTRUMENT_STORAGE_KEY = "bandi_pwa_instrument";
 
+/**
+ * 이번 PWA 실행(탭/앱 세션)에서 얼굴·악기 인식 완료 여부.
+ * sessionStorage — 앱을 닫았다 열면 비워져 다시 launch 로 인식.
+ */
+export const PWA_SESSION_RECOGNIZED_KEY = "bandi_pwa_session_recognized";
+
+export function markPwaSessionRecognized(): void {
+  try {
+    window.sessionStorage.setItem(PWA_SESSION_RECOGNIZED_KEY, "1");
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isPwaSessionRecognized(): boolean {
+  try {
+    return window.sessionStorage.getItem(PWA_SESSION_RECOGNIZED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export type AttendanceFacePath =
   (typeof ATTENDANCE_FACE_PATHS)[keyof typeof ATTENDANCE_FACE_PATHS];
 
@@ -55,6 +77,7 @@ export const ATTENDANCE_API_PATHS = {
   faceEnroll: "/api/face/enroll",
   faceReEnroll: "/api/face/re-enroll",
   faceVerify: "/api/face/verify",
+  /** 얼굴 인증 후 AI 악기 인식 (`BANDI_AI_INSTRUMENT_URL`, 실패 시 mock) */
   faceRecognizeInstrument: "/api/face/recognize-instrument",
   faceStatus: "/api/face/status",
   sessions: "/api/attendance/sessions",

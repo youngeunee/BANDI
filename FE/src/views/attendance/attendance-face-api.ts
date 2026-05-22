@@ -3,25 +3,19 @@ import {
   FACE_ENROLLED_STORAGE_KEY,
 } from "@/shared/config/attendance-routes";
 import { http } from "@/shared/lib/http/client";
+import {
+  isFaceApiUnavailable,
+  mockFaceEnroll,
+  mockFaceVerify,
+  mockRecognizeInstrument,
+  mockSessionCheckIn,
+  mockSessionPerformance,
+  type CaptureMeta,
+  type FaceMockOk,
+} from "@/shared/lib/face-attendance-mock";
 
-export type FaceApiOk = {
-  ok: true;
-  stub?: boolean;
-  receivedBytes?: number;
-  imageType?: string;
-  captureWidth?: string | null;
-  captureHeight?: string | null;
-  note?: string;
-  score?: number;
-  message?: string;
-  sessionId?: string | null;
-  checkedInAt?: string;
-  performanceStartedAt?: string;
-  enrolled?: boolean;
-  partType?: string;
-  instrumentLabel?: string;
-  confidence?: number;
-};
+export type FaceApiOk = FaceMockOk;
+export type { CaptureMeta };
 
 export type PwaStartResult = {
   enrolled?: FaceApiOk;
@@ -29,13 +23,6 @@ export type PwaStartResult = {
   instrument: FaceApiOk;
 };
 export type FaceApiErr = { ok?: false; error: string };
-
-export type CaptureMeta = {
-  width: number;
-  height: number;
-  sizeBytes: number;
-  mime: string;
-};
 
 function formWithImage(
   image: Blob,
@@ -56,13 +43,30 @@ function formWithImage(
   return fd;
 }
 
+async function postFaceFormWithMockFallback(
+  path: string,
+  formData: FormData,
+  mock: () => FaceApiOk,
+): Promise<FaceApiOk> {
+  try {
+    return await http.postFormData<FaceApiOk>(path, formData);
+  } catch (error) {
+    if (!isFaceApiUnavailable(error)) {
+      throw error;
+    }
+    console.warn(`[face-api] ${path} unavailable — client mock`, error);
+    return mock();
+  }
+}
+
 export async function postFaceEnroll(
   image: Blob,
   meta?: CaptureMeta,
 ): Promise<FaceApiOk> {
-  return http.postFormData<FaceApiOk>(
+  return postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.faceEnroll,
     formWithImage(image, undefined, meta),
+    () => mockFaceEnroll(meta),
   );
 }
 
@@ -70,9 +74,10 @@ export async function postFaceReEnroll(
   image: Blob,
   meta?: CaptureMeta,
 ): Promise<FaceApiOk> {
-  return http.postFormData<FaceApiOk>(
+  return postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.faceReEnroll,
     formWithImage(image, undefined, meta),
+    () => mockFaceEnroll(meta),
   );
 }
 
@@ -81,9 +86,10 @@ export async function postFaceVerify(
   sessionId?: string,
   meta?: CaptureMeta,
 ): Promise<FaceApiOk> {
-  return http.postFormData<FaceApiOk>(
+  return postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.faceVerify,
     formWithImage(image, sessionId ? { sessionId } : undefined, meta),
+    () => mockFaceVerify(meta, sessionId),
   );
 }
 
@@ -96,9 +102,10 @@ export async function postSessionCheckIn(
   if (!verify.ok) {
     throw new Error("얼굴 인증에 실패했습니다.");
   }
-  const checkIn = await http.postFormData<FaceApiOk>(
+  const checkIn = await postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.sessionCheckIn(sessionId),
     formWithImage(image, { verified: "1" }, meta),
+    () => mockSessionCheckIn(meta),
   );
   return { verify, checkIn };
 }
@@ -112,9 +119,10 @@ export async function postSessionPerformance(
   if (!verify.ok) {
     throw new Error("얼굴 인증에 실패했습니다.");
   }
-  const performance = await http.postFormData<FaceApiOk>(
+  const performance = await postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.sessionPerformance(sessionId),
     formWithImage(image, { verified: "1" }, meta),
+    () => mockSessionPerformance(meta),
   );
   return { verify, performance };
 }
@@ -123,9 +131,10 @@ export async function postRecognizeInstrument(
   image: Blob,
   meta?: CaptureMeta,
 ): Promise<FaceApiOk> {
-  return http.postFormData<FaceApiOk>(
+  return postFaceFormWithMockFallback(
     ATTENDANCE_API_PATHS.faceRecognizeInstrument,
     formWithImage(image, undefined, meta),
+    () => mockRecognizeInstrument(meta),
   );
 }
 
@@ -151,8 +160,9 @@ export async function postPwaStart(
     throw new Error("얼굴 인증에 실패했습니다.");
   }
   const instrument = await postRecognizeInstrument(image, meta);
-  if (!instrument.partType) {
+  const partType = instrument.partType?.trim();
+  if (!partType) {
     throw new Error("악기 인식 결과가 없습니다.");
   }
-  return { enrolled, verify, instrument };
+  return { enrolled, verify, instrument: { ...instrument, partType } };
 }

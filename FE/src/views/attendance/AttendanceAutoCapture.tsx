@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,6 +10,7 @@ import {
   ATTENDANCE_SESSION_PATHS,
   FACE_ENROLLED_STORAGE_KEY,
   PWA_INSTRUMENT_STORAGE_KEY,
+  markPwaSessionRecognized,
   attendanceAfterCheckInPath,
   attendanceAfterEnrollPath,
 } from "@/shared/config/attendance-routes";
@@ -21,6 +23,8 @@ import {
   postSessionCheckIn,
   postSessionPerformance,
 } from "./attendance-face-api";
+import bandiLogo from "@/mock/IMG_6740.png";
+
 import { captureVideoFrame, waitMs } from "./capture-video-frame";
 import styles from "./AttendanceAutoCapture.module.css";
 
@@ -84,6 +88,9 @@ export function AttendanceAutoCapture({
   const streamRef = useRef<MediaStream | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const shotUrlRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
+  /** 브라우저 `window.setTimeout` id (Node `Timeout` 타입과 구분) */
+  const redirectTimerRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<Phase>("starting");
   const [statusText, setStatusText] = useState("카메라를 준비하고 있습니다…");
@@ -94,6 +101,7 @@ export function AttendanceAutoCapture({
     partType: string;
     label: string;
     confidence?: number;
+    user?: string;
   } | null>(null);
 
   const revokeShotUrl = useCallback(() => {
@@ -115,12 +123,45 @@ export function AttendanceAutoCapture({
   );
 
   const stopStream = useCallback(() => {
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    if (videoRef.current) {
-      videoRef.current.srcObject = null;
+    const stream = streamRef.current;
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          /* track already stopped */
+        }
+      }
+      streamRef.current = null;
+    }
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      video.pause();
+    } catch {
+      /* unmount race */
+    }
+    try {
+      video.srcObject = null;
+    } catch {
+      /* unmount race */
     }
   }, []);
+
+  const scheduleRedirect = useCallback(
+    (href: string, delayMs: number) => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+      redirectTimerRef.current = window.setTimeout(() => {
+        redirectTimerRef.current = null;
+        if (!mountedRef.current) return;
+        stopStream();
+        router.replace(href);
+      }, delayMs);
+    },
+    [router, stopStream],
+  );
 
   const appendUploadLog = useCallback((label: string, res: FaceApiOk) => {
     const bytes =
@@ -163,6 +204,8 @@ export function AttendanceAutoCapture({
     [appendUploadLog, mode, sessionId],
   );
 
+  const isPwaMinimal = mode === "pwa-start" && !debug;
+
   const runPipeline = useCallback(async () => {
     abortRef.current?.abort();
     const ac = new AbortController();
@@ -174,7 +217,7 @@ export function AttendanceAutoCapture({
     setUploadLog([]);
     setInstrumentResult(null);
     setPhase("starting");
-    setStatusText("카메라 권한을 요청합니다…");
+    setStatusText(isPwaMinimal ? "" : "카메라 권한을 요청합니다…");
 
     try {
       if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -186,6 +229,7 @@ export function AttendanceAutoCapture({
           name: "camera" as PermissionName,
         });
         if (perm.state === "denied") {
+          if (!mountedRef.current) return;
           setPhase("permission-denied");
           setStatusText("카메라 권한이 차단되어 있습니다. 브라우저 설정에서 허용해 주세요.");
           return;
@@ -212,20 +256,28 @@ export function AttendanceAutoCapture({
       if (!video) throw new Error("비디오 요소를 찾을 수 없습니다.");
 
       video.srcObject = stream;
-      await video.play();
+      try {
+        await video.play();
+      } catch (playErr) {
+        if (ac.signal.aborted) return;
+        throw playErr;
+      }
+      if (!mountedRef.current || ac.signal.aborted) return;
 
       setPhase("preview");
       setStatusText(
-        mode === "pwa-start"
-          ? "얼굴을 맞춰 주세요. 촬영 후 얼굴 인증·악기 인식을 진행합니다…"
-          : "화면에 얼굴을 맞춰 주세요. 잠시 후 자동으로 촬영합니다…",
+        isPwaMinimal
+          ? ""
+          : mode === "pwa-start"
+            ? "얼굴을 맞춰 주세요. 촬영 후 얼굴 인증·악기 인식을 진행합니다…"
+            : "화면에 얼굴을 맞춰 주세요. 잠시 후 자동으로 촬영합니다…",
       );
 
       await waitForVideoReady(video, ac.signal);
       await waitMs(PREVIEW_STABLE_MS, ac.signal);
 
       setPhase("capturing");
-      setStatusText("촬영 중…");
+      setStatusText(isPwaMinimal ? "" : "촬영 중…");
       const blob = await captureVideoFrame(video);
       if (!blob) throw new Error("촬영에 실패했습니다. 다시 시도해 주세요.");
 
@@ -235,15 +287,21 @@ export function AttendanceAutoCapture({
         sizeBytes: blob.size,
         mime: blob.type || "image/jpeg",
       };
-      setShotPreview(blob, meta);
-      stopStream();
+      if (!isPwaMinimal) {
+        setShotPreview(blob, meta);
+        stopStream();
+      }
 
-      let pwaInstrument: { partType: string; label: string; confidence?: number } | null =
-        null;
+      let pwaInstrument: {
+        partType: string;
+        label: string;
+        confidence?: number;
+        user?: string;
+      } | null = null;
 
       if (mode === "pwa-start") {
         setPhase("uploading");
-        setStatusText("얼굴 인증 · AI 악기 인식 중…");
+        setStatusText(isPwaMinimal ? "" : "얼굴 인증 · AI 악기 인식 중…");
         setUploadLog([]);
         const result = await postPwaStart(blob, meta);
         if (result.enrolled) {
@@ -251,15 +309,28 @@ export function AttendanceAutoCapture({
         }
         appendUploadLog("POST /api/face/verify", result.verify);
         appendUploadLog("POST /api/face/recognize-instrument", result.instrument);
+        const aiUser = result.instrument.ai?.사용자 ?? result.instrument.사용자;
         pwaInstrument = {
           partType: result.instrument.partType!,
-          label: result.instrument.instrumentLabel ?? result.instrument.partType!,
+          label:
+            result.instrument.instrumentLabel ??
+            result.instrument.ai?.instrument ??
+            result.instrument.instrument ??
+            result.instrument.partType!,
           confidence: result.instrument.confidence,
+          user: aiUser,
         };
-        setInstrumentResult(pwaInstrument);
+        if (!isPwaMinimal) {
+          setInstrumentResult(pwaInstrument);
+        }
+        if (isPwaMinimal) {
+          stopStream();
+        }
       } else {
         await uploadCapture(blob, meta);
       }
+
+      if (!mountedRef.current || ac.signal.aborted) return;
 
       if (mode === "enroll" || mode === "re-enroll" || mode === "pwa-start") {
         try {
@@ -275,6 +346,26 @@ export function AttendanceAutoCapture({
         } catch {
           /* ignore */
         }
+        markPwaSessionRecognized();
+      }
+
+      if (!debug) {
+        if (pwaInstrument) {
+          const q = new URLSearchParams({ instrument: pwaInstrument.partType });
+          scheduleRedirect(`/?${q.toString()}`, isPwaMinimal ? 500 : 2200);
+          return;
+        }
+        scheduleRedirect(
+          mode === "enroll" || mode === "re-enroll"
+            ? attendanceAfterEnrollPath(returnTo)
+            : sessionId && mode === "check-in"
+              ? attendanceAfterCheckInPath(sessionId)
+              : sessionId
+                ? ATTENDANCE_SESSION_PATHS.detail(sessionId)
+                : ATTENDANCE_PATHS.hub,
+          2500,
+        );
+        return;
       }
 
       setPhase("success");
@@ -289,25 +380,9 @@ export function AttendanceAutoCapture({
                 ? "출석이 확인되었습니다."
                 : "연주자 확인이 완료되었습니다.",
       );
-
-      if (!debug) {
-        window.setTimeout(() => {
-          if (pwaInstrument) {
-            const q = new URLSearchParams({ instrument: pwaInstrument.partType });
-            router.replace(`/?${q.toString()}`);
-          } else if (mode === "enroll" || mode === "re-enroll") {
-            router.replace(attendanceAfterEnrollPath(returnTo));
-          } else if (sessionId && mode === "check-in") {
-            router.replace(attendanceAfterCheckInPath(sessionId));
-          } else if (sessionId) {
-            router.replace(ATTENDANCE_SESSION_PATHS.detail(sessionId));
-          } else {
-            router.replace(ATTENDANCE_PATHS.hub);
-          }
-        }, mode === "pwa-start" ? 2200 : 2500);
-      }
     } catch (e) {
       stopStream();
+      if (!mountedRef.current) return;
       const err = e instanceof Error ? e : new Error(String(e));
       if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
         setPhase("permission-denied");
@@ -322,10 +397,11 @@ export function AttendanceAutoCapture({
     }
   }, [
     debug,
+    isPwaMinimal,
     mode,
     returnTo,
     revokeShotUrl,
-    router,
+    scheduleRedirect,
     sessionId,
     setShotPreview,
     stopStream,
@@ -333,9 +409,15 @@ export function AttendanceAutoCapture({
   ]);
 
   useEffect(() => {
+    mountedRef.current = true;
     const id = window.setTimeout(() => void runPipeline(), 0);
     return () => {
+      mountedRef.current = false;
       window.clearTimeout(id);
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
       abortRef.current?.abort();
       stopStream();
       revokeShotUrl();
@@ -355,6 +437,63 @@ export function AttendanceAutoCapture({
     phase === "preview" ||
     phase === "capturing" ||
     phase === "uploading";
+
+  const minimalStatusText =
+    phase === "uploading"
+      ? "악기를 인식중입니다."
+      : phase === "capturing"
+        ? "촬영중입니다."
+        : "사용자를 인식중입니다.";
+
+  const showMinimalLoadingRing =
+    phase === "starting" || phase === "preview" || phase === "uploading";
+
+  if (isPwaMinimal) {
+    return (
+      <div className={styles.rootMinimal}>
+        <div className={styles.minimalStack}>
+          <header className={styles.minimalHeader}>
+            <Image
+              src={bandiLogo}
+              alt="BANDI"
+              priority
+              className={styles.minimalLogo}
+            />
+          </header>
+
+          <div className={styles.cameraShell}>
+          <video
+            ref={videoRef}
+            className={styles.shellVideo}
+            playsInline
+            muted
+            autoPlay
+            aria-label="사용자 인식 카메라"
+          />
+          <div className={styles.cameraFrame}>
+            <p className={styles.cameraStatus}>{minimalStatusText}</p>
+            {showMinimalLoadingRing ? (
+              <span className={styles.loadingRing} aria-label="인식 중" />
+            ) : null}
+          </div>
+          </div>
+        </div>
+
+        {phase === "error" || phase === "permission-denied" ? (
+          <div className={styles.minimalError} role="alert">
+            <p className={styles.minimalErrorText}>{statusText}</p>
+            <button
+              type="button"
+              className={styles.minimalRetry}
+              onClick={() => void runPipeline()}
+            >
+              다시 시도
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className={styles.root}>
@@ -416,6 +555,7 @@ export function AttendanceAutoCapture({
           <strong className={styles.instrumentResultValue}>{instrumentResult.label}</strong>
           <span className={styles.instrumentResultMeta}>
             {instrumentResult.partType}
+            {instrumentResult.user ? ` · ${instrumentResult.user}` : ""}
             {instrumentResult.confidence != null
               ? ` · ${Math.round(instrumentResult.confidence * 100)}%`
               : ""}
