@@ -21,6 +21,11 @@ export type FaceApiOk = {
   partType?: string;
   instrumentLabel?: string;
   confidence?: number;
+  /** AI 원본 응답 — `{ instrument: "guitar", 사용자: "jiuchu" }` */
+  ai?: { instrument: string; 사용자: string };
+  instrument?: string;
+  사용자?: string;
+  fromAi?: boolean;
 };
 
 export type PwaStartResult = {
@@ -151,8 +156,9 @@ export async function postPwaStart(
     throw new Error("얼굴 인증에 실패했습니다.");
   }
   const instrument = await postRecognizeInstrument(image, meta);
-  if (!instrument.partType) {
+  const partType = instrument.partType?.trim();
+  if (!partType) {
     throw new Error("악기 인식 결과가 없습니다.");
   }
-  return { enrolled, verify, instrument };
+  return { enrolled, verify, instrument: { ...instrument, partType } };
 }

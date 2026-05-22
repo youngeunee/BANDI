@@ -55,6 +55,7 @@ export const ATTENDANCE_API_PATHS = {
   faceEnroll: "/api/face/enroll",
   faceReEnroll: "/api/face/re-enroll",
   faceVerify: "/api/face/verify",
+  /** 얼굴 인증 후 AI 악기 인식 (`BANDI_AI_INSTRUMENT_URL`, 실패 시 mock) */
   faceRecognizeInstrument: "/api/face/recognize-instrument",
   faceStatus: "/api/face/status",
   sessions: "/api/attendance/sessions",
