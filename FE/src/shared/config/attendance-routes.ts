@@ -34,6 +34,9 @@ export const ATTENDANCE_PATHS = {
 
 export const FACE_ENROLLED_STORAGE_KEY = "bandi_face_enrolled";
 
+/** PWA 시작 시 AI 악기 인식 결과 → 메인 필터 */
+export const PWA_INSTRUMENT_STORAGE_KEY = "bandi_pwa_instrument";
+
 export type AttendanceFacePath =
   (typeof ATTENDANCE_FACE_PATHS)[keyof typeof ATTENDANCE_FACE_PATHS];
 
@@ -52,6 +55,7 @@ export const ATTENDANCE_API_PATHS = {
   faceEnroll: "/api/face/enroll",
   faceReEnroll: "/api/face/re-enroll",
   faceVerify: "/api/face/verify",
+  faceRecognizeInstrument: "/api/face/recognize-instrument",
   faceStatus: "/api/face/status",
   sessions: "/api/attendance/sessions",
   session: (sessionId: string) =>

@@ -1,5 +1,6 @@
 import {
   ATTENDANCE_API_PATHS,
+  FACE_ENROLLED_STORAGE_KEY,
 } from "@/shared/config/attendance-routes";
 import { http } from "@/shared/lib/http/client";
 
@@ -17,6 +18,15 @@ export type FaceApiOk = {
   checkedInAt?: string;
   performanceStartedAt?: string;
   enrolled?: boolean;
+  partType?: string;
+  instrumentLabel?: string;
+  confidence?: number;
+};
+
+export type PwaStartResult = {
+  enrolled?: FaceApiOk;
+  verify: FaceApiOk;
+  instrument: FaceApiOk;
 };
 export type FaceApiErr = { ok?: false; error: string };
 
@@ -107,4 +117,42 @@ export async function postSessionPerformance(
     formWithImage(image, { verified: "1" }, meta),
   );
   return { verify, performance };
+}
+
+export async function postRecognizeInstrument(
+  image: Blob,
+  meta?: CaptureMeta,
+): Promise<FaceApiOk> {
+  return http.postFormData<FaceApiOk>(
+    ATTENDANCE_API_PATHS.faceRecognizeInstrument,
+    formWithImage(image, undefined, meta),
+  );
+}
+
+function isEnrolledLocally(): boolean {
+  try {
+    return window.localStorage.getItem(FACE_ENROLLED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** PWA 실행: (미등록 시 등록) → 얼굴 인증 → AI 악기 인식 */
+export async function postPwaStart(
+  image: Blob,
+  meta?: CaptureMeta,
+): Promise<PwaStartResult> {
+  let enrolled: FaceApiOk | undefined;
+  if (!isEnrolledLocally()) {
+    enrolled = await postFaceEnroll(image, meta);
+  }
+  const verify = await postFaceVerify(image, undefined, meta);
+  if (!verify.ok) {
+    throw new Error("얼굴 인증에 실패했습니다.");
+  }
+  const instrument = await postRecognizeInstrument(image, meta);
+  if (!instrument.partType) {
+    throw new Error("악기 인식 결과가 없습니다.");
+  }
+  return { enrolled, verify, instrument };
 }

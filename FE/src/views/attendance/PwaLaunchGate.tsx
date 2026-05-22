@@ -8,16 +8,9 @@ import {
   ATTENDANCE_LAUNCH_PATH,
   FACE_ENROLLED_STORAGE_KEY,
 } from "@/shared/config/attendance-routes";
+import { isPwaStandalone } from "@/shared/lib/pwa/is-pwa-standalone";
 
 import styles from "./PwaLaunchGate.module.css";
-
-function isPwaStandalone(): boolean {
-  if (typeof window === "undefined") return false;
-  return (
-    window.matchMedia("(display-mode: standalone)").matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
 
 /**
  * PWA start_url 진입 — 최초(미등록)면 얼굴 등록(자동 촬영), 이미 등록면 메인으로

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   ChevronDown,
@@ -34,6 +34,7 @@ import {
 import { FolderYoutubePlayer } from "./FolderYoutubePlayer";
 import { InstrumentFilterDropdown } from "./InstrumentFilterDropdown";
 import { useMyScoresSheetList } from "@/features/my-scores/model/useMyScoresSheetList";
+import { PWA_INSTRUMENT_STORAGE_KEY } from "@/shared/config/attendance-routes";
 import { sheetViewerPath, type SheetListItem } from "@/shared/model/mock-sheet-library";
 import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model/useSheetMusicGeneration";
 import { UploadSection } from "@/shared/ui/upload-section";
@@ -55,6 +56,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
   const { sheets, isListLoading, noFetchReason, remoteLoadError, toggleFavorite } =
     useMyScoresSheetList(apiBaseUrl);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const dialogTitleId = useId();
   const { reset, isLoading, errorMessage, status, submitWithFile } =
     useSheetMusicGeneration();
@@ -158,6 +160,20 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
       setInstrumentFilter("ALL");
     }
   }, [instrumentFilter, instrumentFilterOptions]);
+
+  /** PWA 시작 → AI 악기 인식 결과로 필터 적용 */
+  useEffect(() => {
+    const fromQuery = searchParams.get("instrument")?.trim().toUpperCase();
+    let fromStorage: string | null = null;
+    try {
+      fromStorage = window.localStorage.getItem(PWA_INSTRUMENT_STORAGE_KEY)?.trim().toUpperCase() ?? null;
+    } catch {
+      /* ignore */
+    }
+    const key = (fromQuery || fromStorage) as PartTypeFilterKey;
+    if (!key || key === "ALL") return;
+    setInstrumentFilter(key);
+  }, [searchParams]);
 
   useEffect(() => {
     if (openFolderKey != null && openFolderGroup == null) {

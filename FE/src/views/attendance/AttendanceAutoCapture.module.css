@@ -183,3 +183,31 @@
 .uploadLog li + li {
   margin-top: 0.35rem;
 }
+
+.instrumentResult {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: #1a2332;
+  border: 1px solid #3b82f6;
+}
+
+.instrumentResultLabel {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: #93c5fd;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.instrumentResultValue {
+  font-size: 1.25rem;
+  color: #f7f7f8;
+}
+
+.instrumentResultMeta {
+  font-size: 0.78rem;
+  color: #a1a1aa;
+}

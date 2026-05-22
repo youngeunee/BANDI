@@ -8,6 +8,7 @@ import {
   ATTENDANCE_PATHS,
   ATTENDANCE_SESSION_PATHS,
   FACE_ENROLLED_STORAGE_KEY,
+  PWA_INSTRUMENT_STORAGE_KEY,
   attendanceAfterCheckInPath,
   attendanceAfterEnrollPath,
 } from "@/shared/config/attendance-routes";
@@ -16,6 +17,7 @@ import type { CaptureMeta, FaceApiOk } from "./attendance-face-api";
 import {
   postFaceEnroll,
   postFaceReEnroll,
+  postPwaStart,
   postSessionCheckIn,
   postSessionPerformance,
 } from "./attendance-face-api";
@@ -24,7 +26,12 @@ import styles from "./AttendanceAutoCapture.module.css";
 
 const PREVIEW_STABLE_MS = 1400;
 
-export type AttendanceCaptureMode = "enroll" | "re-enroll" | "check-in" | "performance";
+export type AttendanceCaptureMode =
+  | "enroll"
+  | "re-enroll"
+  | "check-in"
+  | "performance"
+  | "pwa-start";
 
 type Phase =
   | "starting"
@@ -54,6 +61,8 @@ function modeLabel(mode: AttendanceCaptureMode): string {
       return "출석 확인";
     case "performance":
       return "연주자 확인";
+    case "pwa-start":
+      return "PWA 시작 · 얼굴·악기 인식";
   }
 }
 
@@ -81,6 +90,11 @@ export function AttendanceAutoCapture({
   const [shotPreviewUrl, setShotPreviewUrl] = useState<string | null>(null);
   const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
   const [uploadLog, setUploadLog] = useState<string[]>([]);
+  const [instrumentResult, setInstrumentResult] = useState<{
+    partType: string;
+    label: string;
+    confidence?: number;
+  } | null>(null);
 
   const revokeShotUrl = useCallback(() => {
     if (shotUrlRef.current) {
@@ -122,6 +136,7 @@ export function AttendanceAutoCapture({
       setPhase("uploading");
       setStatusText("서버로 전송 중… (Next.js /api 스텁)");
       setUploadLog([]);
+      setInstrumentResult(null);
 
       if (mode === "enroll") {
         const res = await postFaceEnroll(blob, meta);
@@ -157,6 +172,7 @@ export function AttendanceAutoCapture({
     setShotPreviewUrl(null);
     setCaptureMeta(null);
     setUploadLog([]);
+    setInstrumentResult(null);
     setPhase("starting");
     setStatusText("카메라 권한을 요청합니다…");
 
@@ -199,7 +215,11 @@ export function AttendanceAutoCapture({
       await video.play();
 
       setPhase("preview");
-      setStatusText("화면에 얼굴을 맞춰 주세요. 잠시 후 자동으로 촬영합니다…");
+      setStatusText(
+        mode === "pwa-start"
+          ? "얼굴을 맞춰 주세요. 촬영 후 얼굴 인증·악기 인식을 진행합니다…"
+          : "화면에 얼굴을 맞춰 주세요. 잠시 후 자동으로 촬영합니다…",
+      );
 
       await waitForVideoReady(video, ac.signal);
       await waitMs(PREVIEW_STABLE_MS, ac.signal);
@@ -218,9 +238,30 @@ export function AttendanceAutoCapture({
       setShotPreview(blob, meta);
       stopStream();
 
-      await uploadCapture(blob, meta);
+      let pwaInstrument: { partType: string; label: string; confidence?: number } | null =
+        null;
 
-      if (mode === "enroll" || mode === "re-enroll") {
+      if (mode === "pwa-start") {
+        setPhase("uploading");
+        setStatusText("얼굴 인증 · AI 악기 인식 중…");
+        setUploadLog([]);
+        const result = await postPwaStart(blob, meta);
+        if (result.enrolled) {
+          appendUploadLog("POST /api/face/enroll", result.enrolled);
+        }
+        appendUploadLog("POST /api/face/verify", result.verify);
+        appendUploadLog("POST /api/face/recognize-instrument", result.instrument);
+        pwaInstrument = {
+          partType: result.instrument.partType!,
+          label: result.instrument.instrumentLabel ?? result.instrument.partType!,
+          confidence: result.instrument.confidence,
+        };
+        setInstrumentResult(pwaInstrument);
+      } else {
+        await uploadCapture(blob, meta);
+      }
+
+      if (mode === "enroll" || mode === "re-enroll" || mode === "pwa-start") {
         try {
           window.localStorage.setItem(FACE_ENROLLED_STORAGE_KEY, "1");
         } catch {
@@ -228,20 +269,33 @@ export function AttendanceAutoCapture({
         }
       }
 
+      if (pwaInstrument) {
+        try {
+          window.localStorage.setItem(PWA_INSTRUMENT_STORAGE_KEY, pwaInstrument.partType);
+        } catch {
+          /* ignore */
+        }
+      }
+
       setPhase("success");
       setStatusText(
         debug
-          ? "전송 완료. 아래 촬영본을 확인하세요. (?debug=1 이므로 자동 이동 없음)"
-          : mode === "enroll" || mode === "re-enroll"
-            ? "등록이 완료되었습니다."
-            : mode === "check-in"
-              ? "출석이 확인되었습니다."
-              : "연주자 확인이 완료되었습니다.",
+          ? "전송 완료. 아래 촬영본·악기 인식 결과를 확인하세요."
+          : pwaInstrument
+            ? `인식된 악기: ${pwaInstrument.label} — 메인으로 이동합니다.`
+            : mode === "enroll" || mode === "re-enroll"
+              ? "등록이 완료되었습니다."
+              : mode === "check-in"
+                ? "출석이 확인되었습니다."
+                : "연주자 확인이 완료되었습니다.",
       );
 
       if (!debug) {
         window.setTimeout(() => {
-          if (mode === "enroll" || mode === "re-enroll") {
+          if (pwaInstrument) {
+            const q = new URLSearchParams({ instrument: pwaInstrument.partType });
+            router.replace(`/?${q.toString()}`);
+          } else if (mode === "enroll" || mode === "re-enroll") {
             router.replace(attendanceAfterEnrollPath(returnTo));
           } else if (sessionId && mode === "check-in") {
             router.replace(attendanceAfterCheckInPath(sessionId));
@@ -250,7 +304,7 @@ export function AttendanceAutoCapture({
           } else {
             router.replace(ATTENDANCE_PATHS.hub);
           }
-        }, debug ? 0 : 2500);
+        }, mode === "pwa-start" ? 2200 : 2500);
       }
     } catch (e) {
       stopStream();
@@ -355,6 +409,19 @@ export function AttendanceAutoCapture({
       ) : null}
 
       <p className={`${styles.status} ${statusClass}`}>{statusText}</p>
+
+      {instrumentResult ? (
+        <div className={styles.instrumentResult} role="status">
+          <span className={styles.instrumentResultLabel}>AI 악기 인식</span>
+          <strong className={styles.instrumentResultValue}>{instrumentResult.label}</strong>
+          <span className={styles.instrumentResultMeta}>
+            {instrumentResult.partType}
+            {instrumentResult.confidence != null
+              ? ` · ${Math.round(instrumentResult.confidence * 100)}%`
+              : ""}
+          </span>
+        </div>
+      ) : null}
 
       {uploadLog.length > 0 ? (
         <ul className={styles.uploadLog}>
