@@ -1,0 +1,359 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 28rem;
+  margin: 0 auto;
+}
+
+.previewWrap {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  max-height: min(70vh, 520px);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0f1014;
+  border: 1px solid #343640;
+}
+
+.video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.35);
+}
+
+.status {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: #d4d4d8;
+}
+
+.status--ok {
+  color: #86efac;
+}
+
+.status--err {
+  color: #fca5a5;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #71717a;
+  line-height: 1.45;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.btn {
+  padding: 0.55rem 1rem;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 650;
+  cursor: pointer;
+  background: #f3f4f6;
+  color: #17171b;
+}
+
+.btnSecondary {
+  background: #2b2d35;
+  color: #f7f7f8;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.footerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.footerLinks a {
+  color: #a9b7ff;
+  text-decoration: none;
+}
+
+.footerLinks a:hover {
+  text-decoration: underline;
+}
+
+.stubNote {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: #1b1b20;
+  border: 1px solid #343640;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #a1a1aa;
+}
+
+.stubNote code {
+  font-size: 0.85em;
+  color: #fde047;
+}
+
+.previewBadge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 650;
+  background: rgba(0, 0, 0, 0.55);
+  color: #f7f7f8;
+}
+
+.shotPanel {
+  padding: 0.75rem;
+  border-radius: 12px;
+  border: 1px solid #3f6212;
+  background: #141a0f;
+}
+
+.shotTitle {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #bef264;
+}
+
+.shotImg {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #0f1014;
+  transform: scaleX(-1);
+}
+
+.shotMeta {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: #a1a1aa;
+}
+
+.downloadLink {
+  display: inline-block;
+  margin-top: 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: #a9b7ff;
+  text-decoration: none;
+}
+
+.downloadLink:hover {
+  text-decoration: underline;
+}
+
+.uploadLog {
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: #15161a;
+  border: 1px solid #343640;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #d4d4d8;
+  list-style: none;
+}
+
+.uploadLog li + li {
+  margin-top: 0.35rem;
+}
+
+.instrumentResult {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: #1a2332;
+  border: 1px solid #3b82f6;
+}
+
+.instrumentResultLabel {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: #93c5fd;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.instrumentResultValue {
+  font-size: 1.25rem;
+  color: #f7f7f8;
+}
+
+.instrumentResultMeta {
+  font-size: 0.78rem;
+  color: #a1a1aa;
+}
+
+/* PWA 시작 — 바깥: 라이브 카메라 / 가운데 흰 카드 + 로딩 링 */
+.rootMinimal {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding: max(1.5rem, env(safe-area-inset-top, 0px) + 0.75rem) 1.25rem
+    max(1.5rem, env(safe-area-inset-bottom, 0px));
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.minimalStack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.65rem, 2vh, 1rem);
+  width: 100%;
+}
+
+.minimalHeader {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.minimalLogo {
+  height: clamp(2rem, 6vw, 2.75rem);
+  width: auto;
+  max-width: 10rem;
+  object-fit: contain;
+}
+
+.cameraShell {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: min(96%, 40rem);
+  aspect-ratio: 16 / 9;
+  max-height: min(56dvh, 72vw);
+  border-radius: 28px;
+  overflow: hidden;
+  background: #1a1a1a;
+  box-shadow: inset 0 0 0 3px rgba(196, 196, 196, 0.45);
+}
+
+.shellVideo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: scaleX(-1);
+}
+
+.cameraFrame {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  min-width: 12.5rem;
+  padding: 1.15rem 1.75rem 1.25rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.1);
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.cameraStatus {
+  margin: 0;
+  width: 100%;
+  text-align: center;
+  font-size: clamp(0.9rem, 2.8vw, 1.05rem);
+  font-weight: 700;
+  line-height: 1.35;
+  color: #111;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+
+.loadingRing {
+  flex-shrink: 0;
+  width: clamp(2.75rem, 14vw, 3.5rem);
+  height: clamp(2.75rem, 14vw, 3.5rem);
+  border: 2px solid rgba(110, 200, 232, 0.35);
+  border-top-color: rgba(110, 200, 232, 0.9);
+  border-radius: 50%;
+  opacity: 0.85;
+  animation: loadingRingSpin 0.85s linear infinite;
+}
+
+@keyframes loadingRingSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.minimalError {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  background: rgba(0, 0, 0, 0.92);
+  text-align: center;
+}
+
+.minimalErrorText {
+  margin: 0;
+  max-width: 20rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: #fca5a5;
+}
+
+.minimalRetry {
+  padding: 0.65rem 1.35rem;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+  background: #f3f4f6;
+  color: #17171b;
+}

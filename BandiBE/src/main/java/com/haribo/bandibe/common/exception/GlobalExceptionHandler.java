@@ -1,6 +1,7 @@
 package com.haribo.bandibe.common.exception;
 
 import com.haribo.bandibe.ai.exception.AiProcessingException;
+import com.haribo.bandibe.attendance.exception.FaceCaptureException;
 import com.haribo.bandibe.file.exception.FileUploadException;
 import com.haribo.bandibe.job.exception.JobException;
 import java.time.OffsetDateTime;
@@ -32,6 +33,17 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(JobException.class)
     public ResponseEntity<ApiErrorResponse> handleJobException(JobException exception) {
+        return ResponseEntity.status(exception.getStatus())
+                .body(new ApiErrorResponse(
+                        OffsetDateTime.now(),
+                        exception.getStatus().value(),
+                        exception.getCode(),
+                        exception.getMessage()
+                ));
+    }
+
+    @ExceptionHandler(FaceCaptureException.class)
+    public ResponseEntity<ApiErrorResponse> handleFaceCaptureException(FaceCaptureException exception) {
         return ResponseEntity.status(exception.getStatus())
                 .body(new ApiErrorResponse(
                         OffsetDateTime.now(),

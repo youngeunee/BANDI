@@ -379,6 +379,7 @@
   overflow: visible;
   pointer-events: none;
   opacity: 0;
+  transform-origin: center center;
   transform: translate(
     calc(var(--ring-tx) * var(--ring-spread)),
     calc(var(--ring-ty) * var(--ring-spread))
@@ -451,9 +452,45 @@
   border-color: rgba(255, 255, 255, 0.75);
 }
 
+/* 진행률 링 등장(스태거+opacity)이 끝난 뒤에만 원형 탭 확대 — 호버는 반원 펼침(0.36s)보다 빠르게 */
+.flagRing:not(.flagRing--ring-intro) .flagRingItem:hover,
+.flagRing:not(.flagRing--ring-intro) .flagRingItem:focus-visible {
+  transform: translate(
+      calc(var(--ring-tx) * var(--ring-spread)),
+      calc(var(--ring-ty) * var(--ring-spread))
+    )
+    scale(1.28);
+  transition:
+    transform 0.12s cubic-bezier(0.34, 1.12, 0.64, 1),
+    border-color 0.1s ease;
+}
+
+.flagRing:not(.flagRing--ring-intro):is(:hover, .flagRing--hover, :has(.flagRingHubCore:hover), :has(.flagRingHub:hover))
+  .flagRingItem:not(:hover):not(:focus-visible) {
+  transition:
+    transform 0.12s cubic-bezier(0.34, 1.12, 0.64, 1),
+    opacity 0.2s ease,
+    border-color 0.1s ease;
+  transition-delay: 0s, var(--ring-stagger, 0s), 0s;
+}
+
 .flagRingItem--active {
   border-color: #e4e4e7 !important;
   box-shadow: 0 0 0 2px rgba(228, 228, 231, 0.25);
+}
+
+/* 진행 중 — 생성 시 해당 탭 노출 */
+.flagRing.flagRing--generating .flagRingItem--working {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.flagRing.flagRing--generating .flagRingItem--working::before {
+  opacity: 1;
+}
+
+.flagRingItem--working {
+  border-color: rgba(250, 204, 21, 0.65);
 }
 
 .flagRingItem .flagTabIcon {
@@ -461,6 +498,7 @@
   z-index: 1;
   width: calc(26px * var(--bandi-ui-scale));
   height: calc(26px * var(--bandi-ui-scale));
+  overflow: visible;
 }
 
 .flagRingItem .flagTabIconImg {
@@ -522,6 +560,17 @@
   .flagRingHubProgress::before {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
+  }
+
+  .flagRingSparkles .sparkleImg {
+    animation: none !important;
+    opacity: 0.55 !important;
+  }
+
+  .flagRingItem--working {
+    box-shadow:
+      0 3px 10px rgba(0, 0, 0, 0.18),
+      0 0 8px 1px rgba(250, 204, 21, 0.28);
   }
 
   .flagRing {
@@ -664,6 +713,7 @@
 }
 
 .instrumentTitle {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
