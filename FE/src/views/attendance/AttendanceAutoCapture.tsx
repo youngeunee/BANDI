@@ -10,6 +10,7 @@ import {
   ATTENDANCE_SESSION_PATHS,
   FACE_ENROLLED_STORAGE_KEY,
   PWA_INSTRUMENT_STORAGE_KEY,
+  markPwaSessionRecognized,
   attendanceAfterCheckInPath,
   attendanceAfterEnrollPath,
 } from "@/shared/config/attendance-routes";
@@ -345,6 +346,7 @@ export function AttendanceAutoCapture({
         } catch {
           /* ignore */
         }
+        markPwaSessionRecognized();
       }
 
       if (!debug) {
