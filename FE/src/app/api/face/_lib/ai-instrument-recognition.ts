@@ -1,13 +1,9 @@
-/**
- * AI 악기·사용자 인식 (BE·AI 연동 전 mock)
- * - `BANDI_AI_INSTRUMENT_URL` 이 있으면 POST 시도
- * - 응답 없음·오류·미설정 시 고정 mock JSON 반환
- */
+import {
+  AI_INSTRUMENT_MOCK,
+  mapAiInstrumentToPartType,
+} from "@/shared/lib/face-attendance-mock";
 
-export const AI_INSTRUMENT_MOCK = {
-  instrument: "guitar",
-  사용자: "jiuchu",
-} as const;
+export { AI_INSTRUMENT_MOCK, mapAiInstrumentToPartType };
 
 export type AiInstrumentPayload = {
   instrument: string;
@@ -20,31 +16,6 @@ export type AiInstrumentRecognition = {
   instrumentLabel: string;
   fromAi: boolean;
 };
-
-export function mapAiInstrumentToPartType(instrument: string): {
-  partType: string;
-  instrumentLabel: string;
-} {
-  const norm = instrument.trim().toLowerCase();
-  switch (norm) {
-    case "drum":
-    case "drums":
-      return { partType: "DRUMS", instrumentLabel: "드럼" };
-    case "bass":
-      return { partType: "BASS", instrumentLabel: "베이스" };
-    case "guitar":
-    case "guitar1":
-      return { partType: "GUITAR1", instrumentLabel: "기타" };
-    case "guitar2":
-      return { partType: "GUITAR2", instrumentLabel: "기타 코드" };
-    case "piano":
-      return { partType: "PIANO", instrumentLabel: "피아노" };
-    case "vocal":
-      return { partType: "VOCAL", instrumentLabel: "보컬" };
-    default:
-      return { partType: "GUITAR1", instrumentLabel: instrument || "기타" };
-  }
-}
 
 function parseAiJsonBody(data: unknown): AiInstrumentPayload | null {
   if (!data || typeof data !== "object") return null;
