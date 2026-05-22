@@ -21,7 +21,25 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
+from torchvision import transforms
+
 from bandi_instrument.finetune.dataset import InstrumentDataset
+
+# CLIP ViT 계열 공통 정규화 값
+_CLIP_NORMALIZE = transforms.Normalize(
+    mean=(0.48145466, 0.4578275, 0.40821073),
+    std=(0.26862954, 0.26130258, 0.27577711),
+)
+
+def _make_train_transform(image_size: int = 224) -> transforms.Compose:
+    """학습용 augmentation. CLIP normalize는 동일하게 유지."""
+    return transforms.Compose([
+        transforms.RandomResizedCrop(image_size, scale=(0.7, 1.0)),
+        transforms.RandomHorizontalFlip(),
+        transforms.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.1),
+        transforms.ToTensor(),
+        _CLIP_NORMALIZE,
+    ])
 
 
 def _make_loaders(
@@ -30,8 +48,8 @@ def _make_loaders(
     batch_size: int,
     num_workers: int,
 ) -> tuple[DataLoader, DataLoader, list[str]]:
-    train_ds = InstrumentDataset(data_dir, split="train", transform=preprocess)
-    val_ds = InstrumentDataset(data_dir, split="val", transform=preprocess)
+    train_ds = InstrumentDataset(data_dir, split="train", transform=_make_train_transform())
+    val_ds = InstrumentDataset(data_dir, split="val", transform=preprocess)  # val은 augmentation 없이
     pin = torch.cuda.is_available()
     kw = dict(batch_size=batch_size, num_workers=num_workers, pin_memory=pin)
     return (
@@ -148,6 +166,9 @@ def _train_full(
             loss = criterion(head(feats), labels)
             loss.backward()
             optimizer.step()
+            torch.nn.utils.clip_grad_norm_(
+                list(clip_model.visual.parameters()) + list(head.parameters()), max_norm=1.0
+            )
             total_loss += loss.item() * len(images)
             n += len(images)
 
@@ -231,8 +252,8 @@ def main() -> None:
         mode = "linear"
     else:
         epochs = args.epochs or 10
-        lr_backbone = args.lr or 1e-5
-        lr_head = lr_backbone * 10
+        lr_backbone = args.lr or 5e-6
+        lr_head = lr_backbone * 20
         print(f"\nFull fine-tune — epochs={epochs}, backbone lr={lr_backbone}, head lr={lr_head}")
         best_acc = _train_full(
             clip_model, head, train_loader, val_loader, device, epochs, lr_backbone, lr_head

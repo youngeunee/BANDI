@@ -138,6 +138,20 @@ class FaceRecognizer:
             return {}
         return {name: float(np.dot(emb, self._profile_embedding(name))) for name in self._raw}
 
+    def compare(
+        self,
+        image1: Union[str, Path, Image.Image],
+        image2: Union[str, Path, Image.Image],
+        threshold: float = 0.4,
+    ) -> tuple[bool, float]:
+        """두 이미지의 얼굴 유사도 직접 비교. enroll 없이 사용."""
+        emb1 = self._get_embedding(image1)
+        emb2 = self._get_embedding(image2)
+        if emb1 is None or emb2 is None:
+            return False, 0.0
+        similarity = float(np.dot(emb1, emb2))
+        return similarity >= threshold, similarity
+
     # ── 저장/로드 ─────────────────────────────────────────
 
     def save(self, path: str) -> None:

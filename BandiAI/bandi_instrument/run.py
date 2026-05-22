@@ -18,6 +18,13 @@ import argparse
 from bandi_instrument.classifier import LABEL_KO, InstrumentClassifier
 
 
+def _resolve_instrument(best_label: str, best_prob: float, threshold: float) -> str:
+    """threshold 미달이거나 none이 1위면 guitar 반환."""
+    if best_prob < threshold or best_label == "none":
+        return "guitar"
+    return best_label
+
+
 def _print_scores(scores: dict[str, float]) -> None:
     sorted_scores = sorted(scores.items(), key=lambda x: x[1], reverse=True)
     for label, prob in sorted_scores:
@@ -33,11 +40,12 @@ def _run_image(classifier: InstrumentClassifier, image_path: str, threshold: flo
     print("\n[분류 결과]")
     _print_scores(scores)
 
-    if best_prob >= threshold:
-        ko = LABEL_KO.get(best_label, best_label)
+    result = _resolve_instrument(best_label, best_prob, threshold)
+    ko = LABEL_KO.get(result, result)
+    if result == best_label:
         print(f"\n=> {ko} ({best_prob:.1%})")
     else:
-        print(f"\n=> 불확실 — 가장 높은 확률: {LABEL_KO.get(best_label, best_label)} ({best_prob:.1%})")
+        print(f"\n=> {ko} (대체 — 최고: {LABEL_KO.get(best_label, best_label)} {best_prob:.1%})")
 
 
 def _run_camera(classifier: InstrumentClassifier, threshold: float) -> None:
@@ -80,12 +88,14 @@ def _run_camera(classifier: InstrumentClassifier, threshold: float) -> None:
             print("\n[분류 결과]")
             _print_scores(scores)
 
-            if best_prob >= threshold:
+            result = _resolve_instrument(best_label, best_prob, threshold)
+            ko = LABEL_KO.get(result, result)
+            if result == best_label:
                 last_result = f"{ko} {best_prob:.0%}"
                 print(f"=> {ko} ({best_prob:.1%})")
             else:
-                last_result = f"? {ko} {best_prob:.0%}"
-                print(f"=> 불확실: {ko} ({best_prob:.1%})")
+                last_result = f"{ko} (대체)"
+                print(f"=> {ko} (대체 — 최고: {LABEL_KO.get(best_label, best_label)} {best_prob:.1%})")
 
     cap.release()
     cv2.destroyAllWindows()

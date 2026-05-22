@@ -20,6 +20,15 @@ app.add_middleware(
 
 # 앱 시작 시 한 번만 로드
 _classifier = None
+_face_recognizer = None
+
+
+def _get_face_recognizer():
+    global _face_recognizer
+    if _face_recognizer is None:
+        from bandi_instrument.face_recognizer import FaceRecognizer
+        _face_recognizer = FaceRecognizer()
+    return _face_recognizer
 
 
 def _get_classifier():
@@ -44,30 +53,51 @@ def health() -> dict[str, str]:
 @app.post("/classify/instrument")
 async def classify_instrument(
     file: UploadFile,
-    threshold: float = config.INSTRUMENT_THRESHOLD,
+    face_url: Optional[str] = None,
 ) -> dict[str, object]:
-    from io import BytesIO
+    import io
+    import urllib.request
+    import numpy as np
     from PIL import Image
-    from bandi_instrument.classifier import LABEL_KO
 
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="이미지 파일만 허용됩니다.")
 
     data = await file.read()
     try:
-        image = Image.open(BytesIO(data)).convert("RGB")
+        image = Image.open(io.BytesIO(data)).convert("RGB")
     except Exception:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="이미지를 읽을 수 없습니다.")
 
+    # 악기 분류
     classifier = _get_classifier()
     all_scores = classifier.classify_all(image)
-    scores = {k: v for k, v in all_scores.items() if k not in ("violin",)}
+    scores = {k: v for k, v in all_scores.items() if k != "violin"}
     best_label, best_prob = max(scores.items(), key=lambda x: x[1])
-    if best_label == "none":
-        best_label = "guitar"
+    instrument = best_label if (best_prob >= config.INSTRUMENT_THRESHOLD and best_label != "none") else "guitar"
 
-    label = best_label if best_prob >= threshold else "guitar"
-    return {"instrument": LABEL_KO.get(label, label)}
+    # 얼굴 검증
+    face_verified = False
+    if face_url:
+        try:
+            req = urllib.request.Request(face_url, headers={"User-Agent": "BandiAI/1.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                registered_face = Image.open(io.BytesIO(resp.read())).convert("RGB")
+        except Exception:
+            raise HTTPException(status_code=502, detail="얼굴 이미지를 불러올 수 없습니다.")
+
+        from bandi_instrument.face_recognizer import FaceRecognizer
+        recognizer = _get_face_recognizer()
+        emb_registered = recognizer._get_embedding(registered_face)
+        emb_live = recognizer._get_embedding(image)
+
+        if emb_live is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="이미지에서 얼굴을 찾을 수 없습니다.")
+
+        if emb_registered is not None:
+            face_verified = float(np.dot(emb_live, emb_registered)) >= config.FACE_THRESHOLD
+
+    return {"instrument": instrument, "face": face_verified}
 
 
 @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
