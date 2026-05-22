@@ -5,11 +5,9 @@ import { useEffect, useState } from "react";
 
 import { fetchMyScores } from "@/features/my-scores/api/myScoresApi";
 import { mapMyScoresToSheetListItems } from "@/features/my-scores/model/mapMyScoresToSheetListItems";
-import {
-  BACKEND_ACCESS_TOKEN_STORAGE_KEY,
-  clearBackendAccessTokenInBrowserStorage,
-} from "@/shared/constants/backend-auth";
+import { clearBackendAccessTokenInBrowserStorage } from "@/shared/constants/backend-auth";
 import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
+import { getValidBackendAccessToken } from "@/shared/lib/auth/backend-access-token";
 import { isHttpError } from "@/shared/lib/http/error";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
 
@@ -17,18 +15,6 @@ import { SheetViewerPage } from "./SheetViewerPage";
 import styles from "./RemoteSheetViewerPage.module.css";
 
 type LoadState = "loading" | "error" | SheetListItem;
-
-function readAccessToken(): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const t = localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim();
-    return t && t.length > 0 ? t : null;
-  } catch {
-    return null;
-  }
-}
 
 /** 숫자 id만 처리 — mock PDF 파일명과 구분 */
 export function RemoteSheetViewerPage({
@@ -44,10 +30,11 @@ export function RemoteSheetViewerPage({
 
   useEffect(() => {
     const base = resolveApiBaseUrl(apiBaseUrl);
-    const token = readAccessToken();
-    if (!base || !token) {
-      setMessage("로그인이 필요합니다.");
-      setState("error");
+    if (!base) {
+      queueMicrotask(() => {
+        setMessage("로그인이 필요합니다.");
+        setState("error");
+      });
       return;
     }
 
@@ -55,6 +42,12 @@ export function RemoteSheetViewerPage({
 
     void (async () => {
       try {
+        const token = await getValidBackendAccessToken(base);
+        if (!token) {
+          setMessage("로그인이 필요합니다.");
+          setState("error");
+          return;
+        }
         const rows = await fetchMyScores({ baseUrl: base, accessToken: token });
         if (cancelled) {
           return;
@@ -73,6 +66,19 @@ export function RemoteSheetViewerPage({
         }
         if (isHttpError(e) && e.status === 401) {
           clearBackendAccessTokenInBrowserStorage();
+          const refreshedToken = await getValidBackendAccessToken(base);
+          if (refreshedToken) {
+            const rows = await fetchMyScores({ baseUrl: base, accessToken: refreshedToken });
+            if (cancelled) {
+              return;
+            }
+            const items = mapMyScoresToSheetListItems(base, rows, refreshedToken);
+            const hit = items.find((s) => s.id === sheetId);
+            if (hit) {
+              setState(hit);
+              return;
+            }
+          }
           setMessage("로그인이 만료되었습니다. 다시 로그인해 주세요.");
         } else {
           setMessage(isHttpError(e) ? e.message : "악보를 불러오지 못했습니다.");
