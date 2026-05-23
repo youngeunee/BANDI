@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { runMusicJobPipeline } from "@/features/music-job/model/runMusicJobPipeline";
 import { BANDI_MY_SCORES_REFRESH_EVENT } from "@/features/my-scores/constants";
-import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
 import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
+import { getValidBackendAccessToken } from "@/shared/lib/auth/backend-access-token";
 import { isHttpError } from "@/shared/lib/http/error";
 
 import styles from "./ProducingMusicSheetView.module.css";
@@ -34,18 +34,6 @@ function jobStatusMessage(status: string): string {
       return "작업이 실패했습니다.";
     default:
       return `상태: ${status}`;
-  }
-}
-
-function readAccessToken(): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const t = localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim();
-    return t && t.length > 0 ? t : null;
-  } catch {
-    return null;
   }
 }
 
@@ -103,7 +91,7 @@ export function ProducingMusicSheetView({
     setDownloadUrl(null);
     setStatusMessage("작업을 시작했습니다.");
 
-    const token = readAccessToken();
+    const token = await getValidBackendAccessToken(base);
 
     try {
       const result = await runMusicJobPipeline({

@@ -1,6 +1,7 @@
 package com.haribo.bandibe.login.google.controller;
 
 import com.haribo.bandibe.auth.config.JwtProperties;
+import com.haribo.bandibe.auth.controller.AuthController;
 import com.haribo.bandibe.auth.domain.User;
 import com.haribo.bandibe.auth.security.JwtTokenProvider;
 import com.haribo.bandibe.auth.service.SocialLoginService;
@@ -79,6 +80,7 @@ public class GoogleLoginController {
         GoogleUserInfo userInfo = googleService.getGoogleUserInfo(googleAccessToken);
         User user = socialLoginService.loginOrSignup(userInfo);
         String accessToken = jwtTokenProvider.createAccessToken(user);
+        String refreshToken = jwtTokenProvider.createRefreshToken(user);
 
         log.info("Google login callback completed. userId={}, googleUserId={}", user.getId(), userInfo.id());
 
@@ -100,6 +102,10 @@ public class GoogleLoginController {
 
         return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, location.toString())
+                .header(HttpHeaders.SET_COOKIE, AuthController.refreshTokenCookie(
+                        refreshToken,
+                        jwtProperties.getRefreshTokenValidity()
+                ).toString())
                 .build();
     }
 

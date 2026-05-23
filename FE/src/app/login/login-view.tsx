@@ -8,14 +8,16 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { LogOut, Mail, Music2, UserRound } from "lucide-react";
 
 import {
-  BACKEND_ACCESS_TOKEN_STORAGE_KEY,
   BACKEND_USER_META_STORAGE_KEY,
+  clearBackendAccessTokenInBrowserStorage,
+  hasBackendAccessTokenInBrowserStorage,
 } from "@/shared/constants/backend-auth";
 import { buildBackendGoogleOAuthStartUrl } from "@/shared/lib/auth/build-backend-oauth-url";
 import {
   getBrowserLocalOAuthRedirectRoot,
   isLocalDevHostname,
 } from "@/shared/lib/auth/resolve-local-public-origin";
+import { resolveApiBaseUrl, joinApiBaseAndPath } from "@/shared/config/browser-api-base";
 import {
   PLAY_POSITION_OPTIONS,
   PLAY_POSITION_STORAGE_KEY,
@@ -25,14 +27,7 @@ import {
 import styles from "./LoginPage.module.css";
 
 function readBackendTokenPresent(): boolean {
-  if (typeof window === "undefined") {
-    return false;
-  }
-  try {
-    return Boolean(localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim());
-  } catch {
-    return false;
-  }
+  return hasBackendAccessTokenInBrowserStorage();
 }
 
 function readBackendUserMetaFromStorage(): {
@@ -108,11 +103,13 @@ export function LoginView({
 
   /** localStorage는 동기. paint 전에 반영 */
   useLayoutEffect(() => {
-    setHasBackendAccessToken(readBackendTokenPresent());
-    setBackendUserMeta(readBackendUserMetaFromStorage());
-    if (needsClientAuthShell) {
-      setAuthShellReady(true);
-    }
+    queueMicrotask(() => {
+      setHasBackendAccessToken(readBackendTokenPresent());
+      setBackendUserMeta(readBackendUserMetaFromStorage());
+      if (needsClientAuthShell) {
+        setAuthShellReady(true);
+      }
+    });
   }, [needsClientAuthShell]);
 
   const safeCallback =
@@ -163,12 +160,15 @@ export function LoginView({
   }
 
   function clearBackendClientAuth() {
-    try {
-      localStorage.removeItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY);
-      localStorage.removeItem(BACKEND_USER_META_STORAGE_KEY);
-    } catch {
-      /* */
+    const base = resolveApiBaseUrl();
+    if (base) {
+      void fetch(joinApiBaseAndPath(base, "/api/v1/auth/logout"), {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
     }
+    clearBackendAccessTokenInBrowserStorage();
     setHasBackendAccessToken(false);
     setBackendUserMeta(null);
     setAuthShellReady(true);

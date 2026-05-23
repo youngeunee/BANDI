@@ -26,12 +26,20 @@ public class JwtTokenProvider {
         return createToken(user, "access", jwtProperties.getAccessTokenValidity());
     }
 
+    public String createRefreshToken(User user) {
+        return createToken(user, "refresh", jwtProperties.getRefreshTokenValidity());
+    }
+
     public Long getUserId(String token) {
         return Long.valueOf(parseClaims(token).getSubject());
     }
 
     public boolean isAccessToken(String token) {
         return "access".equals(parseClaims(token).get("type", String.class));
+    }
+
+    public boolean isRefreshToken(String token) {
+        return "refresh".equals(parseClaims(token).get("type", String.class));
     }
 
     private String createToken(User user, String type, java.time.Duration validity) {

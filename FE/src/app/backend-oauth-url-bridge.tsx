@@ -4,9 +4,11 @@ import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 
 import {
+  BACKEND_ACCESS_TOKEN_EXPIRES_AT_STORAGE_KEY,
   BACKEND_ACCESS_TOKEN_STORAGE_KEY,
   BACKEND_OAUTH_CALLBACK_SEARCH_KEYS,
   BACKEND_USER_META_STORAGE_KEY,
+  writeBackendLoginMarkerCookie,
 } from "@/shared/constants/backend-auth";
 
 /**
@@ -24,14 +26,25 @@ export function BackendOAuthUrlBridge() {
     }
     const userId = searchParams.get("userId")?.trim() ?? "";
     const email = searchParams.get("email")?.trim() ?? "";
+    const expiresInRaw = searchParams.get("expiresIn")?.trim();
+    const expiresIn = expiresInRaw ? Number(expiresInRaw) : null;
     try {
       localStorage.setItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY, accessToken.trim());
+      if (expiresIn != null && Number.isFinite(expiresIn) && expiresIn > 0) {
+        localStorage.setItem(
+          BACKEND_ACCESS_TOKEN_EXPIRES_AT_STORAGE_KEY,
+          String(Date.now() + Math.floor(expiresIn) * 1000),
+        );
+      } else {
+        localStorage.removeItem(BACKEND_ACCESS_TOKEN_EXPIRES_AT_STORAGE_KEY);
+      }
       if (userId || email) {
         localStorage.setItem(
           BACKEND_USER_META_STORAGE_KEY,
           JSON.stringify({ userId: userId || undefined, email: email || undefined }),
         );
       }
+      writeBackendLoginMarkerCookie(expiresIn);
     } catch {
       /* */
     }
