@@ -86,7 +86,6 @@ async def classify_instrument(
         except Exception:
             raise HTTPException(status_code=502, detail="얼굴 이미지를 불러올 수 없습니다.")
 
-        from bandi_instrument.face_recognizer import FaceRecognizer
         recognizer = _get_face_recognizer()
         emb_registered = recognizer._get_embedding(registered_face)
         emb_live = recognizer._get_embedding(image)
