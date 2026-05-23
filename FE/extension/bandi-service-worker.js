@@ -1136,6 +1136,8 @@ async function resolveInstrumentPreviewPayload(instrumentId) {
         source: "active_job",
         scoreId,
         viewerUrl: scoreId ? buildSheetViewerUrl(webBase, scoreId) : null,
+        outputKey,
+        partType,
       };
     }
   }
@@ -1177,6 +1179,8 @@ async function resolveInstrumentPreviewPayload(instrumentId) {
     source: "library",
     scoreId,
     viewerUrl: buildSheetViewerUrl(webBase, scoreId),
+    outputKey,
+    partType,
   };
 }
 
@@ -1885,6 +1889,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           scoreId: payload.scoreId ?? null,
           viewerUrl: payload.viewerUrl ?? null,
           webBase: getResolvedWebBaseUrl(apiBase),
+          outputKey: payload.outputKey ?? null,
+          partType: payload.partType ?? null,
         });
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -1962,5 +1968,65 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   })().catch((error) => {
     const msg = error instanceof Error ? error.message : String(error);
     notify("Bandi", msg);
+  });
+});
+
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "bandi-stem-audio") return;
+
+  let ackResolve = null;
+
+  async function sendStemAudio(jobId, outputKey, partType) {
+    const token = await getBandiAccessToken();
+    const base = await getResolvedApiBaseUrl();
+    const params = new URLSearchParams();
+    if (outputKey) params.set("outputKey", outputKey);
+    if (partType) params.set("partType", partType);
+    const stemUrl = buildApiUrl(base, `/api/v1/me/jobs/${jobId}/stem-audio?${params.toString()}`);
+    console.log("[Bandi SW] stem-audio:", stemUrl, token ? "(with auth)" : "(no auth)");
+    const fetchHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+    const res = await fetch(stemUrl, { headers: fetchHeaders });
+    console.log("[Bandi SW] stem-audio status:", res.status);
+    if (res.status === 404) { port.postMessage({ type: "error", unavailable: true }); return; }
+    if (res.status === 401 || res.status === 403) { port.postMessage({ type: "error", error: "로그인이 필요합니다." }); return; }
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      console.error("[Bandi SW] stem-audio error:", body);
+      port.postMessage({ type: "error", error: `HTTP ${res.status}` });
+      return;
+    }
+    const buf = await res.arrayBuffer();
+    const mimeType = res.headers.get("content-type") || "audio/mpeg";
+    const CHUNK = 768 * 1024; // 768KB source → ~1MB base64 string per message
+    const bytes = new Uint8Array(buf);
+    for (let offset = 0; offset < bytes.length; offset += CHUNK) {
+      const slice = bytes.subarray(offset, offset + CHUNK);
+      // Convert to base64 string — Uint8Array structured-clone loses data in extension ports
+      let binary = "";
+      const BATCH = 8192;
+      for (let i = 0; i < slice.length; i += BATCH) {
+        binary += String.fromCharCode.apply(null, slice.subarray(i, i + BATCH));
+      }
+      port.postMessage({ type: "chunk", base64: btoa(binary) });
+      await new Promise((r) => { ackResolve = r; });
+    }
+    port.postMessage({ type: "done", mimeType });
+  }
+
+  port.onMessage.addListener((msg) => {
+    if (msg.type === "ack") {
+      if (ackResolve) { const r = ackResolve; ackResolve = null; r(); }
+      return;
+    }
+    if (!msg.jobId) { port.postMessage({ type: "error", error: "jobId가 없습니다." }); return; }
+    void sendStemAudio(msg.jobId, msg.outputKey, msg.partType).catch((err) => {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      console.error("[Bandi SW] stem-audio exception:", errMsg);
+      try { port.postMessage({ type: "error", error: errMsg }); } catch {}
+    });
+  });
+
+  port.onDisconnect.addListener(() => {
+    if (ackResolve) { const r = ackResolve; ackResolve = null; r(); }
   });
 });

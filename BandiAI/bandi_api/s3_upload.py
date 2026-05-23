@@ -90,6 +90,22 @@ def upload_job_musicxml_results(job_id: str, job_dir: Path, job: dict, outputs: 
     return uploaded
 
 
+def _convert_wav_to_m4a(wav_path: Path) -> Path:
+    import subprocess
+
+    m4a_path = wav_path.with_suffix(".m4a")
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(wav_path),
+            "-c:a", "aac", "-b:a", "128k",
+            str(m4a_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return m4a_path
+
+
 def upload_job_stem_results(job_id: str, job_dir: Path, job: dict) -> dict[str, str]:
     bucket = str(job.get("bucket") or config.S3_RESULT_BUCKET).strip()
     if not bucket:
@@ -99,11 +115,16 @@ def upload_job_stem_results(job_id: str, job_dir: Path, job: dict) -> dict[str, 
     job_dir = Path(job_dir).resolve()
     uploaded: dict[str, str] = {}
 
-    for path in sorted(job_dir.glob("stems/**/*.wav")):
-        if not path.is_file():
+    for wav_path in sorted(job_dir.glob("stems/**/*.wav")):
+        if not wav_path.is_file():
             continue
-        key = f"{prefix}/stems/{path.name}"
-        stem_name = path.stem  # e.g. "drums", "vocals", "bass"
-        uploaded[stem_name] = upload_file_to_s3(path, bucket=bucket, key=key)
+        try:
+            m4a_path = _convert_wav_to_m4a(wav_path)
+        except Exception as exc:
+            print(f"[s3_upload] m4a 변환 실패, wav 그대로 업로드: {wav_path.name} ({exc})", flush=True)
+            m4a_path = wav_path
+        key = f"{prefix}/stems/{m4a_path.name}"
+        stem_name = wav_path.stem  # e.g. "drums", "vocals", "bass"
+        uploaded[stem_name] = upload_file_to_s3(m4a_path, bucket=bucket, key=key)
 
     return uploaded

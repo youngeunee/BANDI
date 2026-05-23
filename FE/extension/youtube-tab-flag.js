@@ -207,9 +207,258 @@
   let progressAnimTimer = null;
   const trackProgressMax = Object.create(null);
 
+  // 스템 플레이어 상태
+  let instrumentStemPlayerEl = null;
+  let stemAudio = null;
+  let stemBlobUrl = null;
+  let stemLoadState = "idle"; // idle | loading | ready | unavailable | error
+  let stemErrorMsg = null;
+  let stemIsPlaying = false;
+  let stemCurrentTime = 0;
+  let stemDuration = 0;
+  let stemAbortCtrl = null;
+
   function resetTrackProgressMax() {
     for (const key of Object.keys(trackProgressMax)) {
       delete trackProgressMax[key];
+    }
+  }
+
+  function formatStemTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return "0:00";
+    const total = Math.floor(sec);
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${s.toString().padStart(2, "0")}`;
+  }
+
+  function releaseStemAudio() {
+    if (stemAudio) {
+      stemAudio.pause();
+      stemAudio.removeAttribute("src");
+      try { stemAudio.load(); } catch { /* ignore */ }
+    }
+    if (stemBlobUrl) {
+      URL.revokeObjectURL(stemBlobUrl);
+      stemBlobUrl = null;
+    }
+    stemIsPlaying = false;
+    stemCurrentTime = 0;
+    stemDuration = 0;
+  }
+
+  function updateStemPlayerUi() {
+    if (!instrumentStemPlayerEl || instrumentStemPlayerEl.hidden) return;
+    const playBtn = instrumentStemPlayerEl.querySelector("[data-stem-action='play']");
+    const progressFill = instrumentStemPlayerEl.querySelector(".stemProgressFill");
+    const progressTrack = instrumentStemPlayerEl.querySelector(".stemProgressTrack");
+    const statusEl = instrumentStemPlayerEl.querySelector(".stemStatus");
+    const isReady = stemLoadState === "ready";
+    if (playBtn) {
+      playBtn.disabled = !isReady;
+      playBtn.innerHTML = stemIsPlaying
+        ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>'
+        : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>';
+      playBtn.setAttribute("aria-label", stemIsPlaying ? "일시정지" : "재생");
+    }
+    if (statusEl) {
+      if (stemLoadState === "loading") statusEl.textContent = "불러오는 중…";
+      else if (stemLoadState === "unavailable") statusEl.textContent = "스템 없음";
+      else if (stemLoadState === "error") {
+        if (stemErrorMsg && /로그인/i.test(stemErrorMsg)) statusEl.textContent = "로그인 필요";
+        else statusEl.textContent = "재생 불가";
+      } else if (stemLoadState === "ready")
+        statusEl.textContent = `${formatStemTime(stemCurrentTime)} / ${formatStemTime(stemDuration)}`;
+      else statusEl.textContent = "";
+    }
+    if (progressFill) {
+      const ratio = stemDuration > 0 ? Math.min(1, stemCurrentTime / stemDuration) : 0;
+      progressFill.style.width = `${ratio * 100}%`;
+    }
+    if (progressTrack) {
+      progressTrack.disabled = !isReady;
+    }
+  }
+
+  function clearStemPlayer() {
+    if (stemAbortCtrl) {
+      stemAbortCtrl.abort();
+      stemAbortCtrl = null;
+    }
+    releaseStemAudio();
+    stemLoadState = "idle";
+    stemErrorMsg = null;
+    if (instrumentStemPlayerEl) {
+      instrumentStemPlayerEl.hidden = true;
+      instrumentStemPlayerEl.replaceChildren();
+    }
+  }
+
+  function buildStemAudio() {
+    if (stemAudio) return;
+    stemAudio = document.createElement("audio");
+    stemAudio.preload = "auto";
+    stemAudio.addEventListener("play", () => { stemIsPlaying = true; updateStemPlayerUi(); });
+    stemAudio.addEventListener("pause", () => { stemIsPlaying = false; updateStemPlayerUi(); });
+    stemAudio.addEventListener("ended", () => { stemIsPlaying = false; updateStemPlayerUi(); });
+    stemAudio.addEventListener("timeupdate", () => {
+      stemCurrentTime = stemAudio.currentTime;
+      updateStemPlayerUi();
+    });
+    stemAudio.addEventListener("loadedmetadata", () => {
+      stemDuration = stemAudio.duration;
+      updateStemPlayerUi();
+    });
+    stemAudio.addEventListener("error", () => {
+      const code = stemAudio.error?.code;
+      const msg = stemAudio.error?.message || `MediaError ${code}`;
+      console.error("[Bandi Stem] audio element error:", code, msg);
+      if (stemLoadState === "ready" || stemLoadState === "loading") {
+        stemLoadState = "error";
+        stemErrorMsg = msg;
+        updateStemPlayerUi();
+      }
+    });
+  }
+
+  function buildStemPlayerDom(label) {
+    const wrap = document.createElement("div");
+    wrap.className = "instrumentStemPlayer";
+
+    const playBtn = document.createElement("button");
+    playBtn.type = "button";
+    playBtn.className = "stemPlayBtn";
+    playBtn.setAttribute("data-stem-action", "play");
+    playBtn.setAttribute("aria-label", "재생");
+    playBtn.disabled = true;
+    playBtn.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>';
+    playBtn.addEventListener("click", () => {
+      if (!stemAudio || stemLoadState !== "ready") return;
+      if (stemAudio.paused) {
+        stemAudio.play().catch(() => { stemIsPlaying = false; updateStemPlayerUi(); });
+      } else {
+        stemAudio.pause();
+      }
+    });
+
+    const main = document.createElement("div");
+    main.className = "stemMain";
+
+    const topRow = document.createElement("div");
+    topRow.className = "stemTopRow";
+    const labelEl = document.createElement("span");
+    labelEl.className = "stemLabel";
+    labelEl.textContent = `${label} 스템`;
+    const statusEl = document.createElement("span");
+    statusEl.className = "stemStatus";
+    topRow.append(labelEl, statusEl);
+
+    const progressTrack = document.createElement("button");
+    progressTrack.type = "button";
+    progressTrack.className = "stemProgressTrack";
+    progressTrack.setAttribute("aria-label", "재생 위치");
+    progressTrack.disabled = true;
+    progressTrack.addEventListener("click", (e) => {
+      if (!stemAudio || stemLoadState !== "ready" || stemDuration <= 0) return;
+      const rect = progressTrack.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      stemAudio.currentTime = ratio * stemDuration;
+      stemCurrentTime = stemAudio.currentTime;
+      updateStemPlayerUi();
+    });
+    const progressFill = document.createElement("span");
+    progressFill.className = "stemProgressFill";
+    progressTrack.appendChild(progressFill);
+
+    main.append(topRow, progressTrack);
+    wrap.append(playBtn, main);
+    return wrap;
+  }
+
+  function fetchStemAudioViaPort({ jobId, outputKey, partType }) {
+    return new Promise((resolve, reject) => {
+      let port;
+      try {
+        port = chrome.runtime.connect({ name: "bandi-stem-audio" });
+      } catch (e) {
+        reject(e instanceof Error ? e : new Error(String(e)));
+        return;
+      }
+      const chunks = [];
+      let settled = false;
+      function settle(result) {
+        if (settled) return;
+        settled = true;
+        try { port.disconnect(); } catch {}
+        resolve(result);
+      }
+      port.onMessage.addListener((msg) => {
+        if (msg.type === "chunk") {
+          const binaryStr = atob(msg.base64);
+          const bytes = new Uint8Array(binaryStr.length);
+          for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i);
+          chunks.push(bytes);
+          try { port.postMessage({ type: "ack" }); } catch {}
+        } else if (msg.type === "done") {
+          settle({ ok: true, chunks, mimeType: msg.mimeType });
+        } else if (msg.type === "error") {
+          settle({ ok: false, error: msg.error, unavailable: msg.unavailable });
+        }
+      });
+      port.onDisconnect.addListener(() => {
+        if (!settled) {
+          const err = chrome.runtime.lastError;
+          reject(new Error(err?.message || "포트 연결이 끊어졌습니다."));
+        }
+      });
+      port.postMessage({ jobId, outputKey: outputKey ?? undefined, partType: partType ?? undefined });
+    });
+  }
+
+  async function renderStemPlayer({ jobId, outputKey, partType, label }) {
+    if (!instrumentStemPlayerEl) return;
+    if (!jobId || (!outputKey && !partType)) {
+      instrumentStemPlayerEl.hidden = true;
+      return;
+    }
+
+    instrumentStemPlayerEl.replaceChildren(buildStemPlayerDom(label || "이 파트"));
+    instrumentStemPlayerEl.hidden = false;
+    buildStemAudio();
+    stemLoadState = "loading";
+    updateStemPlayerUi();
+
+    let cancelled = false;
+    const prevAbort = stemAbortCtrl;
+    stemAbortCtrl = { abort: () => { cancelled = true; } };
+    if (prevAbort) prevAbort.abort();
+
+    try {
+      const res = await fetchStemAudioViaPort({ jobId, outputKey, partType });
+      if (cancelled) return;
+
+      if (!res?.ok) {
+        stemErrorMsg = res?.error ?? null;
+        console.error("[Bandi Stem] fetch failed:", stemErrorMsg ?? "(unavailable)");
+        stemLoadState = res?.unavailable ? "unavailable" : "error";
+        updateStemPlayerUi();
+        return;
+      }
+
+      const blob = new Blob(res.chunks, { type: res.mimeType || "audio/mpeg" });
+      console.log("[Bandi Stem] blob ready:", blob.size, "bytes, type:", blob.type, "chunks:", res.chunks.length);
+      stemBlobUrl = URL.createObjectURL(blob);
+      stemAudio.src = stemBlobUrl;
+      stemAudio.load();
+      stemLoadState = "ready";
+      updateStemPlayerUi();
+    } catch (err) {
+      if (cancelled) return;
+      stemErrorMsg = err instanceof Error ? err.message : String(err);
+      console.error("[Bandi Stem] exception:", stemErrorMsg);
+      stemLoadState = "error";
+      updateStemPlayerUi();
     }
   }
 
@@ -739,6 +988,7 @@
     previewInstrumentId = instId;
     BandiInstrumentPdfPreview.cancel();
     clearInstrumentViewerLink();
+    clearStemPlayer();
 
     if (!canPreviewInstrument(instId)) {
       BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
@@ -769,6 +1019,13 @@
       });
       if (previewInstrumentId !== instId) return;
       setInstrumentViewerLink(res.viewerUrl, res.webBase);
+      const inst = INSTRUMENTS.find((i) => i.id === instId);
+      void renderStemPlayer({
+        jobId: res.jobId,
+        outputKey: res.outputKey,
+        partType: res.partType,
+        label: inst?.label || instId,
+      });
     } catch (error) {
       if (previewInstrumentId !== instId) return;
       const msg = error instanceof Error ? error.message : String(error);
@@ -813,6 +1070,7 @@
       instrumentPreviewEl.hidden = true;
       BandiInstrumentPdfPreview.clear(instrumentPreviewEl);
       clearInstrumentViewerLink();
+      clearStemPlayer();
     }
     if (state.status === "FAILED") {
       instrumentStatusEl.textContent = state.errorMessage
@@ -878,6 +1136,7 @@
     activeTabId = null;
     previewInstrumentId = null;
     BandiInstrumentPdfPreview.cancel();
+    clearStemPlayer();
     applyPanelUi();
   }
 
@@ -1094,7 +1353,10 @@
     instrumentPreviewActionsEl = document.createElement("div");
     instrumentPreviewActionsEl.className = "instrumentPreviewActions";
     instrumentPreviewActionsEl.hidden = true;
-    instrumentPreviewStack.append(instrumentPreviewEl, instrumentPreviewActionsEl);
+    instrumentStemPlayerEl = document.createElement("div");
+    instrumentStemPlayerEl.className = "instrumentStemPlayerWrap";
+    instrumentStemPlayerEl.hidden = true;
+    instrumentPreviewStack.append(instrumentPreviewEl, instrumentStemPlayerEl, instrumentPreviewActionsEl);
     instrumentShell.append(instrumentTitleEl, instrumentStatusEl, instrumentPreviewStack);
     instrumentPanelWrap.appendChild(instrumentShell);
 
