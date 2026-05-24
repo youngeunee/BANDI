@@ -1,5 +1,6 @@
 "use client";
 
+import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import styles from "./PwaRecentScorePrompt.module.css";
@@ -71,6 +72,10 @@ export function PwaRecentScorePrompt({
     onOpen(sheetId);
   };
 
+  const progress = autoOpen ? Math.max(0, Math.min(1, remaining / seconds)) : 1;
+  const opening = autoOpen && remaining <= 0;
+  const ringStyle = { "--progress": String(progress) } as CSSProperties;
+
   return (
     <div
       className={styles.backdrop}
@@ -78,22 +83,50 @@ export function PwaRecentScorePrompt({
       aria-modal="true"
       aria-labelledby="pwa-score-prompt-title"
     >
-      <div className={styles.card}>
-        <p className={styles.eyebrow}>악기 인식 완료</p>
-        <h2 id="pwa-score-prompt-title" className={styles.title}>
-          {instrumentLabel} 악보를 열까요?
-        </h2>
-        <p className={styles.meta}>
-          <strong>{title}</strong>
-          {updatedAtLabel ? ` · ${updatedAtLabel}` : ""}
-        </p>
-        <p className={styles.countdown} aria-live="polite">
+      <div className={styles.sheet}>
+        <div className={styles.handle} aria-hidden />
+
+        <div className={styles.header}>
+          {autoOpen ? (
+            <div className={styles.timerRing} style={ringStyle} aria-hidden>
+              <span className={styles.timerInner}>
+                {opening ? (
+                  <span className={styles.timerSpinner} aria-label="열기" />
+                ) : (
+                  <span className={styles.timerValue}>{remaining}</span>
+                )}
+              </span>
+            </div>
+          ) : (
+            <span className={styles.readyIcon} aria-hidden>
+              ♪
+            </span>
+          )}
+
+          <div className={styles.headerText}>
+            <p className={styles.eyebrow}>악기 인식 완료</p>
+            <h2 id="pwa-score-prompt-title" className={styles.headline}>
+              {instrumentLabel} 악보를 열까요?
+            </h2>
+          </div>
+        </div>
+
+        <div className={styles.scoreCard}>
+          <span className={styles.partBadge}>{instrumentLabel}</span>
+          <p className={styles.songTitle}>{title}</p>
+          {updatedAtLabel ? (
+            <p className={styles.downloadedAt}>최근 다운로드 · {updatedAtLabel}</p>
+          ) : null}
+        </div>
+
+        <p className={styles.hint} aria-live="polite">
           {autoOpen
-            ? remaining > 0
-              ? `${remaining}초 후 자동으로 열립니다`
-              : "악보를 여는 중…"
+            ? opening
+              ? "악보를 여는 중…"
+              : `${remaining}초 후 자동으로 열립니다`
             : "버튼을 눌러 악보를 열 수 있습니다"}
         </p>
+
         <div className={styles.actions}>
           <button type="button" className={styles.btnGhost} onClick={handleCancel}>
             취소
