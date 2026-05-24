@@ -14,6 +14,8 @@ public class JwtProperties {
 
     private Duration accessTokenValidity = Duration.ofMinutes(30);
 
+    private Duration refreshTokenValidity = Duration.ofDays(14);
+
     public String getSecret() {
         return secret;
     }
@@ -28,6 +30,14 @@ public class JwtProperties {
 
     public void setAccessTokenValidity(Duration accessTokenValidity) {
         this.accessTokenValidity = accessTokenValidity;
+    }
+
+    public Duration getRefreshTokenValidity() {
+        return refreshTokenValidity;
+    }
+
+    public void setRefreshTokenValidity(Duration refreshTokenValidity) {
+        this.refreshTokenValidity = refreshTokenValidity;
     }
 
 }

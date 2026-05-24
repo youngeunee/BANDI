@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { auth } from "@/auth";
 import { resolveGoogleOAuthLoginEntry } from "@/shared/config/auth-public";
 import { getBasicUrl } from "@/shared/config/env";
+import { BACKEND_LOGIN_MARKER_COOKIE_NAME } from "@/shared/constants/backend-auth";
 import { resolveLocalPublicOriginFromHeaders } from "@/shared/lib/auth/resolve-local-public-origin";
 
 import { LoginView } from "./login-view";
@@ -40,7 +41,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 
   const backendOAuthStartUrl = resolveGoogleOAuthLoginEntry();
 
-  const cookieName = process.env.BACKEND_SESSION_COOKIE_NAME?.trim();
+  const cookieName = process.env.BACKEND_SESSION_COOKIE_NAME?.trim() || BACKEND_LOGIN_MARKER_COOKIE_NAME;
   const jar = await cookies();
   const backendLoggedIn = !!(cookieName && jar.get(cookieName)?.value);
 

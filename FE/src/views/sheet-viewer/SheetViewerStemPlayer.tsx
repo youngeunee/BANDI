@@ -3,8 +3,8 @@
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { BACKEND_ACCESS_TOKEN_STORAGE_KEY } from "@/shared/constants/backend-auth";
 import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
+import { getValidBackendAccessToken } from "@/shared/lib/auth/backend-access-token";
 
 import styles from "./SheetViewerStemPlayer.module.css";
 
@@ -20,18 +20,6 @@ type Props = {
   /** 서버 `getBasicUrl()` — 없으면 same-origin `/api/v1/me/...` (Next dev 프록시) */
   apiBaseUrl?: string | null;
 };
-
-function readAccessToken(): string | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  try {
-    const token = localStorage.getItem(BACKEND_ACCESS_TOKEN_STORAGE_KEY)?.trim();
-    return token && token.length > 0 ? token : null;
-  } catch {
-    return null;
-  }
-}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) {
@@ -57,11 +45,30 @@ export function SheetViewerStemPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
 
   const label = instrumentLabel?.trim() || "이 파트";
   const hasPartKey = Boolean(outputKey?.trim() || partType?.trim());
-  const accessToken = readAccessToken();
   const isBar = layout === "bar";
+
+  useEffect(() => {
+    let cancelled = false;
+    const base = resolveApiBaseUrl(apiBaseUrl);
+    if (!base) {
+      queueMicrotask(() => {
+        setAccessToken(null);
+      });
+      return;
+    }
+    void getValidBackendAccessToken(base).then((token) => {
+      if (!cancelled) {
+        setAccessToken(token);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiBaseUrl]);
 
   const releaseAudio = useCallback(() => {
     const audio = audioRef.current;
