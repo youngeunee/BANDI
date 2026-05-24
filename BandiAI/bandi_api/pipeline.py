@@ -847,6 +847,7 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
         if Path(drum_xml).resolve() != drum_xml_dest.resolve():
             shutil.copy2(str(drum_xml), str(drum_xml_dest))
         exported["drums_musicxml"] = drum_xml_dest
+        _set_musicxml_title(exported["drums_musicxml"], title)
         exported["drums_pdf"] = _musicxml_to_pdf(
             exported["drums_musicxml"],
             score_dir / f"{title}_drums.pdf",
