@@ -1982,13 +1982,13 @@ chrome.runtime.onConnect.addListener((port) => {
     const params = new URLSearchParams();
     if (outputKey) params.set("outputKey", outputKey);
     if (partType) params.set("partType", partType);
-    const stemUrl = buildApiUrl(base, `/api/v1/me/jobs/${jobId}/stem-audio?${params.toString()}`);
+    const stemUrl = buildApiUrl(base, `/api/v1/jobs/${jobId}/stem-audio?${params.toString()}`);
     console.log("[Bandi SW] stem-audio:", stemUrl, token ? "(with auth)" : "(no auth)");
     const fetchHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     const res = await fetch(stemUrl, { headers: fetchHeaders });
     console.log("[Bandi SW] stem-audio status:", res.status);
     if (res.status === 404) { port.postMessage({ type: "error", unavailable: true }); return; }
-    if (res.status === 401 || res.status === 403) { port.postMessage({ type: "error", error: "로그인이 필요합니다." }); return; }
+    if (res.status === 401 || res.status === 403) { port.postMessage({ type: "error", error: "스템 오디오를 불러올 수 없습니다." }); return; }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       console.error("[Bandi SW] stem-audio error:", body);

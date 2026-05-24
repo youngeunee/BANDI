@@ -610,7 +610,41 @@ def _set_musicxml_title(xml_path: Path, title: str) -> None:
     tree.write(str(xml_path), encoding="utf-8", xml_declaration=True)
 
 
+_MAX_MEASURES_PER_SYSTEM = 4
+
+
+def _enforce_measures_per_system(xml_path: Path, max_measures: int = _MAX_MEASURES_PER_SYSTEM) -> None:
+    """MusicXML 첫 번째 파트의 매 N번째 마디에 new-system 줄 바꿈을 삽입한다."""
+    if max_measures < 1:
+        return
+    tree = ET.parse(str(xml_path))
+    root = tree.getroot()
+
+    # 네임스페이스 제거된 태그 이름으로 비교
+    def _tag(el: ET.Element) -> str:
+        return el.tag.rpartition("}")[2]
+
+    first_part = next((el for el in root.iter() if _tag(el) == "part"), None)
+    if first_part is None:
+        return
+
+    measures = [el for el in first_part if _tag(el) == "measure"]
+    for idx, measure in enumerate(measures):
+        if idx == 0 or idx % max_measures != 0:
+            continue
+        existing_print = next((el for el in measure if _tag(el) == "print"), None)
+        if existing_print is not None:
+            existing_print.set("new-system", "yes")
+        else:
+            print_el = ET.Element("print")
+            print_el.set("new-system", "yes")
+            measure.insert(0, print_el)
+
+    tree.write(str(xml_path), encoding="utf-8", xml_declaration=True)
+
+
 def _musicxml_to_pdf(xml_path: Path, pdf_path: Path) -> Path:
+    _enforce_measures_per_system(xml_path)
     pdf_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "xvfb-run", "-a",
@@ -749,6 +783,9 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
             monophonic_onset=False,
             guitar_friendly=False,
         )
+        _set_musicxml_title(exported["guitar_chords_musicxml"], title)
+        if chords:
+            _inject_harmony(exported["guitar_chords_musicxml"], chords, bpm, beats_per_bar)
         exported["guitar_chords_pdf"] = _musicxml_to_pdf(
             exported["guitar_chords_musicxml"],
             guitar_score_dir / f"{title}_guitar_chords.pdf",
@@ -766,6 +803,9 @@ def _export_scores(stem_dir: Path, job_dir: Path, analysis: dict[str, Any], outp
             beat_division=beat_division,
             guitar_friendly=True,
         )
+        _set_musicxml_title(exported["guitar_melody_musicxml"], title)
+        if chords:
+            _inject_harmony(exported["guitar_melody_musicxml"], chords, bpm, beats_per_bar)
         exported["guitar_melody_pdf"] = _musicxml_to_pdf(
             exported["guitar_melody_musicxml"],
             guitar_score_dir / f"{title}_guitar_melody.pdf",

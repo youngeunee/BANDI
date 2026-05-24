@@ -43,13 +43,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PatchMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RequiredArgsConstructor
 @RestController
@@ -117,6 +111,24 @@ public class JobController {
         S3ObjectContent content = musicJobService.loadOutputPdf(jobId, outputKey);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .cacheControl(CacheControl.noStore())
+                .body(content.bytes());
+    }
+
+    /**
+     * 확장·뷰어용 공개 stem 오디오 스트리밍 — 로그인 불필요.
+     */
+    @GetMapping("/{jobId}/stem-audio")
+    public ResponseEntity<byte[]> streamStemAudio(
+            @PathVariable Long jobId,
+            @RequestParam(required = false) String outputKey,
+            @RequestParam(required = false) String partType
+    ) {
+        S3ObjectContent content = musicJobService.loadStemAudioForJob(jobId, outputKey, partType);
+        MediaType mediaType = MediaType.parseMediaType(content.contentType());
+        return ResponseEntity.ok()
+                .contentType(mediaType)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .cacheControl(CacheControl.noStore())
                 .body(content.bytes());

@@ -215,18 +215,23 @@ def melody_midi_to_guitar_musicxml(
 
 def _guitar_xml_simple(midi_path: Path, musicxml_out: Path, *, tempo_bpm: float) -> None:
     score = converter.parse(str(midi_path))
+
+    # MetronomeMark 중복 제거 후 하나만 삽입
+    for el in list(score.recurse().getElementsByClass(m21tempo.MetronomeMark)):
+        if el.activeSite is not None:
+            el.activeSite.remove(el)
     score.insert(0, m21tempo.MetronomeMark(number=float(tempo_bpm)))
+
+    # 각 파트의 Instrument 전부 제거 후 Electric Guitar 하나만 삽입
     for part in score.parts:
-        found = False
-        for ins in part.recurse().getElementsByClass(instrument.Instrument):
-            ins.instrumentName = "Electric Guitar"
-            ins.midiProgram = 28
-            found = True
-        if not found:
-            ig = instrument.ElectricGuitar()
-            ig.midiProgram = 28
-            ig.instrumentName = "Electric Guitar"
-            part.insert(0, ig)
+        for ins in list(part.recurse().getElementsByClass(instrument.Instrument)):
+            if ins.activeSite is not None:
+                ins.activeSite.remove(ins)
+        ig = instrument.ElectricGuitar()
+        ig.midiProgram = 28
+        ig.instrumentName = "Electric Guitar"
+        part.insert(0, ig)
+
     score.write("musicxml", fp=str(musicxml_out), makeNotation=True)
 
 
