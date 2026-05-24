@@ -15,6 +15,8 @@ import {
   attendanceAfterEnrollPath,
 } from "@/shared/config/attendance-routes";
 
+import { fetchLatestScoreForPartType } from "@/features/my-scores/model/fetchLatestScoreForPartType";
+
 import type { CaptureMeta, FaceApiOk } from "./attendance-face-api";
 import {
   postFaceEnroll,
@@ -26,6 +28,7 @@ import {
 import bandiLogo from "@/mock/IMG_6740.png";
 
 import { captureVideoFrame, waitMs } from "./capture-video-frame";
+import { PwaRecentScorePrompt } from "./PwaRecentScorePrompt";
 import styles from "./AttendanceAutoCapture.module.css";
 
 const PREVIEW_STABLE_MS = 1400;
@@ -51,6 +54,8 @@ type AttendanceAutoCaptureProps = {
   sessionId?: string;
   returnTo?: string | null;
   title: string;
+  /** SSR에서 넘기는 API 베이스 (`BASE_URL`) */
+  apiBaseUrl?: string | null;
   /** URL에 ?debug=1 — 촬영본 확인·자동 이동 없음 */
   debug?: boolean;
 };
@@ -81,6 +86,7 @@ export function AttendanceAutoCapture({
   sessionId,
   returnTo,
   title,
+  apiBaseUrl,
   debug = false,
 }: AttendanceAutoCaptureProps) {
   const router = useRouter();
@@ -103,6 +109,14 @@ export function AttendanceAutoCapture({
     confidence?: number;
     user?: string;
   } | null>(null);
+  const [scorePrompt, setScorePrompt] = useState<{
+    sheetId: string;
+    title: string;
+    instrumentLabel: string;
+    updatedAtLabel?: string;
+    partType: string;
+  } | null>(null);
+  const [findingScore, setFindingScore] = useState(false);
 
   const revokeShotUrl = useCallback(() => {
     if (shotUrlRef.current) {
@@ -163,6 +177,31 @@ export function AttendanceAutoCapture({
     [router, stopStream],
   );
 
+  const goToMainWithInstrument = useCallback(
+    (partType: string) => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      stopStream();
+      const q = new URLSearchParams({ instrument: partType });
+      router.replace(`/?${q.toString()}`);
+    },
+    [router, stopStream],
+  );
+
+  const goToSheetViewer = useCallback(
+    (sheetId: string) => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      stopStream();
+      router.replace(`/sheet/${encodeURIComponent(sheetId)}`);
+    },
+    [router, stopStream],
+  );
+
   const appendUploadLog = useCallback((label: string, res: FaceApiOk) => {
     const bytes =
       res.receivedBytes != null ? formatBytes(res.receivedBytes) : "—";
@@ -216,6 +255,8 @@ export function AttendanceAutoCapture({
     setCaptureMeta(null);
     setUploadLog([]);
     setInstrumentResult(null);
+    setScorePrompt(null);
+    setFindingScore(false);
     setPhase("starting");
     setStatusText(isPwaMinimal ? "" : "카메라 권한을 요청합니다…");
 
@@ -349,12 +390,49 @@ export function AttendanceAutoCapture({
         markPwaSessionRecognized();
       }
 
-      if (!debug) {
-        if (pwaInstrument) {
+      if (pwaInstrument) {
+        setPhase("uploading");
+        setStatusText("최근 악보를 찾는 중…");
+        setFindingScore(true);
+        try {
+          const latest = await fetchLatestScoreForPartType({
+            apiBaseUrl,
+            partType: pwaInstrument.partType,
+          });
+          if (!mountedRef.current || ac.signal.aborted) return;
+          if (latest) {
+            setScorePrompt({
+              sheetId: latest.sheetId,
+              title: latest.title,
+              instrumentLabel: pwaInstrument.label,
+              updatedAtLabel: latest.updatedAtLabel,
+              partType: pwaInstrument.partType,
+            });
+            setPhase("success");
+            return;
+          }
+        } catch {
+          /* 저장 악보 조회 실패 — 메인으로 폴백 */
+        } finally {
+          if (mountedRef.current) {
+            setFindingScore(false);
+          }
+        }
+
+        if (!debug) {
           const q = new URLSearchParams({ instrument: pwaInstrument.partType });
-          scheduleRedirect(`/?${q.toString()}`, isPwaMinimal ? 500 : 2200);
+          scheduleRedirect(`/?${q.toString()}`, isPwaMinimal ? 500 : 1200);
           return;
         }
+
+        setPhase("success");
+        setStatusText(
+          `인식된 악기: ${pwaInstrument.label} — 저장된 ${pwaInstrument.label} 악보가 없습니다.`,
+        );
+        return;
+      }
+
+      if (!debug) {
         scheduleRedirect(
           mode === "enroll" || mode === "re-enroll"
             ? attendanceAfterEnrollPath(returnTo)
@@ -372,13 +450,11 @@ export function AttendanceAutoCapture({
       setStatusText(
         debug
           ? "전송 완료. 아래 촬영본·악기 인식 결과를 확인하세요."
-          : pwaInstrument
-            ? `인식된 악기: ${pwaInstrument.label} — 메인으로 이동합니다.`
-            : mode === "enroll" || mode === "re-enroll"
-              ? "등록이 완료되었습니다."
-              : mode === "check-in"
-                ? "출석이 확인되었습니다."
-                : "연주자 확인이 완료되었습니다.",
+          : mode === "enroll" || mode === "re-enroll"
+            ? "등록이 완료되었습니다."
+            : mode === "check-in"
+              ? "출석이 확인되었습니다."
+              : "연주자 확인이 완료되었습니다.",
       );
     } catch (e) {
       stopStream();
@@ -396,6 +472,7 @@ export function AttendanceAutoCapture({
       setStatusText(err.message || "오류가 발생했습니다.");
     }
   }, [
+    apiBaseUrl,
     debug,
     isPwaMinimal,
     mode,
@@ -438,19 +515,34 @@ export function AttendanceAutoCapture({
     phase === "capturing" ||
     phase === "uploading";
 
-  const minimalStatusText =
-    phase === "uploading"
+  const minimalStatusText = findingScore
+    ? "최근 악보를 찾는 중입니다."
+    : phase === "uploading"
       ? "악기를 인식중입니다."
       : phase === "capturing"
         ? "촬영중입니다."
         : "사용자를 인식중입니다.";
 
   const showMinimalLoadingRing =
-    phase === "starting" || phase === "preview" || phase === "uploading";
+    !scorePrompt &&
+    (phase === "starting" || phase === "preview" || phase === "uploading");
+
+  const scorePromptModal = scorePrompt ? (
+    <PwaRecentScorePrompt
+      sheetId={scorePrompt.sheetId}
+      title={scorePrompt.title}
+      instrumentLabel={scorePrompt.instrumentLabel}
+      updatedAtLabel={scorePrompt.updatedAtLabel}
+      autoOpen={!debug}
+      onCancel={() => goToMainWithInstrument(scorePrompt.partType)}
+      onOpen={goToSheetViewer}
+    />
+  ) : null;
 
   if (isPwaMinimal) {
     return (
-      <div className={styles.rootMinimal}>
+      <>
+        <div className={styles.rootMinimal}>
         <div className={styles.minimalStack}>
           <header className={styles.minimalHeader}>
             <Image
@@ -492,10 +584,13 @@ export function AttendanceAutoCapture({
           </div>
         ) : null}
       </div>
+        {scorePromptModal}
+      </>
     );
   }
 
   return (
+    <>
     <div className={styles.root}>
       <p className={styles.hint}>
         {modeLabel(mode)} · 페이지를 열면 카메라 권한 요청 후 자동 촬영됩니다.
@@ -593,6 +688,8 @@ export function AttendanceAutoCapture({
         ) : null}
       </div>
     </div>
+      {scorePromptModal}
+    </>
   );
 }
 

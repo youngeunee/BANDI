@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { getBasicUrl } from "@/shared/config/env";
 import { AttendanceAutoCapture } from "@/views/attendance/AttendanceAutoCapture";
 import { AttendanceRouteScaffold } from "@/views/attendance";
 
@@ -17,6 +18,7 @@ type PageProps = {
 export default async function AttendanceLaunchPage({ searchParams }: PageProps) {
   const sp = await searchParams;
   const debug = sp.debug === "1";
+  const apiBaseUrl = getBasicUrl();
 
   if (debug) {
     return (
@@ -24,10 +26,10 @@ export default async function AttendanceLaunchPage({ searchParams }: PageProps) 
         title="Bandi 시작"
         step="디버그 — 촬영본·API 로그 확인"
       >
-        <AttendanceAutoCapture mode="pwa-start" title="Bandi PWA" debug />
+        <AttendanceAutoCapture mode="pwa-start" title="Bandi PWA" debug apiBaseUrl={apiBaseUrl} />
       </AttendanceRouteScaffold>
     );
   }
 
-  return <AttendanceAutoCapture mode="pwa-start" title="Bandi" />;
+  return <AttendanceAutoCapture mode="pwa-start" title="Bandi" apiBaseUrl={apiBaseUrl} />;
 }

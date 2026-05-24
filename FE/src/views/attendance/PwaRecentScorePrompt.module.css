@@ -1,0 +1,88 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.25rem;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.card {
+  width: min(100%, 22rem);
+  padding: 1.35rem 1.25rem 1.15rem;
+  border-radius: 18px;
+  background: #17171b;
+  border: 1px solid #3f3f46;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+}
+
+.eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #93c5fd;
+}
+
+.title {
+  margin: 0 0 0.65rem;
+  font-size: 1.15rem;
+  line-height: 1.35;
+  color: #f7f7f8;
+}
+
+.meta {
+  margin: 0 0 0.85rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: #a1a1aa;
+}
+
+.meta strong {
+  color: #e4e4e7;
+  font-weight: 650;
+}
+
+.countdown {
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: #fde047;
+}
+
+.actions {
+  display: flex;
+  gap: 0.55rem;
+}
+
+.btnGhost,
+.btnPrimary {
+  flex: 1;
+  padding: 0.65rem 0.85rem;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.btnGhost {
+  background: #2b2d35;
+  color: #f7f7f8;
+}
+
+.btnPrimary {
+  background: #f3f4f6;
+  color: #17171b;
+}
+
+.btnGhost:focus-visible,
+.btnPrimary:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
