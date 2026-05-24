@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import styles from "./PwaRecentScorePrompt.module.css";
 
-const DEFAULT_SECONDS = 3;
+const DEFAULT_SECONDS = 5;
 
 type PwaRecentScorePromptProps = {
   sheetId: string;
