@@ -123,6 +123,41 @@
   transition: filter 0.15s ease, opacity 0.15s ease;
 }
 
+.faceBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.65rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: #0a84ff;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.faceBtn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.faceBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.faceLoginMessage {
+  margin: -0.25rem 0 0.15rem;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #c7c7cc;
+  text-align: center;
+}
+
 .googleBtn:hover:not(:disabled) {
   filter: brightness(0.97);
 }
