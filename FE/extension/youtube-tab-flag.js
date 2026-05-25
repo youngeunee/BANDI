@@ -77,6 +77,8 @@
   const ICON_URL = extUrl("icons/icon48.png");
   const S = typeof BandiExtensionSettings !== "undefined" ? BandiExtensionSettings : null;
   const DUCK_HUB_ASSET = S?.DUCK_HUB_ASSET ?? "assets/hub-duck.png";
+  const DUCK_GENERATING_ASSET =
+    S?.DUCK_GENERATING_ASSET ?? "assets/ezgif-7517b9de95fe53f0.gif";
   const ICON_HUB_LOGO_ASSET = S?.ICON_HUB_LOGO_ASSET ?? "bandi-logo.png";
   const ICON_HUB_FALLBACK_ASSET = S?.ICON_HUB_FALLBACK_ASSET ?? "icons/icon48.png";
   const scalePx =
@@ -740,6 +742,19 @@
     window.addEventListener("resize", layoutRingItems);
   }
 
+  function syncHubDuckVisual() {
+    if (!hubDuckImg || flagHubMode === "icon") return;
+    const generating = isGeneratingSheet();
+    const nextSrc = extUrl(generating ? DUCK_GENERATING_ASSET : DUCK_HUB_ASSET);
+    if (hubDuckImg.getAttribute("src") !== nextSrc) {
+      hubDuckImg.src = nextSrc;
+    }
+    if (hubDuckWrap) {
+      hubDuckWrap.classList.toggle("flagRingHubDuck--generating", generating);
+    }
+    hubDuckImg.classList.toggle("flagRingHubDuck__img--generating", generating);
+  }
+
   function updateInstrumentTabsVisibility() {
     const generating = isGeneratingSheet();
     const complete = isJobCompleteWithResults();
@@ -747,6 +762,7 @@
       flagRing.classList.toggle("flagRing--generating", generating);
       flagRing.classList.toggle("flagRing--complete", complete);
     }
+    syncHubDuckVisual();
     if (flagRingArc) {
       const hideArc =
         (panelOpen && activeTabId === "main") ||
@@ -1167,6 +1183,7 @@
     }
     layoutRingItems();
     updateHubAverageProgress();
+    syncHubDuckVisual();
   }
 
   async function syncJobStateFromStorage() {
@@ -1418,6 +1435,8 @@
     hubDuckImg.draggable = false;
     hubDuckImg.src = extUrl(DUCK_HUB_ASSET);
     hubDuckWrap.appendChild(hubDuckImg);
+    const duckGifPreload = new Image();
+    duckGifPreload.src = extUrl(DUCK_GENERATING_ASSET);
 
     hubIconDiscWrap = document.createElement("span");
     hubIconDiscWrap.className = "flagRingHubIconDisc";

@@ -21,6 +21,8 @@ var BandiExtensionSettings = (function () {
   };
 
   const DUCK_HUB_ASSET = "assets/hub-duck.png";
+  /** 악보 생성 중 허브 오리 애니메이션 */
+  const DUCK_GENERATING_ASSET = "assets/ezgif-7517b9de95fe53f0.gif";
   const ICON_HUB_LOGO_ASSET = "bandi-logo.png";
   const ICON_HUB_FALLBACK_ASSET = "icons/icon48.png";
 
@@ -43,6 +45,7 @@ var BandiExtensionSettings = (function () {
     SYNC_KEYS,
     HUB_MODES,
     DUCK_HUB_ASSET,
+    DUCK_GENERATING_ASSET,
     ICON_HUB_LOGO_ASSET,
     ICON_HUB_FALLBACK_ASSET,
     syncDefaults,

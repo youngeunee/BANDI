@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Bandi 악보 자동 생성기",
   "description": "현재 음악 페이지 URL을 Bandi 서버로 전송합니다.",
-  "version": "0.10.98",
+  "version": "0.10.101",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -84,6 +84,7 @@
         "assets/bass-guitar.png",
         "assets/piano.png",
         "assets/hub-duck.png",
+        "assets/ezgif-7517b9de95fe53f0.gif",
         "vendor/pdf.min.mjs",
         "vendor/pdf.worker.min.mjs"
       ],
