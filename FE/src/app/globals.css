@@ -181,20 +181,14 @@ body {
   --overlay-hover: rgba(0, 0, 0, 0.05);
   --overlay-mid: rgba(0, 0, 0, 0.07);
   --overlay-strong: rgba(0, 0, 0, 0.10);
-  --thumb-gradient: linear-gradient(165deg, #fff9d6 0%, #fff3a8 42%, #ffec70 100%);
-  --folder-gradient: linear-gradient(165deg, rgba(255, 242, 130, 0.55), rgba(255, 230, 60, 0.65));
-  --folder-gradient-hover: linear-gradient(165deg, rgba(255, 235, 100, 0.75), rgba(255, 222, 40, 0.85));
-  --gutter-gradient: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.12) 0%,
-    rgba(255, 222, 89, 0.08) 45%,
-    rgba(255, 222, 89, 0.08) 55%,
-    rgba(0, 0, 0, 0.12) 100%
-  );
+  --thumb-gradient: #FFDE59;
+  --folder-gradient: #FFDE59;
+  --folder-gradient-hover: #FFDE59;
+  --gutter-gradient: rgba(0, 0, 0, 0.10);
   --sort-active-bg: #FFDE59;
   --sort-active-color: #1c1c1e;
-  --sort-active-bg-hover: #ffe87a;
-  --progress-fill: linear-gradient(90deg, rgba(255, 222, 89, 0.85), rgba(255, 200, 30, 0.95));
+  --sort-active-bg-hover: #FFDE59;
+  --progress-fill: #FFDE59;
   --cta-bg: #FFDE59;
   --cta-color: #1c1c1e;
 }
