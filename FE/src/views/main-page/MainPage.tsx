@@ -44,6 +44,7 @@ import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model
 import { UploadSection } from "@/shared/ui/upload-section";
 
 import bandiLogo from "@/mock/IMG_6740.png";
+import duckBand from "@/image/band.png";
 import duckBass from "@/image/bass.png";
 import duckDrum from "@/image/drum.png";
 import duckGuitar from "@/image/guitar.png";
@@ -63,6 +64,7 @@ const DUCK_IMAGES: Record<string, typeof duckMelody> = {
   GUITAR1: duckGuitar,
   GUITAR2: duckGuitar,
   PIANO: duckPiano,
+  FULL_SCORE: duckBand,
 };
 
 export type MainPageProps = {

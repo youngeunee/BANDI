@@ -41,9 +41,10 @@
 }
 
 .header {
-  display: grid;
+  display: flex;
   align-items: center;
-  grid-template-columns: 1fr auto 1fr;
+  justify-content: space-between;
+  position: relative;
   gap: 0.5rem;
   flex-shrink: 0;
   padding: 0.55rem 0.75rem;
@@ -60,7 +61,6 @@
 }
 
 .backLink {
-  justify-self: start;
   font-size: 0.95rem;
   font-weight: 500;
   color: var(--blue-bright);
@@ -73,6 +73,10 @@
 }
 
 .title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 50%;
   margin: 0;
   font-size: 0.95rem;
   font-weight: 600;
@@ -82,13 +86,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+  pointer-events: none;
 }
 
 .headerActions {
   display: flex;
   align-items: center;
   gap: 0.35rem;
-  justify-self: end;
   min-width: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
