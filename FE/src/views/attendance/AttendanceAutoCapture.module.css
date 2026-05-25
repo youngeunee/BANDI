@@ -358,52 +358,51 @@
   color: #17171b;
 }
 
-/* PWA 세로 — 카메라 영역을 세로로 길게 */
+/* PWA 세로 — 카메라를 넓고 크게 (가로 거의 전체) */
 @media (display-mode: standalone) and (orientation: portrait),
-  (display-mode: fullscreen) and (orientation: portrait) {
+  (display-mode: fullscreen) and (orientation: portrait),
+  (display-mode: standalone) and (max-aspect-ratio: 1/1),
+  (display-mode: fullscreen) and (max-aspect-ratio: 1/1) {
   .rootMinimal {
     justify-content: flex-start;
-    padding-top: max(1rem, env(safe-area-inset-top, 0px) + 0.5rem);
+    padding: max(0.65rem, env(safe-area-inset-top, 0px) + 0.35rem)
+      max(0.4rem, env(safe-area-inset-right, 0px) + 0.25rem)
+      max(0.65rem, env(safe-area-inset-bottom, 0px) + 0.35rem)
+      max(0.4rem, env(safe-area-inset-left, 0px) + 0.25rem);
   }
 
   .minimalStack {
     flex: 1;
     min-height: 0;
     width: 100%;
+    max-width: none;
     justify-content: center;
-    gap: clamp(0.5rem, 1.5vh, 0.85rem);
+    gap: clamp(0.45rem, 1.2vh, 0.75rem);
   }
 
   .minimalHeader {
     flex-shrink: 0;
   }
 
+  .minimalLogo {
+    height: clamp(1.75rem, 5vw, 2.35rem);
+  }
+
   .cameraShell {
-    aspect-ratio: 3 / 4;
-    width: min(94%, 22rem);
-    max-height: min(78dvh, calc(100dvh - 5.5rem));
+    /* 3/4보다 가로가 넓은 비율 — 세로는 길되 옹졸하지 않게 */
+    aspect-ratio: 10 / 13;
+    width: 100%;
+    max-width: none;
+    max-height: min(84dvh, calc(100dvh - 3.75rem));
     flex: 1 1 auto;
-    min-height: 14rem;
-  }
-}
-
-@media (display-mode: standalone) and (max-aspect-ratio: 1/1),
-  (display-mode: fullscreen) and (max-aspect-ratio: 1/1) {
-  .cameraShell {
-    aspect-ratio: 3 / 4;
-    width: min(94%, 22rem);
-    max-height: min(78dvh, calc(100dvh - 5.5rem));
-    flex: 1 1 auto;
-    min-height: 14rem;
+    min-height: min(52dvh, 28rem);
+    border-radius: 22px;
   }
 
-  .rootMinimal {
-    justify-content: flex-start;
-  }
-
-  .minimalStack {
-    flex: 1;
-    min-height: 0;
-    justify-content: center;
+  .cameraFrame {
+    max-width: calc(100% - 1.25rem);
+    min-width: 0;
+    width: min(100%, 20rem);
+    padding: 1rem 1.35rem 1.1rem;
   }
 }
