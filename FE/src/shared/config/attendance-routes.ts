@@ -74,9 +74,9 @@ export type AttendanceStaticPath =
  * - verify: 로그인 userId 기준 1:1 인증 (출석·연주 공통, BE `/api/v1/face/*`)
  */
 export const ATTENDANCE_API_PATHS = {
-  faceEnroll: "/api/face/enroll",
-  faceReEnroll: "/api/face/re-enroll",
-  faceVerify: "/api/face/verify",
+  faceEnroll: "/api/v1/face/enroll",
+  faceReEnroll: "/api/v1/face/re-enroll",
+  faceVerify: "/api/v1/face/verify",
   /** 얼굴 인증 후 AI 악기 인식 (`BANDI_AI_INSTRUMENT_URL`, 실패 시 mock) */
   faceRecognizeInstrument: "/api/face/recognize-instrument",
   faceStatus: "/api/face/status",
