@@ -48,6 +48,7 @@ import duckBass from "@/image/bass.png";
 import duckDrum from "@/image/drum.png";
 import duckGuitar from "@/image/guitar.png";
 import duckMelody from "@/image/melody.png";
+import duckPiano from "@/image/piano.png";
 
 import { resolveSheetPartTypeKey } from "@/features/my-scores/model/sheetInstrument";
 import {
@@ -61,6 +62,7 @@ const DUCK_IMAGES: Record<string, typeof duckMelody> = {
   BASS: duckBass,
   GUITAR1: duckGuitar,
   GUITAR2: duckGuitar,
+  PIANO: duckPiano,
 };
 
 export type MainPageProps = {
