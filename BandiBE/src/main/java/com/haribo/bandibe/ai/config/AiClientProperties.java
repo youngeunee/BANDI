@@ -12,6 +12,7 @@ public class AiClientProperties {
     private String baseUrl;
     private String jobsPath = "/jobs";
     private String processPath = "/process";
+    private String faceEmbeddingPath = "/face/embedding";
     private String apiKey;
     /** 결과 ZIP 업로드 S3 버킷. 비어 있으면 요청에서 생략(AI 기본값 사용). */
     private String resultBucket;
