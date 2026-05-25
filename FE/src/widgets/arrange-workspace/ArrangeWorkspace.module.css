@@ -15,5 +15,5 @@
   text-align: center;
   font-size: 0.6875rem;
   line-height: 1rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
 }

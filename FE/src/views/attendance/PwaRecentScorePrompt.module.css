@@ -15,7 +15,7 @@
   width: min(100%, 26rem);
   padding: 0.65rem 1.25rem max(1.35rem, env(safe-area-inset-bottom, 0px) + 1rem);
   border-radius: 24px 24px 0 0;
-  background: rgba(255, 255, 255, 0.97);
+  background: var(--elevated);
   box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.18);
   animation: slideUp 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -25,7 +25,7 @@
   height: 0.28rem;
   margin: 0 auto 1rem;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--separator-strong);
 }
 
 .header {
@@ -53,7 +53,7 @@
   font-size: 1.05rem;
   font-weight: 700;
   line-height: 1.35;
-  color: #111;
+  color: var(--text);
   letter-spacing: -0.02em;
 }
 
@@ -77,17 +77,17 @@
   width: 2.55rem;
   height: 2.55rem;
   border-radius: 50%;
-  background: #fff;
+  background: var(--elevated);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 1px var(--separator);
 }
 
 .timerValue {
   font-size: 1.15rem;
   font-weight: 800;
-  color: #111;
+  color: var(--text);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -119,8 +119,8 @@
   padding: 0.85rem 1rem;
   margin-bottom: 0.85rem;
   border-radius: 14px;
-  background: #f4f5f7;
-  border: 1px solid rgba(0, 0, 0, 0.05);
+  background: var(--shelf);
+  border: 1px solid var(--separator);
 }
 
 .partBadge {
@@ -140,7 +140,7 @@
   font-size: 1rem;
   font-weight: 700;
   line-height: 1.4;
-  color: #111;
+  color: var(--text);
   letter-spacing: -0.02em;
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -149,7 +149,7 @@
 .downloadedAt {
   margin: 0.35rem 0 0;
   font-size: 0.78rem;
-  color: #71717a;
+  color: var(--label);
 }
 
 .hint {
@@ -157,7 +157,7 @@
   text-align: center;
   font-size: 0.82rem;
   font-weight: 500;
-  color: #71717a;
+  color: var(--label);
 }
 
 .actions {
@@ -185,13 +185,13 @@
 
 .btnGhost {
   background: transparent;
-  color: #71717a;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  color: var(--label);
+  box-shadow: inset 0 0 0 1px var(--separator-strong);
 }
 
 .btnPrimary {
-  background: #111;
-  color: #fff;
+  background: var(--cta-bg);
+  color: var(--cta-color);
 }
 
 .btnGhost:focus-visible,

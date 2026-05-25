@@ -10,6 +10,7 @@ import {
   Folder,
   History,
   LayoutGrid,
+  Moon,
   Pencil,
   Plus,
   Link2,
@@ -17,8 +18,11 @@ import {
   Search,
   Settings,
   Star,
+  Sun,
   Upload,
 } from "lucide-react";
+
+import { useTheme } from "@/shared/lib/theme/useTheme";
 
 import {
   extractYoutubeVideoId,
@@ -40,12 +44,24 @@ import { useSheetMusicGeneration } from "@/features/sheet-music-generation/model
 import { UploadSection } from "@/shared/ui/upload-section";
 
 import bandiLogo from "@/mock/IMG_6740.png";
+import duckBass from "@/image/bass.png";
+import duckDrum from "@/image/drum.png";
+import duckGuitar from "@/image/guitar.png";
+import duckMelody from "@/image/melody.png";
 
+import { resolveSheetPartTypeKey } from "@/features/my-scores/model/sheetInstrument";
 import {
   PRODUCING_SHEET_PATH,
   SHEET_LIBRARY_COPY,
 } from "./main-page.constants";
 import styles from "./MainPage.module.css";
+
+const DUCK_IMAGES: Record<string, typeof duckMelody> = {
+  DRUMS: duckDrum,
+  BASS: duckBass,
+  GUITAR1: duckGuitar,
+  GUITAR2: duckGuitar,
+};
 
 export type MainPageProps = {
   /** 서버 `BASE_URL`(`getBasicUrl`) — 브라우저에서 내 악보 API 호출 시 사용 */
@@ -53,6 +69,7 @@ export type MainPageProps = {
 };
 
 export function MainPage({ apiBaseUrl }: MainPageProps) {
+  const { theme, toggleTheme } = useTheme();
   const { sheets, isListLoading, noFetchReason, remoteLoadError, toggleFavorite } =
     useMyScoresSheetList(apiBaseUrl);
   const router = useRouter();
@@ -350,9 +367,19 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
               />
             </button>
           ) : null}
-          <div className={styles.thumbInner}>
-            <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
-          </div>
+          {theme === "duck" ? (
+            <Image
+              src={DUCK_IMAGES[resolveSheetPartTypeKey(item) ?? ""] ?? duckMelody}
+              alt={item.typeLabel ?? "악보"}
+              className={styles.thumbDuckImg}
+              fill
+              sizes="200px"
+            />
+          ) : (
+            <div className={styles.thumbInner}>
+              <Music2 size={28} strokeWidth={1.25} className={styles.thumbIcon} aria-hidden />
+            </div>
+          )}
           {item.typeLabel ? (
             <span
               className={styles.instrumentTag}
@@ -423,7 +450,7 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
         </li>
       );
     },
-    [effectiveSelected, selectMode, styles, toggleFavorite, toggleSelect],
+    [effectiveSelected, selectMode, styles, theme, toggleFavorite, toggleSelect],
   );
 
   const urlLooksValid = (() => {
@@ -458,6 +485,23 @@ export function MainPage({ apiBaseUrl }: MainPageProps) {
           {openFolderGroup ? openFolderGroup.folderTitle : SHEET_LIBRARY_COPY.title}
         </h1>
         <div className={styles.topActions}>
+          <button
+            type="button"
+            className={styles.iconBtn}
+            aria-label={
+              theme === "dark" ? "다크 모드 (클릭 시 라이트)" :
+              theme === "light" ? "라이트 모드 (클릭 시 오리)" : "오리 모드 (클릭 시 다크)"
+            }
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? (
+              <Moon size={22} strokeWidth={1.75} aria-hidden />
+            ) : theme === "light" ? (
+              <Sun size={22} strokeWidth={1.75} aria-hidden />
+            ) : (
+              <span style={{ fontSize: "1.15rem", lineHeight: 1 }} aria-hidden>🦆</span>
+            )}
+          </button>
           <button
             type="button"
             className={styles.iconBtn}

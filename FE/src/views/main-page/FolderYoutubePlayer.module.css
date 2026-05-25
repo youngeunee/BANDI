@@ -56,28 +56,28 @@
 
 .toggleBtn {
   gap: 0.25rem;
-  border: 1px solid var(--separator-strong, rgba(255, 255, 255, 0.14));
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--text, #f2f2f7);
+  border: 1px solid var(--separator-strong);
+  background: var(--overlay-soft);
+  color: var(--text);
   cursor: pointer;
 }
 
 .toggleBtn:hover {
-  background: rgba(10, 132, 255, 0.12);
-  border-color: rgba(10, 132, 255, 0.35);
-  color: var(--blue-bright, #64b5ff);
+  background: var(--blue-fill);
+  border-color: var(--blue-fill-strong);
+  color: var(--blue-bright);
 }
 
 .openYoutubeBtn {
   gap: 0.3rem;
   border: 1px solid transparent;
-  background: rgba(10, 132, 255, 0.18);
-  color: var(--blue-bright, #64b5ff);
+  background: var(--blue-fill);
+  color: var(--blue-bright);
   text-decoration: none;
 }
 
 .openYoutubeBtn:hover {
-  background: rgba(10, 132, 255, 0.28);
+  background: var(--blue-fill-strong);
 }
 
 .playerWrap {
@@ -87,7 +87,7 @@
   border-radius: 0.55rem;
   overflow: hidden;
   background: #000;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
 }
 
 .iframe {

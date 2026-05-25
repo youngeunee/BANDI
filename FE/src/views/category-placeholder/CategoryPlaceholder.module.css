@@ -11,5 +11,5 @@
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.35;
-  color: #e2e8f0;
+  color: var(--text);
 }

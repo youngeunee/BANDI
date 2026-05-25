@@ -2,7 +2,7 @@
   max-width: 40rem;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 2.5rem;
-  color: #f7f7f8;
+  color: var(--text);
 }
 
 .header {
@@ -13,7 +13,7 @@
   margin: 0 0 0.35rem;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   letter-spacing: 0.02em;
 }
 
@@ -27,14 +27,14 @@
 .step {
   margin: 0.65rem 0 0;
   font-size: 0.9rem;
-  color: #d4d4d8;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .meta {
   margin: 0.5rem 0 0;
   font-size: 0.8rem;
-  color: #71717a;
+  color: var(--label);
 }
 
 .meta code {
@@ -46,16 +46,16 @@
   margin-bottom: 1.5rem;
   padding: 1rem 1.1rem;
   border-radius: 12px;
-  border: 1px solid #343640;
-  background: #15161a;
+  border: 1px solid var(--separator-strong);
+  background: var(--shelf);
   font-size: 0.9rem;
   line-height: 1.55;
-  color: #d4d4d8;
+  color: var(--text-secondary);
 }
 
 .nav {
   padding-top: 1rem;
-  border-top: 1px solid #2b2d35;
+  border-top: 1px solid var(--separator);
 }
 
 .navTitle {
@@ -64,7 +64,7 @@
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #71717a;
+  color: var(--label);
 }
 
 .navList {
@@ -79,7 +79,7 @@
 .navLink {
   font-size: 0.88rem;
   font-weight: 650;
-  color: #a9b7ff;
+  color: var(--blue-bright);
   text-decoration: none;
 }
 
@@ -91,7 +91,7 @@
   display: block;
   margin-top: 0.1rem;
   font-size: 0.75rem;
-  color: #71717a;
+  color: var(--label);
 }
 
 .footer {
@@ -100,10 +100,10 @@
 
 .back {
   font-size: 0.85rem;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   text-decoration: none;
 }
 
 .back:hover {
-  color: #f7f7f8;
+  color: var(--text);
 }

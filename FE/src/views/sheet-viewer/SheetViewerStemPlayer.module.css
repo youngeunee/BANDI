@@ -9,8 +9,8 @@
   max-width: min(100%, 14rem);
   padding: 0.2rem 0.35rem 0.2rem 0.25rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--overlay-hover);
+  border: 1px solid var(--separator);
 }
 
 .rootBar {
@@ -28,8 +28,8 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: rgba(100, 181, 255, 0.22);
-  color: #e8f4ff;
+  background: var(--blue-fill);
+  color: var(--blue);
   cursor: pointer;
 }
 
@@ -44,7 +44,7 @@
 }
 
 .playButton:hover:not(:disabled) {
-  background: rgba(100, 181, 255, 0.35);
+  background: var(--blue-fill-strong);
 }
 
 .playButton:disabled {
@@ -77,7 +77,7 @@
 
 .label {
   font-weight: 600;
-  color: #e5e5ea;
+  color: var(--text);
   letter-spacing: -0.02em;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -93,7 +93,7 @@
 }
 
 .status {
-  color: #98989d;
+  color: var(--text-secondary);
   letter-spacing: -0.01em;
   white-space: nowrap;
   flex-shrink: 0;
@@ -117,7 +117,7 @@
   padding: 0;
   border: none;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--overlay-mid);
   cursor: pointer;
   overflow: hidden;
 }
@@ -131,7 +131,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, rgba(100, 181, 255, 0.85), rgba(120, 200, 255, 0.95));
+  background: var(--progress-fill);
   pointer-events: none;
   transition: width 0.08s linear;
 }

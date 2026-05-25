@@ -13,8 +13,8 @@
   max-width: 28rem;
   padding: 0.65rem 0.85rem;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--separator);
+  background: var(--overlay-soft);
 }
 
 .urlBannerTitle {
@@ -23,7 +23,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--text-secondary);
 }
 
 .urlBannerLink {
@@ -32,7 +32,7 @@
   font-size: 0.8rem;
   font-weight: 500;
   word-break: break-all;
-  color: #93c5fd;
+  color: var(--blue-bright);
 }
 
 .urlBannerLink:hover {
@@ -43,7 +43,7 @@
   margin: 0;
   font-size: 0.72rem;
   line-height: 1.45;
-  color: rgba(255, 255, 255, 0.55);
+  color: var(--text-secondary);
 }
 
 .fileName {
@@ -54,7 +54,7 @@
   text-align: center;
   font-size: 0.6875rem;
   line-height: 1rem;
-  color: rgba(255, 255, 255, 0.5);
+  color: var(--text-secondary);
 }
 
 .error {
@@ -62,12 +62,12 @@
   text-align: center;
   font-size: 0.8125rem;
   line-height: 1.15rem;
-  color: rgba(252, 165, 165, 0.9);
+  color: var(--danger);
 }
 
 .success {
   text-align: center;
   font-size: 0.8125rem;
   line-height: 1.15rem;
-  color: rgba(110, 231, 183, 0.9);
+  color: #6ee7b7;
 }

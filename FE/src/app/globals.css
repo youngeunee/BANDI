@@ -5,9 +5,198 @@ body {
   overscroll-behavior: none;
 }
 
+/* ─── Design tokens ─────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: dark;
+
+  /* Dark (default) — GoodNotes dark shelf */
+  --shelf: #1a1a1c;
+  --shelf-deep: #0f0f10;
+  --elevated: #2c2c2e;
+  --elevated-2: #3a3a3c;
+  --separator: rgba(255, 255, 255, 0.09);
+  --separator-strong: rgba(255, 255, 255, 0.14);
+  --text: #f2f2f7;
+  --text-secondary: #98989d;
+  --label: #8e8e93;
+  --blue: #0a84ff;
+  --blue-bright: #64b5ff;
+  --blue-fill: rgba(10, 132, 255, 0.22);
+  --blue-fill-strong: rgba(10, 132, 255, 0.32);
+  --danger: #ff453a;
+  --danger-fill: rgba(255, 69, 58, 0.2);
+
+  /* Blur surfaces */
+  --surface-blur: rgba(36, 36, 38, 0.88);
+  --surface-blur-2: rgba(32, 32, 34, 0.92);
+  --surface-header: rgba(44, 44, 46, 0.98);
+  --surface-search: rgba(44, 44, 46, 0.85);
+  --surface-float: rgba(44, 44, 46, 0.92);
+
+  /* Overlay tints */
+  --overlay-soft: rgba(255, 255, 255, 0.06);
+  --overlay-hover: rgba(255, 255, 255, 0.08);
+  --overlay-mid: rgba(255, 255, 255, 0.10);
+  --overlay-strong: rgba(255, 255, 255, 0.16);
+
+  /* Component-specific */
+  --thumb-gradient: linear-gradient(165deg, #4a4a4e 0%, #38383a 42%, #2c2c2e 100%);
+  --folder-gradient: linear-gradient(165deg, rgba(58, 58, 60, 0.95), rgba(36, 36, 38, 0.98));
+  --folder-gradient-hover: linear-gradient(165deg, rgba(72, 72, 76, 0.98), rgba(44, 44, 48, 1));
+  --gutter-gradient: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.35) 0%,
+    rgba(255, 255, 255, 0.06) 45%,
+    rgba(255, 255, 255, 0.06) 55%,
+    rgba(0, 0, 0, 0.35) 100%
+  );
+  --sort-active-bg: #d1d1d6;
+  --sort-active-color: #1a1a1c;
+  --sort-active-bg-hover: #e5e5ea;
+  --progress-fill: linear-gradient(90deg, rgba(100, 181, 255, 0.85), rgba(120, 200, 255, 0.95));
+  --cta-bg: #f2f2f7;
+  --cta-color: #1c1c1e;
+
+  /* Tailwind compat */
+  --background: var(--shelf);
+  --foreground: var(--text);
+}
+
+/* ─── Light theme — system preference ───────────────────────────── */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --shelf: #f2f2f7;
+    --shelf-deep: #e5e5ea;
+    --elevated: #ffffff;
+    --elevated-2: #f2f2f7;
+    --separator: rgba(0, 0, 0, 0.08);
+    --separator-strong: rgba(0, 0, 0, 0.12);
+    --text: #1c1c1e;
+    --text-secondary: #6c6c70;
+    --label: #8e8e93;
+    --blue: #007aff;
+    --blue-bright: #0056d6;
+    --blue-fill: rgba(0, 122, 255, 0.12);
+    --blue-fill-strong: rgba(0, 122, 255, 0.20);
+    --danger: #ff3b30;
+    --danger-fill: rgba(255, 59, 48, 0.12);
+    --surface-blur: rgba(245, 245, 247, 0.88);
+    --surface-blur-2: rgba(241, 241, 243, 0.92);
+    --surface-header: rgba(255, 255, 255, 0.98);
+    --surface-search: rgba(255, 255, 255, 0.85);
+    --surface-float: rgba(255, 255, 255, 0.92);
+    --overlay-soft: rgba(0, 0, 0, 0.04);
+    --overlay-hover: rgba(0, 0, 0, 0.05);
+    --overlay-mid: rgba(0, 0, 0, 0.07);
+    --overlay-strong: rgba(0, 0, 0, 0.10);
+    --thumb-gradient: linear-gradient(165deg, #dcdce0 0%, #e4e4e8 42%, #ebebef 100%);
+    --folder-gradient: linear-gradient(165deg, rgba(240, 240, 244, 0.95), rgba(230, 230, 237, 0.98));
+    --folder-gradient-hover: linear-gradient(165deg, rgba(232, 232, 238, 0.98), rgba(222, 222, 230, 1));
+    --gutter-gradient: linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.15) 0%,
+      rgba(0, 0, 0, 0.04) 45%,
+      rgba(0, 0, 0, 0.04) 55%,
+      rgba(0, 0, 0, 0.15) 100%
+    );
+    --sort-active-bg: #1c1c1e;
+    --sort-active-color: #f2f2f7;
+    --sort-active-bg-hover: #3a3a3c;
+    --progress-fill: linear-gradient(90deg, rgba(0, 122, 255, 0.85), rgba(0, 100, 220, 0.95));
+    --cta-bg: #1c1c1e;
+    --cta-color: #ffffff;
+  }
+}
+
+/* ─── Light theme — manual override ─────────────────────────────── */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --shelf: #f2f2f7;
+  --shelf-deep: #e5e5ea;
+  --elevated: #ffffff;
+  --elevated-2: #f2f2f7;
+  --separator: rgba(0, 0, 0, 0.08);
+  --separator-strong: rgba(0, 0, 0, 0.12);
+  --text: #1c1c1e;
+  --text-secondary: #6c6c70;
+  --label: #8e8e93;
+  --blue: #007aff;
+  --blue-bright: #0056d6;
+  --blue-fill: rgba(0, 122, 255, 0.12);
+  --blue-fill-strong: rgba(0, 122, 255, 0.20);
+  --danger: #ff3b30;
+  --danger-fill: rgba(255, 59, 48, 0.12);
+  --surface-blur: rgba(245, 245, 247, 0.88);
+  --surface-blur-2: rgba(241, 241, 243, 0.92);
+  --surface-header: rgba(255, 255, 255, 0.98);
+  --surface-search: rgba(255, 255, 255, 0.85);
+  --surface-float: rgba(255, 255, 255, 0.92);
+  --overlay-soft: rgba(0, 0, 0, 0.04);
+  --overlay-hover: rgba(0, 0, 0, 0.05);
+  --overlay-mid: rgba(0, 0, 0, 0.07);
+  --overlay-strong: rgba(0, 0, 0, 0.10);
+  --thumb-gradient: linear-gradient(165deg, #dcdce0 0%, #e4e4e8 42%, #ebebef 100%);
+  --folder-gradient: linear-gradient(165deg, rgba(240, 240, 244, 0.95), rgba(230, 230, 237, 0.98));
+  --folder-gradient-hover: linear-gradient(165deg, rgba(232, 232, 238, 0.98), rgba(222, 222, 230, 1));
+  --gutter-gradient: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.15) 0%,
+    rgba(0, 0, 0, 0.04) 45%,
+    rgba(0, 0, 0, 0.04) 55%,
+    rgba(0, 0, 0, 0.15) 100%
+  );
+  --sort-active-bg: #1c1c1e;
+  --sort-active-color: #f2f2f7;
+  --sort-active-bg-hover: #3a3a3c;
+  --progress-fill: linear-gradient(90deg, rgba(0, 122, 255, 0.85), rgba(0, 100, 220, 0.95));
+  --cta-bg: #1c1c1e;
+  --cta-color: #ffffff;
+}
+
+/* ─── Duck theme — 오리 모드 🦆 ──────────────────────────────────── */
+:root[data-theme="duck"] {
+  color-scheme: light;
+  --shelf: #f2f2f7;
+  --shelf-deep: #e5e5ea;
+  --elevated: #ffffff;
+  --elevated-2: #f2f2f7;
+  --separator: rgba(0, 0, 0, 0.08);
+  --separator-strong: rgba(0, 0, 0, 0.12);
+  --text: #1c1c1e;
+  --text-secondary: #6c6c70;
+  --label: #8e8e93;
+  --blue: #FFDE59;
+  --blue-bright: #b08c00;
+  --blue-fill: rgba(255, 222, 89, 0.22);
+  --blue-fill-strong: rgba(255, 222, 89, 0.40);
+  --danger: #ff3b30;
+  --danger-fill: rgba(255, 59, 48, 0.12);
+  --surface-blur: rgba(245, 245, 247, 0.88);
+  --surface-blur-2: rgba(241, 241, 243, 0.92);
+  --surface-header: rgba(255, 255, 255, 0.98);
+  --surface-search: rgba(255, 255, 255, 0.85);
+  --surface-float: rgba(255, 255, 255, 0.92);
+  --overlay-soft: rgba(0, 0, 0, 0.04);
+  --overlay-hover: rgba(0, 0, 0, 0.05);
+  --overlay-mid: rgba(0, 0, 0, 0.07);
+  --overlay-strong: rgba(0, 0, 0, 0.10);
+  --thumb-gradient: linear-gradient(165deg, #fff9d6 0%, #fff3a8 42%, #ffec70 100%);
+  --folder-gradient: linear-gradient(165deg, rgba(255, 242, 130, 0.55), rgba(255, 230, 60, 0.65));
+  --folder-gradient-hover: linear-gradient(165deg, rgba(255, 235, 100, 0.75), rgba(255, 222, 40, 0.85));
+  --gutter-gradient: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.12) 0%,
+    rgba(255, 222, 89, 0.08) 45%,
+    rgba(255, 222, 89, 0.08) 55%,
+    rgba(0, 0, 0, 0.12) 100%
+  );
+  --sort-active-bg: #FFDE59;
+  --sort-active-color: #1c1c1e;
+  --sort-active-bg-hover: #ffe87a;
+  --progress-fill: linear-gradient(90deg, rgba(255, 222, 89, 0.85), rgba(255, 200, 30, 0.95));
+  --cta-bg: #FFDE59;
+  --cta-color: #1c1c1e;
 }
 
 @theme inline {
@@ -65,15 +254,8 @@ body {
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--shelf);
+  color: var(--text);
   font-family: Arial, Helvetica, sans-serif;
 }
