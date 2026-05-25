@@ -99,6 +99,29 @@ async def classify_instrument(
     return {"instrument": instrument, "face": face_verified}
 
 
+@app.post("/face/embedding")
+async def face_embedding(file: UploadFile) -> dict[str, object]:
+    import io
+    from PIL import Image
+
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Only image files are supported.")
+
+    data = await file.read()
+    try:
+        image = Image.open(io.BytesIO(data)).convert("RGB")
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Failed to read image.")
+
+    recognizer = _get_face_recognizer()
+    embedding = recognizer._get_embedding(image)
+    if embedding is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="No face found in image.")
+
+    values = [float(v) for v in embedding.tolist()]
+    return {"embedding": values, "dimension": len(values)}
+
+
 @app.post("/jobs", status_code=status.HTTP_202_ACCEPTED)
 def submit_job(
     request: JobRequest,
@@ -131,4 +154,3 @@ def read_job(job_id: str) -> dict[str, object]:
         "outputs": job.get("outputs"),
         "stemUrls": job.get("stemUrls"),
     }
-

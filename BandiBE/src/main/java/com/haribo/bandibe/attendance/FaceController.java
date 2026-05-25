@@ -3,6 +3,7 @@ package com.haribo.bandibe.attendance;
 import com.haribo.bandibe.attendance.domain.FaceCapturePurpose;
 import com.haribo.bandibe.attendance.dto.FaceCaptureResponse;
 import com.haribo.bandibe.attendance.service.FaceCaptureStorageService;
+import com.haribo.bandibe.attendance.service.FaceEmbeddingService;
 import com.haribo.bandibe.auth.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -25,6 +26,7 @@ public class FaceController {
     private static final double STUB_VERIFY_SCORE = 0.92;
 
     private final FaceCaptureStorageService faceCaptureStorageService;
+    private final FaceEmbeddingService faceEmbeddingService;
 
     @PostMapping(value = "/enroll", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<FaceCaptureResponse> enroll(
@@ -34,7 +36,7 @@ public class FaceController {
             @RequestParam(value = "captureHeight", required = false) Integer captureHeight
     ) {
         Long userId = requireUserId(principal);
-        return ResponseEntity.status(HttpStatus.CREATED).body(faceCaptureStorageService.save(
+        FaceCaptureResponse response = faceCaptureStorageService.save(
                 userId,
                 FaceCapturePurpose.ENROLL,
                 null,
@@ -43,7 +45,9 @@ public class FaceController {
                 captureHeight,
                 null,
                 FaceCaptureResponse.FaceCaptureExtras.enroll()
-        ));
+        );
+        faceEmbeddingService.saveEnrollmentEmbedding(userId, response.captureId(), image);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping(value = "/re-enroll", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -54,7 +58,7 @@ public class FaceController {
             @RequestParam(value = "captureHeight", required = false) Integer captureHeight
     ) {
         Long userId = requireUserId(principal);
-        return ResponseEntity.status(HttpStatus.CREATED).body(faceCaptureStorageService.save(
+        FaceCaptureResponse response = faceCaptureStorageService.save(
                 userId,
                 FaceCapturePurpose.RE_ENROLL,
                 null,
@@ -63,7 +67,9 @@ public class FaceController {
                 captureHeight,
                 null,
                 FaceCaptureResponse.FaceCaptureExtras.reEnroll()
-        ));
+        );
+        faceEmbeddingService.saveEnrollmentEmbedding(userId, response.captureId(), image);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping(value = "/verify", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

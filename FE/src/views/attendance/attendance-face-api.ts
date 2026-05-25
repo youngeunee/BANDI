@@ -47,11 +47,12 @@ async function postFaceFormWithMockFallback(
   path: string,
   formData: FormData,
   mock: () => FaceApiOk,
+  fallbackOnUnavailable = true,
 ): Promise<FaceApiOk> {
   try {
     return await http.postFormData<FaceApiOk>(path, formData);
   } catch (error) {
-    if (!isFaceApiUnavailable(error)) {
+    if (!fallbackOnUnavailable || !isFaceApiUnavailable(error)) {
       throw error;
     }
     console.warn(`[face-api] ${path} unavailable — client mock`, error);
@@ -67,6 +68,7 @@ export async function postFaceEnroll(
     ATTENDANCE_API_PATHS.faceEnroll,
     formWithImage(image, undefined, meta),
     () => mockFaceEnroll(meta),
+    false,
   );
 }
 
@@ -78,6 +80,7 @@ export async function postFaceReEnroll(
     ATTENDANCE_API_PATHS.faceReEnroll,
     formWithImage(image, undefined, meta),
     () => mockFaceEnroll(meta),
+    false,
   );
 }
 
@@ -90,6 +93,7 @@ export async function postFaceVerify(
     ATTENDANCE_API_PATHS.faceVerify,
     formWithImage(image, sessionId ? { sessionId } : undefined, meta),
     () => mockFaceVerify(meta, sessionId),
+    false,
   );
 }
 
