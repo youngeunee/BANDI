@@ -55,6 +55,14 @@ export default async function RootLayout({
       lang="ko"
       className={`${geistSans.variable} ${geistMono.variable} ${styles.html}`}
     >
+      <head>
+        {/* Runs before first paint to prevent flash of wrong theme */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='light'||t==='dark'||t==='duck'){document.documentElement.dataset.theme=t;return;}document.documentElement.dataset.theme=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';}catch(e){}})();`,
+          }}
+        />
+      </head>
       <body className={styles.body}>
         <AuthProviders session={session}>{children}</AuthProviders>
       </body>

@@ -6,8 +6,8 @@
   justify-content: center;
   gap: 1rem;
   padding: 1.5rem;
-  background: #1a1a1c;
-  color: #ebebf5;
+  background: var(--shelf);
+  color: var(--text);
   text-align: center;
 }
 
@@ -15,7 +15,7 @@
   margin: 0;
   font-size: 0.92rem;
   line-height: 1.5;
-  color: #aeaeb2;
+  color: var(--text-secondary);
 }
 
 .fallbackActions {
@@ -29,7 +29,7 @@
 .fallbackLink {
   font-size: 0.88rem;
   font-weight: 600;
-  color: #64b5ff;
+  color: var(--blue-bright);
   text-decoration: none;
 }
 

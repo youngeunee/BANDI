@@ -3,7 +3,7 @@
   margin: 2rem auto;
   padding: 1.25rem;
   text-align: center;
-  color: #f7f7f8;
+  color: var(--text);
 }
 
 .title {
@@ -15,14 +15,14 @@
 .msg {
   margin: 0;
   font-size: 0.9rem;
-  color: #d4d4d8;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .hint {
   margin: 1rem 0 0;
   font-size: 0.75rem;
-  color: #71717a;
+  color: var(--label);
 }
 
 .hint code {

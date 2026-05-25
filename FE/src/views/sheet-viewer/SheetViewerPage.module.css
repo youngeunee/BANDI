@@ -4,8 +4,8 @@
   min-height: 100dvh;
   flex-direction: column;
   overscroll-behavior: none;
-  background: #2c2c2e;
-  color: #f2f2f7;
+  background: var(--shelf);
+  color: var(--text);
 }
 
 .revealFab {
@@ -17,22 +17,22 @@
   align-items: center;
   gap: 0.2rem;
   padding: 0.25rem 0.4rem;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--separator-strong);
   border-radius: 999px;
-  background: rgba(44, 44, 46, 0.92);
+  background: var(--surface-float);
   backdrop-filter: blur(10px);
-  color: #e5e5ea;
+  color: var(--text);
   font-size: 0.68rem;
   font-weight: 600;
   font-family: inherit;
   letter-spacing: -0.03em;
   cursor: pointer;
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.25);
 }
 
 .revealFab:hover {
-  background: rgba(58, 58, 60, 0.96);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: var(--surface-header);
+  border-color: var(--separator-strong);
 }
 
 .revealFabLabel {
@@ -48,8 +48,8 @@
   flex-shrink: 0;
   padding: 0.55rem 0.75rem;
   padding-top: max(0.55rem, env(safe-area-inset-top, 0px));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(44, 44, 46, 0.98);
+  border-bottom: 1px solid var(--separator-strong);
+  background: var(--surface-header);
   backdrop-filter: blur(10px);
   max-height: 4.5rem;
   transition:
@@ -62,7 +62,7 @@
 .backLink {
   font-size: 0.95rem;
   font-weight: 500;
-  color: #64b5ff;
+  color: var(--blue-bright);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -80,7 +80,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #f2f2f7;
+  color: var(--text);
 }
 
 .headerActions {
@@ -100,8 +100,8 @@
   padding: 0.35rem 0.45rem;
   border: none;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e5e5ea;
+  background: var(--overlay-hover);
+  color: var(--text);
   font-size: 0.75rem;
   font-weight: 500;
   font-family: inherit;
@@ -109,7 +109,7 @@
 }
 
 .uiToggle:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--overlay-mid);
 }
 
 .uiToggleLabel {
@@ -152,7 +152,7 @@
   margin: 0;
   padding: 0.2rem 0.75rem 0.45rem;
   font-size: 0.72rem;
-  color: #636366;
+  color: var(--label);
   text-align: center;
   letter-spacing: -0.01em;
   max-height: 3rem;

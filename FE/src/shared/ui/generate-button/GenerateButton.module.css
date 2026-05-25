@@ -1,19 +1,19 @@
 .button {
   border-radius: 9999px;
-  background-color: #000000;
+  background-color: var(--cta-bg);
   padding: 0.55rem 2.25rem;
   font-size: 0.8125rem;
   line-height: 1.15rem;
   font-weight: 500;
-  color: #ffffff;
-  box-shadow: 0 0 18px rgba(255, 255, 255, 0.12);
+  color: var(--cta-color);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
   transition: background-color 0.15s ease;
   border: none;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-  background-color: #18181b;
+  filter: brightness(0.92);
 }
 
 .button:disabled {

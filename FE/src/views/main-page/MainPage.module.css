@@ -1,22 +1,5 @@
-/* 굿노트 다크 모드 느낌 — 짙은 선반 + 유리 크롬 + 시스템 블루 포인트 */
+/* GoodNotes 스타일 — 다크/라이트 모두 지원 */
 .root {
-  color-scheme: dark;
-  --shelf: #1a1a1c;
-  --shelf-deep: #0f0f10;
-  --elevated: #2c2c2e;
-  --elevated-2: #3a3a3c;
-  --separator: rgba(255, 255, 255, 0.09);
-  --separator-strong: rgba(255, 255, 255, 0.14);
-  --text: #f2f2f7;
-  --text-secondary: #98989d;
-  --label: #8e8e93;
-  --blue: #0a84ff;
-  --blue-bright: #64b5ff;
-  --blue-fill: rgba(10, 132, 255, 0.22);
-  --blue-fill-strong: rgba(10, 132, 255, 0.32);
-  --danger: #ff453a;
-  --danger-fill: rgba(255, 69, 58, 0.2);
-
   display: flex;
   height: 100dvh;
   flex-direction: column;
@@ -38,7 +21,7 @@
   padding: 0.65rem 0.75rem 0.85rem;
   padding-top: max(0.65rem, env(safe-area-inset-top, 0px));
   border-bottom: 1px solid var(--separator);
-  background: rgba(36, 36, 38, 0.88);
+  background: var(--surface-blur);
   backdrop-filter: blur(16px) saturate(1.4);
 }
 
@@ -148,7 +131,7 @@
   padding: 0.65rem 0.75rem 0.7rem;
   box-sizing: border-box;
   border-bottom: 1px solid var(--separator);
-  background: rgba(32, 32, 34, 0.92);
+  background: var(--surface-blur-2);
   backdrop-filter: blur(14px) saturate(1.3);
 }
 
@@ -243,7 +226,7 @@
   padding: 5px;
   border: none;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--overlay-soft);
 }
 
 .sortRowFilter {
@@ -275,19 +258,19 @@
 }
 
 .sortBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
   color: var(--text);
 }
 
 .sortBtnActive {
-  background: #d1d1d6;
-  color: #1a1a1c;
+  background: var(--sort-active-bg);
+  color: var(--sort-active-color);
   box-shadow: none;
 }
 
 .sortBtnActive:hover {
-  background: #e5e5ea;
-  color: #0f0f10;
+  background: var(--sort-active-bg-hover);
+  color: var(--sort-active-color);
 }
 
 .main {
@@ -309,7 +292,7 @@
   padding: 0.5rem 0.65rem;
   border-radius: 10px;
   border: 1px solid var(--separator-strong);
-  background: rgba(44, 44, 46, 0.85);
+  background: var(--surface-search);
   color: var(--label);
 }
 
@@ -362,7 +345,7 @@
   font-size: 0.8em;
   padding: 0.1em 0.35em;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
   word-break: break-all;
 }
 
@@ -433,11 +416,7 @@
   aspect-ratio: 3 / 4;
   border: 1px solid var(--separator-strong);
   border-radius: 10px;
-  background: linear-gradient(
-    165deg,
-    rgba(58, 58, 60, 0.95),
-    rgba(36, 36, 38, 0.98)
-  );
+  background: var(--folder-gradient);
   color: var(--blue-bright);
   transition:
     border-color 0.16s ease,
@@ -446,12 +425,8 @@
 }
 
 .folderTile:hover .folderTileVisual {
-  border-color: rgba(100, 181, 255, 0.45);
-  background: linear-gradient(
-    165deg,
-    rgba(72, 72, 76, 0.98),
-    rgba(44, 44, 48, 1)
-  );
+  border-color: var(--blue-fill-strong);
+  background: var(--folder-gradient-hover);
   transform: translateY(-1px);
 }
 
@@ -675,7 +650,7 @@ button.thumbLink {
   width: 100%;
   border-radius: 10px;
   overflow: hidden;
-  background: linear-gradient(165deg, #4a4a4e 0%, #38383a 42%, #2c2c2e 100%);
+  background: var(--thumb-gradient);
   border: 1px solid var(--separator-strong);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.35),
@@ -688,7 +663,12 @@ button.thumbLink {
   align-items: center;
   justify-content: center;
   opacity: 0.4;
-  color: rgba(235, 235, 245, 0.45);
+  color: var(--text-secondary);
+}
+
+.thumbDuckImg {
+  object-fit: contain;
+  padding: 10%;
 }
 
 .thumbIcon {
@@ -824,7 +804,7 @@ button.thumbLink {
 }
 
 .menuBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
 }
 
 .timestamp {
@@ -902,7 +882,7 @@ button.thumbLink {
   gap: 0;
   padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--separator);
-  background: rgba(36, 36, 38, 0.92);
+  background: var(--surface-blur);
   backdrop-filter: blur(16px) saturate(1.35);
 }
 
@@ -987,7 +967,7 @@ button.thumbLink {
 }
 
 .addSheetMenuBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
 }
 
 .addSheetMenuBtn:active {
@@ -1105,7 +1085,7 @@ button.thumbLink {
   font-size: 0.88em;
   padding: 0.1em 0.32em;
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
   font-family: ui-monospace, monospace;
 }
 
@@ -1155,7 +1135,7 @@ button.thumbLink {
 }
 
 .modalBtnGhost:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--overlay-hover);
 }
 
 .modalBtnPrimary {

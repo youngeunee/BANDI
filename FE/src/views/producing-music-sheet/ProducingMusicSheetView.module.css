@@ -12,12 +12,12 @@
 .backLink {
   align-self: flex-start;
   font-size: 0.875rem;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   text-decoration: none;
 }
 
 .backLink:hover {
-  color: #f4f4f5;
+  color: var(--text);
   text-decoration: underline;
 }
 
@@ -31,15 +31,15 @@
 .urlLine {
   margin: 0;
   font-size: 0.8125rem;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   word-break: break-all;
 }
 
 .statusBox {
   border-radius: 12px;
   padding: 1rem 1.1rem;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--overlay-soft);
+  border: 1px solid var(--separator);
 }
 
 .statusLabel {
@@ -47,7 +47,7 @@
   font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #71717a;
+  color: var(--label);
 }
 
 .statusText {
@@ -59,14 +59,14 @@
 .hint {
   margin: 0;
   font-size: 0.8125rem;
-  color: #a1a1aa;
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
 .error {
   margin: 0;
   font-size: 0.875rem;
-  color: #fca5a5;
+  color: var(--danger);
   line-height: 1.45;
 }
 
@@ -86,19 +86,19 @@
 }
 
 .btnGhost {
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--separator-strong);
   background: transparent;
-  color: #e4e4e7;
+  color: var(--text);
 }
 
 .btnGhost:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--overlay-hover);
 }
 
 .btnPrimary {
   border: none;
-  background: #fafafa;
-  color: #18181b;
+  background: var(--cta-bg);
+  color: var(--cta-color);
 }
 
 .btnPrimary:hover {
