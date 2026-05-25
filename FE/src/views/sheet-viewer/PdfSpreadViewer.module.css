@@ -41,6 +41,16 @@
   gap: 0;
 }
 
+.spreadSingle .gutter,
+.spreadSingle .pageSlotRight {
+  display: none;
+}
+
+.spreadSingle .pageSlot {
+  flex: 1 1 100%;
+  max-width: 100%;
+}
+
 .pageSlot {
   flex: 1 1 50%;
   display: flex;

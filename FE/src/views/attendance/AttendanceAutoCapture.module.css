@@ -357,3 +357,53 @@
   background: #f3f4f6;
   color: #17171b;
 }
+
+/* PWA 세로 — 카메라 영역을 세로로 길게 */
+@media (display-mode: standalone) and (orientation: portrait),
+  (display-mode: fullscreen) and (orientation: portrait) {
+  .rootMinimal {
+    justify-content: flex-start;
+    padding-top: max(1rem, env(safe-area-inset-top, 0px) + 0.5rem);
+  }
+
+  .minimalStack {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    justify-content: center;
+    gap: clamp(0.5rem, 1.5vh, 0.85rem);
+  }
+
+  .minimalHeader {
+    flex-shrink: 0;
+  }
+
+  .cameraShell {
+    aspect-ratio: 3 / 4;
+    width: min(94%, 22rem);
+    max-height: min(78dvh, calc(100dvh - 5.5rem));
+    flex: 1 1 auto;
+    min-height: 14rem;
+  }
+}
+
+@media (display-mode: standalone) and (max-aspect-ratio: 1/1),
+  (display-mode: fullscreen) and (max-aspect-ratio: 1/1) {
+  .cameraShell {
+    aspect-ratio: 3 / 4;
+    width: min(94%, 22rem);
+    max-height: min(78dvh, calc(100dvh - 5.5rem));
+    flex: 1 1 auto;
+    min-height: 14rem;
+  }
+
+  .rootMinimal {
+    justify-content: flex-start;
+  }
+
+  .minimalStack {
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+  }
+}

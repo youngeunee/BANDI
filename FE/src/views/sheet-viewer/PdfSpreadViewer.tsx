@@ -5,6 +5,8 @@ import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { usePwaPortraitLayout } from "@/shared/lib/pwa/use-pwa-portrait-layout";
+
 import styles from "./PdfSpreadViewer.module.css";
 
 type LoadState = "idle" | "loading" | "ready" | "error";
@@ -24,6 +26,13 @@ function maxSpreadIndex(numPages: number): number {
     return 0;
   }
   return Math.max(0, Math.ceil(numPages / 2) - 1);
+}
+
+function maxViewIndex(numPages: number, singlePage: boolean): number {
+  if (numPages <= 0) {
+    return 0;
+  }
+  return singlePage ? numPages - 1 : maxSpreadIndex(numPages);
 }
 
 /** 레티나 등에서 1배율만 쓰면 오선이 흐릿해져서, 물리 픽셀 배율을 올립니다. */
@@ -96,6 +105,7 @@ async function renderPdfPageToCanvas(
 }
 
 export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar }: Props) {
+  const singlePage = usePwaPortraitLayout();
   const containerRef = useRef<HTMLDivElement>(null);
   const leftCanvasRef = useRef<HTMLCanvasElement>(null);
   const rightCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -108,8 +118,9 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [numPages, setNumPages] = useState(0);
-  const [spreadIndex, setSpreadIndex] = useState(0);
+  const [viewIndex, setViewIndex] = useState(0);
   const [viewportTick, setViewportTick] = useState(0);
+  const prevSinglePageRef = useRef(singlePage);
 
   const cancelPendingRenders = useCallback(() => {
     for (const task of renderTasksRef.current) {
@@ -126,8 +137,8 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
     renderTasksRef.current.push(task);
   }, []);
 
-  const paintSpread = useCallback(
-    async (pdf: PDFDocumentProxy, spreadIdx: number, gen: number) => {
+  const paintView = useCallback(
+    async (pdf: PDFDocumentProxy, idx: number, gen: number) => {
       if (gen !== paintGen.current || pdfRef.current !== pdf) {
         return;
       }
@@ -140,21 +151,47 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
       }
 
       const rect = wrap.getBoundingClientRect();
-      const gap = 14;
+      const gap = singlePage ? 0 : 14;
       const padY = 16;
       const width = Math.max(200, rect.width - 8);
       const height = Math.max(200, rect.height - padY * 2);
-      const slotW = (width - gap) / 2;
 
-      const leftNum = spreadIdx * 2 + 1;
-      const rightNum = spreadIdx * 2 + 2;
+      const isStale = () => gen !== paintGen.current;
+
+      if (singlePage) {
+        const pageNum = idx + 1;
+        if (pageNum > pdf.numPages) {
+          return;
+        }
+        const page = await pdf.getPage(pageNum);
+        if (isStale()) {
+          return;
+        }
+        const vp = page.getViewport({ scale: 1 });
+        const scale = Math.min(width / vp.width, height / vp.height);
+        const painted = await renderPdfPageToCanvas(
+          page,
+          leftCv,
+          scale,
+          isStale,
+          trackRenderTask,
+        );
+        if (isStale() || painted === null) {
+          return;
+        }
+        return;
+      }
+
+      const slotW = (width - gap) / 2;
+      const leftNum = idx * 2 + 1;
+      const rightNum = idx * 2 + 2;
 
       if (leftNum > pdf.numPages) {
         return;
       }
 
       const pageLeft = await pdf.getPage(leftNum);
-      if (gen !== paintGen.current) {
+      if (isStale()) {
         return;
       }
 
@@ -163,15 +200,13 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
 
       if (rightNum <= pdf.numPages) {
         const pageRight = await pdf.getPage(rightNum);
-        if (gen !== paintGen.current) {
+        if (isStale()) {
           return;
         }
         const vp2 = pageRight.getViewport({ scale: 1 });
         const s2 = Math.min(slotW / vp2.width, height / vp2.height);
         scale = Math.min(scale, s2);
       }
-
-      const isStale = () => gen !== paintGen.current;
 
       const leftPainted = await renderPdfPageToCanvas(
         pageLeft,
@@ -226,7 +261,7 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
         ctxR.setLineDash([]);
       }
     },
-    [trackRenderTask],
+    [singlePage, trackRenderTask],
   );
 
   const schedulePaint = useCallback(() => {
@@ -247,9 +282,9 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
       }
       cancelPendingRenders();
       const gen = ++paintGen.current;
-      void paintSpread(activePdf, spreadIndex, gen);
+      void paintView(activePdf, viewIndex, gen);
     });
-  }, [cancelPendingRenders, loadState, paintSpread, spreadIndex]);
+  }, [cancelPendingRenders, loadState, paintView, viewIndex]);
 
   useEffect(() => {
     let cancelled = false;
@@ -259,7 +294,7 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
       setLoadState("loading");
       setErrorMessage(null);
       setNumPages(0);
-      setSpreadIndex(0);
+      setViewIndex(0);
 
       try {
         const pdfjs = await loadPdfjs();
@@ -327,7 +362,25 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
       return;
     }
     schedulePaint();
-  }, [loadState, spreadIndex, viewportTick, schedulePaint]);
+  }, [loadState, viewIndex, viewportTick, singlePage, schedulePaint]);
+
+  useEffect(() => {
+    if (prevSinglePageRef.current === singlePage) {
+      return;
+    }
+    prevSinglePageRef.current = singlePage;
+    setViewIndex((i) => {
+      if (singlePage) {
+        return Math.min(maxViewIndex(numPages, true), i * 2);
+      }
+      return Math.min(maxViewIndex(numPages, false), Math.floor(i / 2));
+    });
+  }, [singlePage, numPages]);
+
+  useEffect(() => {
+    const cap = maxViewIndex(numPages, singlePage);
+    setViewIndex((i) => Math.min(i, cap));
+  }, [numPages, singlePage]);
 
   useEffect(() => {
     const onResize = () => {
@@ -351,24 +404,29 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const maxIdx = maxViewIndex(numPages, singlePage);
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        setSpreadIndex((i) => Math.max(0, i - 1));
+        setViewIndex((i) => Math.max(0, i - 1));
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        setSpreadIndex((i) => Math.min(maxSpreadIndex(numPages), i + 1));
+        setViewIndex((i) => Math.min(maxIdx, i + 1));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [numPages]);
+  }, [numPages, singlePage]);
 
-  const canPrev = spreadIndex > 0;
-  const canNext = spreadIndex < maxSpreadIndex(numPages);
-  const leftPage = spreadIndex * 2 + 1;
-  const rightPage = spreadIndex * 2 + 2;
-  const spreadLabel =
-    rightPage <= numPages ? `${leftPage}–${rightPage}` : `${leftPage}`;
+  const maxIdx = maxViewIndex(numPages, singlePage);
+  const canPrev = viewIndex > 0;
+  const canNext = viewIndex < maxIdx;
+  const pageLabel = singlePage
+    ? `${viewIndex + 1}`
+    : (() => {
+        const leftPage = viewIndex * 2 + 1;
+        const rightPage = viewIndex * 2 + 2;
+        return rightPage <= numPages ? `${leftPage}–${rightPage}` : `${leftPage}`;
+      })();
 
   return (
     <div className={styles.root}>
@@ -382,12 +440,14 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
           </p>
         ) : null}
         {loadState === "ready" ? (
-          <div className={styles.spread}>
+          <div
+            className={`${styles.spread} ${singlePage ? styles.spreadSingle : ""}`}
+          >
             <div className={styles.pageSlot}>
               <canvas ref={leftCanvasRef} className={styles.canvas} />
             </div>
             <div className={styles.gutter} aria-hidden />
-            <div className={styles.pageSlot}>
+            <div className={`${styles.pageSlot} ${styles.pageSlotRight}`}>
               <canvas ref={rightCanvasRef} className={styles.canvas} />
             </div>
           </div>
@@ -403,13 +463,13 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
           type="button"
           className={styles.navBtn}
           disabled={!canPrev || loadState !== "ready"}
-          onClick={() => setSpreadIndex((i) => Math.max(0, i - 1))}
-          aria-label="이전 펼침"
+          onClick={() => setViewIndex((i) => Math.max(0, i - 1))}
+          aria-label={singlePage ? "이전 페이지" : "이전 펼침"}
         >
           <ChevronLeft size={26} strokeWidth={2} />
         </button>
         <p className={styles.pageInfo}>
-          <span className={styles.spreadNums}>{spreadLabel}</span>
+          <span className={styles.spreadNums}>{pageLabel}</span>
           <span className={styles.sep}> / </span>
           <span>전체 {numPages}페이지</span>
         </p>
@@ -417,8 +477,8 @@ export function PdfSpreadViewer({ pdfUrl, httpHeaders, uiVisible = true, stemBar
           type="button"
           className={styles.navBtn}
           disabled={!canNext || loadState !== "ready"}
-          onClick={() => setSpreadIndex((i) => Math.min(maxSpreadIndex(numPages), i + 1))}
-          aria-label="다음 펼침"
+          onClick={() => setViewIndex((i) => Math.min(maxIdx, i + 1))}
+          aria-label={singlePage ? "다음 페이지" : "다음 펼침"}
         >
           <ChevronRight size={26} strokeWidth={2} />
         </button>

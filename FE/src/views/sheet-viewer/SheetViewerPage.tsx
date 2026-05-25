@@ -4,6 +4,7 @@ import { Eye, EyeOff } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type { SheetListItem } from "@/shared/model/mock-sheet-library";
+import { usePwaPortraitLayout } from "@/shared/lib/pwa/use-pwa-portrait-layout";
 
 import { PdfSpreadViewer } from "./PdfSpreadViewer";
 import { SheetViewerStemPlayer } from "./SheetViewerStemPlayer";
@@ -17,6 +18,7 @@ type SheetViewerPageProps = {
 
 export function SheetViewerPage({ sheet, apiBaseUrl }: SheetViewerPageProps) {
   const [uiVisible, setUiVisible] = useState(true);
+  const pwaPortrait = usePwaPortraitLayout();
 
   const toggleUi = useCallback(() => {
     setUiVisible((v) => !v);
@@ -86,7 +88,9 @@ export function SheetViewerPage({ sheet, apiBaseUrl }: SheetViewerPageProps) {
         />
       </div>
       <p className={`${styles.kbdHint} ${!uiVisible ? styles.chromeHidden : ""}`}>
-        ← → 펼침 이동 · 숨김 시 우측 상단「메뉴」· Esc 로 다시 표시
+        {pwaPortrait
+          ? "← → 페이지 이동 · 숨김 시 우측 상단「메뉴」· Esc 로 다시 표시"
+          : "← → 펼침 이동 · 숨김 시 우측 상단「메뉴」· Esc 로 다시 표시"}
       </p>
     </div>
   );
