@@ -31,7 +31,7 @@ function readStoredAccessToken(): string | null {
   }
 }
 
-function storeAccessToken(payload: RefreshResponse): string | null {
+export function storeBackendAccessToken(payload: RefreshResponse): string | null {
   if (typeof window === "undefined" || typeof payload.accessToken !== "string") {
     return null;
   }
@@ -85,7 +85,7 @@ export async function getValidBackendAccessToken(baseUrl: string): Promise<strin
       return null;
     }
     const payload = (await res.json()) as RefreshResponse;
-    return storeAccessToken(payload);
+    return storeBackendAccessToken(payload);
   } catch {
     return null;
   }
