@@ -14,6 +14,9 @@ import {
   attendanceAfterCheckInPath,
   attendanceAfterEnrollPath,
 } from "@/shared/config/attendance-routes";
+import { resolveApiBaseUrl } from "@/shared/config/browser-api-base";
+import { hasBackendAccessTokenInBrowserStorage } from "@/shared/constants/backend-auth";
+import { signInBackendWithFaceImage } from "@/shared/lib/auth/face-login";
 
 import { fetchLatestScoreForPartType } from "@/features/my-scores/model/fetchLatestScoreForPartType";
 
@@ -101,6 +104,7 @@ export function AttendanceAutoCapture({
   const [phase, setPhase] = useState<Phase>("starting");
   const [statusText, setStatusText] = useState("카메라를 준비하고 있습니다…");
   const [shotPreviewUrl, setShotPreviewUrl] = useState<string | null>(null);
+  const [shotDownloadName, setShotDownloadName] = useState<string | null>(null);
   const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
   const [uploadLog, setUploadLog] = useState<string[]>([]);
   const [instrumentResult, setInstrumentResult] = useState<{
@@ -131,9 +135,10 @@ export function AttendanceAutoCapture({
       const url = URL.createObjectURL(blob);
       shotUrlRef.current = url;
       setShotPreviewUrl(url);
+      setShotDownloadName(`bandi-face-${mode}-${Date.now()}.jpg`);
       setCaptureMeta(meta);
     },
-    [revokeShotUrl],
+    [mode, revokeShotUrl],
   );
 
   const stopStream = useCallback(() => {
@@ -252,6 +257,7 @@ export function AttendanceAutoCapture({
     stopStream();
     revokeShotUrl();
     setShotPreviewUrl(null);
+    setShotDownloadName(null);
     setCaptureMeta(null);
     setUploadLog([]);
     setInstrumentResult(null);
@@ -344,6 +350,15 @@ export function AttendanceAutoCapture({
         setPhase("uploading");
         setStatusText(isPwaMinimal ? "" : "얼굴 인증 · AI 악기 인식 중…");
         setUploadLog([]);
+        if (!hasBackendAccessTokenInBrowserStorage()) {
+          setStatusText(isPwaMinimal ? "" : "얼굴 로그인 중…");
+          await signInBackendWithFaceImage(blob, resolveApiBaseUrl(apiBaseUrl));
+          try {
+            window.localStorage.setItem(FACE_ENROLLED_STORAGE_KEY, "1");
+          } catch {
+            /* storage unavailable */
+          }
+        }
         const result = await postPwaStart(blob, meta);
         if (result.enrolled) {
           appendUploadLog("POST /api/face/enroll", result.enrolled);
@@ -473,6 +488,7 @@ export function AttendanceAutoCapture({
     }
   }, [
     apiBaseUrl,
+    appendUploadLog,
     debug,
     isPwaMinimal,
     mode,
@@ -634,7 +650,7 @@ export function AttendanceAutoCapture({
           ) : null}
           <a
             href={shotPreviewUrl}
-            download={`bandi-face-${mode}-${Date.now()}.jpg`}
+            download={shotDownloadName ?? `bandi-face-${mode}.jpg`}
             className={styles.downloadLink}
           >
             이 JPEG 파일 다운로드
