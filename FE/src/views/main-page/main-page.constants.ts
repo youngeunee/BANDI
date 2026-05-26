@@ -5,6 +5,7 @@ export const SHEET_LIBRARY_COPY = {
   tabFavorites: "즐겨찾기",
   listLoading: "목록을 불러오는 중…",
   emptyRemoteTitle: "저장된 악보가 없어요",
+  emptyRemoteDesc: "Chrome 확장 프로그램에서 YouTube 링크로 새 악보를 만들 수 있어요.",
   emptyNoTokenTitle: "로그인이 필요해요",
   emptyNoTokenDesc: "3초만에 구글 로그인으로 악보를 연동하고 확인해보세요.",
   emptyNoApiBaseTitle: "악보 서버 주소가 필요해요",

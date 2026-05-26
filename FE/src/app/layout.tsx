@@ -54,6 +54,7 @@ export default async function RootLayout({
     <html
       lang="ko"
       className={`${geistSans.variable} ${geistMono.variable} ${styles.html}`}
+      suppressHydrationWarning
     >
       <head>
         {/* Runs before first paint to prevent flash of wrong theme */}

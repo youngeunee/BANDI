@@ -17,6 +17,26 @@ export type AiInstrumentRecognition = {
   fromAi: boolean;
 };
 
+export const INSTRUMENT_RECOGNITION_FAILED_MESSAGE =
+  "악기 인식에 실패했습니다.";
+
+export class InstrumentRecognitionError extends Error {
+  constructor(message = INSTRUMENT_RECOGNITION_FAILED_MESSAGE) {
+    super(message);
+    this.name = "InstrumentRecognitionError";
+  }
+}
+
+const UNRECOGNIZED_INSTRUMENT = new Set([
+  "",
+  "unknown",
+  "none",
+  "n/a",
+  "na",
+  "null",
+  "undefined",
+]);
+
 function parseAiJsonBody(data: unknown): AiInstrumentPayload | null {
   if (!data || typeof data !== "object") return null;
   const row = data as Record<string, unknown>;
@@ -41,6 +61,17 @@ function mockRecognition(): AiInstrumentRecognition {
     fromAi: false,
     ...mapped,
   };
+}
+
+function mapInstrumentOrFail(instrument: string): {
+  partType: string;
+  instrumentLabel: string;
+} {
+  const norm = instrument.trim().toLowerCase();
+  if (UNRECOGNIZED_INSTRUMENT.has(norm)) {
+    throw new InstrumentRecognitionError();
+  }
+  return mapAiInstrumentToPartType(instrument);
 }
 
 /** 얼굴 인증 성공 후 호출 — AI 서버 POST, 실패 시 mock */
@@ -72,22 +103,25 @@ export async function recognizeInstrumentWithAi(
     clearTimeout(timer);
 
     if (!res.ok) {
-      console.warn(`[ai-instrument] upstream ${res.status} — mock`, AI_INSTRUMENT_MOCK);
-      return mockRecognition();
+      console.warn(`[ai-instrument] upstream ${res.status}`);
+      throw new InstrumentRecognitionError();
     }
 
     const data: unknown = await res.json().catch(() => null);
     const ai = parseAiJsonBody(data);
     if (!ai) {
-      console.warn("[ai-instrument] invalid upstream JSON — mock", AI_INSTRUMENT_MOCK);
-      return mockRecognition();
+      console.warn("[ai-instrument] invalid upstream JSON");
+      throw new InstrumentRecognitionError();
     }
 
-    const mapped = mapAiInstrumentToPartType(ai.instrument);
+    const mapped = mapInstrumentOrFail(ai.instrument);
     console.info("[ai-instrument] upstream ok", ai);
     return { ai, fromAi: true, ...mapped };
   } catch (err) {
-    console.warn("[ai-instrument] upstream error — mock", AI_INSTRUMENT_MOCK, err);
-    return mockRecognition();
+    if (err instanceof InstrumentRecognitionError) {
+      throw err;
+    }
+    console.warn("[ai-instrument] upstream error", err);
+    throw new InstrumentRecognitionError();
   }
 }

@@ -22,6 +22,8 @@ import { fetchLatestScoreForPartType } from "@/features/my-scores/model/fetchLat
 
 import type { CaptureMeta, FaceApiOk } from "./attendance-face-api";
 import {
+  INSTRUMENT_RECOGNITION_FAILED_MESSAGE,
+  isInstrumentRecognitionFailure,
   postFaceEnroll,
   postFaceReEnroll,
   postPwaStart,
@@ -203,6 +205,19 @@ export function AttendanceAutoCapture({
       }
       stopStream();
       router.replace(`/sheet/${encodeURIComponent(sheetId)}`);
+    },
+    [router, stopStream],
+  );
+
+  const failInstrumentRecognitionAndGoMain = useCallback(
+    (message?: string) => {
+      if (redirectTimerRef.current) {
+        window.clearTimeout(redirectTimerRef.current);
+        redirectTimerRef.current = null;
+      }
+      stopStream();
+      window.alert(message?.trim() || INSTRUMENT_RECOGNITION_FAILED_MESSAGE);
+      router.replace("/");
     },
     [router, stopStream],
   );
@@ -475,6 +490,10 @@ export function AttendanceAutoCapture({
       stopStream();
       if (!mountedRef.current) return;
       const err = e instanceof Error ? e : new Error(String(e));
+      if (mode === "pwa-start" && isInstrumentRecognitionFailure(err)) {
+        failInstrumentRecognitionAndGoMain(err.message);
+        return;
+      }
       if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
         setPhase("permission-denied");
         setStatusText(
@@ -494,6 +513,7 @@ export function AttendanceAutoCapture({
     mode,
     returnTo,
     revokeShotUrl,
+    failInstrumentRecognitionAndGoMain,
     scheduleRedirect,
     sessionId,
     setShotPreview,

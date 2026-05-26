@@ -3,6 +3,7 @@ import {
   FACE_ENROLLED_STORAGE_KEY,
 } from "@/shared/config/attendance-routes";
 import { http } from "@/shared/lib/http/client";
+import { HttpError, isHttpError } from "@/shared/lib/http/error";
 import {
   isFaceApiUnavailable,
   mockFaceEnroll,
@@ -23,6 +24,22 @@ export type PwaStartResult = {
   instrument: FaceApiOk;
 };
 export type FaceApiErr = { ok?: false; error: string };
+
+export const INSTRUMENT_RECOGNITION_FAILED_MESSAGE =
+  "악기 인식에 실패했습니다.";
+
+export function isInstrumentRecognitionFailure(error: unknown): boolean {
+  if (error instanceof HttpError && error.status === 422) {
+    return true;
+  }
+  if (error instanceof Error) {
+    return (
+      error.name === "InstrumentRecognitionError" ||
+      error.message.includes("악기 인식")
+    );
+  }
+  return false;
+}
 
 function formWithImage(
   image: Blob,
@@ -135,11 +152,39 @@ export async function postRecognizeInstrument(
   image: Blob,
   meta?: CaptureMeta,
 ): Promise<FaceApiOk> {
-  return postFaceFormWithMockFallback(
-    ATTENDANCE_API_PATHS.faceRecognizeInstrument,
-    formWithImage(image, undefined, meta),
-    () => mockRecognizeInstrument(meta),
-  );
+  try {
+    const result = await http.postFormData<FaceApiOk>(
+      ATTENDANCE_API_PATHS.faceRecognizeInstrument,
+      formWithImage(image, undefined, meta),
+    );
+    if (!result.ok || !result.partType?.trim()) {
+      throw new Error(INSTRUMENT_RECOGNITION_FAILED_MESSAGE);
+    }
+    return result;
+  } catch (error) {
+    if (isHttpError(error) && error.status === 422) {
+      throw new Error(
+        error.message?.trim() || INSTRUMENT_RECOGNITION_FAILED_MESSAGE,
+      );
+    }
+    if (isFaceApiUnavailable(error)) {
+      console.warn(
+        "[face-api] recognize-instrument unavailable — client mock",
+        error,
+      );
+      const mocked = mockRecognizeInstrument(meta);
+      if (!mocked.partType?.trim()) {
+        throw new Error(INSTRUMENT_RECOGNITION_FAILED_MESSAGE);
+      }
+      return mocked;
+    }
+    if (isInstrumentRecognitionFailure(error)) {
+      throw error instanceof Error
+        ? error
+        : new Error(INSTRUMENT_RECOGNITION_FAILED_MESSAGE);
+    }
+    throw error;
+  }
 }
 
 function isEnrolledLocally(): boolean {
@@ -166,7 +211,7 @@ export async function postPwaStart(
   const instrument = await postRecognizeInstrument(image, meta);
   const partType = instrument.partType?.trim();
   if (!partType) {
-    throw new Error("악기 인식 결과가 없습니다.");
+    throw new Error(INSTRUMENT_RECOGNITION_FAILED_MESSAGE);
   }
   return { enrolled, verify, instrument: { ...instrument, partType } };
 }
