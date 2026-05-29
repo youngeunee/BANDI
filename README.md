@@ -32,11 +32,11 @@ PWA 시작 시: 얼굴 인증 → AI 악기 인식 → 해당 파트 **최근 �
 ### 통합 현황
 
 | 프로젝트 | 저장소 | Bandi 저장소 내 위치 |
-|----------|--------|----------------------|-----------|
+|----------|--------|----------------------|
 | **Demucs** | [facebookresearch/demucs](https://github.com/facebookresearch/demucs) | `BandiAI/separate_stems.py`, `bandi_api/pipeline.py` |
 | **REMI-z** | [Sonata165/REMI-z](https://github.com/Sonata165/REMI-z) | `BandiAI/bandi_score/arrangement/REMI-z/` |
 | **music2music (m2m)** | [LongshenOu/music2music](https://github.com/LongshenOu/music2music) 등 | `BandiAI/bandi_score/arrangement/music2music_code/` |
-| **madmom** | [cpjku/madmom](https://github.com/cpjku/madmom) | ChordMiniApp·Sheet Sage 경로 등 | 
+| **madmom** | [cpjku/madmom](https://github.com/cpjku/madmom) | ChordMiniApp·Sheet Sage 경로 등 |
 | **Sheet Sage** | [chrisdonahue/sheetsage](https://github.com/chrisdonahue/sheetsage) | `BandiAI/bandi_score/sheetsage/` |
 | **ChordMiniApp** | [ptnghia-j/ChordMiniApp](https://github.com/ptnghia-j/ChordMiniApp) | `BandiAI/bandi_score/ChordMiniApp/` |
 
