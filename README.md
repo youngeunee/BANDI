@@ -14,7 +14,7 @@
 |------|------|-----------|
 | **스템 분리** | Demucs로 보컬·드럼·베이스 등 분리 | `BandiAI/separate_stems.py`, `bandi_api/pipeline.py` |
 | **밴드 편곡** | REMI-z / music2music(m2m) 기반 MIDI·PDF 파이프라인 | `BandiAI/bandi_score/arrangement/` |
-| **코드·비트** | ChordMiniApp 계열(Chord-CNN-LSTM, Beat-Transformer 등) — **본선 파이프라인 연동 예정** | `BandiAI/bandi_score/ChordMiniApp/` |
+| **코드·비트** | ChordMiniApp 계열(Chord-CNN-LSTM, Beat-Transformer 등) | `BandiAI/bandi_score/ChordMiniApp/` |
 | **멜로디(실험)** | Sheet Sage (선택) | `BandiAI/bandi_score/sheetsage/` |
 | **얼굴 임베딩** | InsightFace `buffalo_l` — 등록·출석·PWA 인증 | `BandiAI/bandi_instrument/face_recognizer.py` |
 | **악기 인식** | OpenCLIP ViT-B-32 제로샷/파인튜닝 | `BandiAI/bandi_instrument/classifier.py` |
@@ -72,7 +72,7 @@ PWA 시작 시: 얼굴 인증 → AI 악기 인식 → 해당 파트 **최근 �
 
 - **저장소:** https://github.com/chrisdonahue/sheetsage  
 - **라이선스:** 저장소 **코드 MIT** · **학습 모델·데이터 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/)** (Hooktheory 기여 데이터 파생)  
-- **Bandi:** `BandiAI/bandi_score/sheetsage/` — 멜로디 전사 등 **실험적** 기능  
+- **Bandi:** `BandiAI/bandi_score/sheetsage/` 멜로디 전사
 - **상업 이용:** madmom·Jukebox·Melisma 등 추가 제약 → [`sheetsage/README.md`](BandiAI/bandi_score/sheetsage/README.md) 「Commercial Use」 참고  
 
 **인용 (BibTeX):**
