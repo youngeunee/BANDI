@@ -31,14 +31,14 @@ PWA 시작 시: 얼굴 인증 → AI 악기 인식 → 해당 파트 **최근 �
 
 ### 통합 현황
 
-| 프로젝트 | 저장소 | Bandi 저장소 내 위치 | 본선 연동 |
-|----------|--------|----------------------|-----------|
-| **Demucs** | [facebookresearch/demucs](https://github.com/facebookresearch/demucs) | `BandiAI/separate_stems.py`, `bandi_api/pipeline.py` | 사용 중 (스템 분리) |
-| **REMI-z** | [Sonata165/REMI-z](https://github.com/Sonata165/REMI-z) | `BandiAI/bandi_score/arrangement/REMI-z/` | 사용 중 (편곡 토큰화) |
-| **music2music (m2m)** | [LongshenOu/music2music](https://github.com/LongshenOu/music2music) 등 | `BandiAI/bandi_score/arrangement/music2music_code/` | 사용 중 (편곡) |
-| **madmom** | [cpjku/madmom](https://github.com/cpjku/madmom) | ChordMiniApp·Sheet Sage 경로 등 | 간접 사용 |
-| **Sheet Sage** | [chrisdonahue/sheetsage](https://github.com/chrisdonahue/sheetsage) | `BandiAI/bandi_score/sheetsage/` | 선택·실험 |
-| **ChordMiniApp** | [ptnghia-j/ChordMiniApp](https://github.com/ptnghia-j/ChordMiniApp) | `BandiAI/bandi_score/ChordMiniApp/` | **연동 방법 정리 중** (코드만 vendored) |
+| 프로젝트 | 저장소 | Bandi 저장소 내 위치 |
+|----------|--------|----------------------|
+| **Demucs** | [facebookresearch/demucs](https://github.com/facebookresearch/demucs) | `BandiAI/separate_stems.py`, `bandi_api/pipeline.py` |
+| **REMI-z** | [Sonata165/REMI-z](https://github.com/Sonata165/REMI-z) | `BandiAI/bandi_score/arrangement/REMI-z/` |
+| **music2music (m2m)** | [LongshenOu/music2music](https://github.com/LongshenOu/music2music) 등 | `BandiAI/bandi_score/arrangement/music2music_code/` |
+| **madmom** | [cpjku/madmom](https://github.com/cpjku/madmom) | ChordMiniApp·Sheet Sage 경로 등 |
+| **Sheet Sage** | [chrisdonahue/sheetsage](https://github.com/chrisdonahue/sheetsage) | `BandiAI/bandi_score/sheetsage/` |
+| **ChordMiniApp** | [ptnghia-j/ChordMiniApp](https://github.com/ptnghia-j/ChordMiniApp) | `BandiAI/bandi_score/ChordMiniApp/` |
 
 ---
 
@@ -185,7 +185,7 @@ PWA 시작 시: 얼굴 인증 → AI 악기 인식 → 해당 파트 **최근 �
 | 악기 분류 | OpenCLIP `ViT-B-32` | 이미지→악기 | MIT + CLIP weights |
 | 파인튜닝 `.pt` | 팀 학습 (선택) | 악기 head | 팀 정책 |
 
-### 3. FE에서의 AI 호출
+### 2. FE에서의 AI 호출
 
 | 연동 | 환경 변수 | 설명 |
 |------|-----------|------|
