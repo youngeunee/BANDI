@@ -1,7 +1,4 @@
-# Bandi (반디)
-
-합주·연습실용 **악보 생성·뷰어·출석(PWA)** 서비스입니다.  
-이 저장소는 **프론트엔드(FE)**, **백엔드(BandiBE)**, **AI 워커(BandiAI)** 로 구성된 모노레포입니다.
+# Bandi 
 
 | 경로 | 역할 |
 |------|------|
@@ -95,7 +92,7 @@ PWA 시작 시: 얼굴 인증 → AI 악기 인식 → 해당 파트 **최근 �
 
 - **저장소:** https://github.com/ptnghia-j/ChordMiniApp  
 - **라이선스:** **MIT** ([`ChordMiniApp/LICENSE`](BandiAI/bandi_score/ChordMiniApp/LICENSE))  
-- **Bandi:** `BandiAI/bandi_score/ChordMiniApp/` — 코드·모델 디렉터리 포함. **아직 Bandi 본선 악보 생성 파이프라인에 어떻게 붙일지 확정·문서화 중**입니다. (Beat-Transformer, Chord-CNN-LSTM 등 하위 모듈 포함)  
+- **Bandi:** `BandiAI/bandi_score/ChordMiniApp/` — 코드·모델 디렉터리 포함. (Beat-Transformer, Chord-CNN-LSTM 등 하위 모듈 포함)  
 
 **인용 (BibTeX):**
 
@@ -242,8 +239,7 @@ cd BandiAI && pip install -r requirements.txt  # 프로젝트 의존성 파일 �
 python -m uvicorn bandi_api.main:app --host 0.0.0.0 --port 8000
 ```
 
-PWA 테스트: `http://localhost:3000/attendance/launch`  
-(홈 화면에 추가 후 standalone 모드 권장)
+
 
 ---
 
